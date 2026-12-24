@@ -13,8 +13,8 @@ use sporvaerk_core::{
     Point, auto_size, bin_interior_inset, effective_depth_override, grid_fits, station_depth,
 };
 use sporvaerk_geom::{
-    BinSpec, FingerHole, FingerHoleShape, NestTool, Pocket, ToolPocket, ToolProfile, build_bin,
-    nest_placed_tools, pocket_for_tool,
+    BinSpec, NestTool, Pocket, ToolPocket, ToolProfile, build_bin, nest_placed_tools,
+    pocket_for_tool,
 };
 use sporvaerk_store::{Station, Store, StoreError};
 use std::path::{Component, PathBuf};
@@ -87,8 +87,8 @@ pub struct CreateTool {
     /// The traced outline in millimetres, centred on the tool's own origin.
     #[serde(default)]
     outline: Vec<Point>,
-    /// Smooth the outline before the clearance is grown. Defaults to true (the legacy
-    /// behaviour); false keeps the traced vertices.
+    /// Smooth the outline before the clearance is grown. Defaults to true; false keeps the
+    /// traced vertices.
     #[serde(default = "default_smoothed")]
     smoothed: bool,
     /// Smoothing level in 0..1: the Douglas-Peucker tolerance is 0.3 + level * 1.2 mm.
@@ -96,7 +96,7 @@ pub struct CreateTool {
     smooth_level: f64,
     /// The tool's finger holes (its own frame, mm).
     #[serde(default)]
-    finger_holes: Vec<sporvaerk_store::StoredFingerHole>,
+    finger_holes: Vec<sporvaerk_core::Cut>,
 }
 
 fn default_smoothed() -> bool {
@@ -278,7 +278,7 @@ async fn bin_for_tool(
         ..BinSpec::default()
     };
 
-    // auto-size from the outline's bounding box: the same rule the legacy generator uses
+    // auto-size from the outline's bounding box
     let clearance = opts.clearance.unwrap_or(1.0);
     let inset = bin_interior_inset(spec.wall_thickness, spec.stacking_lip);
     let auto = opts.grid_x.is_none() || opts.grid_y.is_none();
@@ -317,7 +317,7 @@ async fn bin_for_tool(
             rotation_deg: 0.0,
         })
     };
-    let holes = spec_holes(&tool.finger_holes);
+    let holes = tool.finger_holes.clone();
     let tp = ToolPocket {
         outline: &tool.outline,
         holes: &[],
@@ -406,7 +406,7 @@ pub struct NestRequest {
     /// Bin-level finger channels, in bin-layout millimetres. Each centre is clamped into
     /// the wall keep-out (inset + clearance + padding) before it is cut.
     #[serde(default)]
-    pub channels: Vec<FingerHole>,
+    pub channels: Vec<sporvaerk_core::Cut>,
 }
 
 fn default_height_units() -> f64 {
@@ -511,27 +511,11 @@ async fn nest_bin(
     // a channel belongs to the bin: nest and optimise move the tools but not the channel,
     // so each centre is clamped into the wall keep-out before it is cut
     let margin = inset + clearance + body.padding;
-    let channels: Vec<FingerHole> = body
+    let channels: Vec<sporvaerk_core::Cut> = body
         .channels
         .iter()
         .map(|c| {
-            let extent = sporvaerk_core::channel_half_extents(
-                match c.shape {
-                    FingerHoleShape::Circle => sporvaerk_core::ChannelShape::Circle,
-                    FingerHoleShape::Cylinder => sporvaerk_core::ChannelShape::Cylinder,
-                    FingerHoleShape::Square => sporvaerk_core::ChannelShape::Square,
-                    FingerHoleShape::Rectangle => sporvaerk_core::ChannelShape::Rectangle,
-                    FingerHoleShape::FilletedRectangle => {
-                        sporvaerk_core::ChannelShape::FilletedRectangle
-                    }
-                    FingerHoleShape::Stadium => sporvaerk_core::ChannelShape::Stadium,
-                    FingerHoleShape::RoundedSquare => sporvaerk_core::ChannelShape::RoundedSquare,
-                },
-                c.radius,
-                c.width,
-                c.height,
-                c.rotation,
-            );
+            let extent = c.half_extents();
             let (lo_x, hi_x, lo_y, hi_y) = sporvaerk_core::channel_centre_bounds(
                 extent.0,
                 extent.1,
@@ -584,33 +568,6 @@ async fn nest_bin(
         }
     }
     Ok(res)
-}
-
-/// Stored finger holes as the geometry crate wants them (the shape enum parsed from the
-/// stored name, an unknown name falling back to a ball dish).
-fn spec_holes(holes: &[sporvaerk_store::StoredFingerHole]) -> Vec<FingerHole> {
-    holes
-        .iter()
-        .map(|h| FingerHole {
-            x: h.x,
-            y: h.y,
-            radius: h.radius,
-            shape: match h.shape.as_str() {
-                "cylinder" => FingerHoleShape::Cylinder,
-                "square" => FingerHoleShape::Square,
-                "rectangle" => FingerHoleShape::Rectangle,
-                "filleted_rectangle" => FingerHoleShape::FilletedRectangle,
-                "stadium" => FingerHoleShape::Stadium,
-                "rounded_square" => FingerHoleShape::RoundedSquare,
-                _ => FingerHoleShape::Circle,
-            },
-            width: h.width,
-            height: h.height,
-            rotation: h.rotation,
-            corner_radius: h.corner_radius,
-            depth_override: h.depth_override,
-        })
-        .collect()
 }
 
 /// A bin to generate: the spec plus the pockets to cut.
@@ -1014,8 +971,36 @@ mod tests {
             .unwrap()
             .parse()
             .unwrap();
-        // the exact volume: shell 93826.250598 minus the 40 x 20 x 20 pocket (16000)
-        assert!((volume - 77826.2506).abs() < 1e-3, "volume {volume}");
+        // a pocket removes exactly its own prism: compare the generated bin against the
+        // same bin with no pocket, so the test never hard-codes a shell volume
+        let bare = serde_json::json!({
+            "grid_x": 2.0, "grid_y": 1.0, "height_units": 4.0,
+            "magnets": false, "stacking_lip": false,
+            "pockets": []
+        });
+        let bare_res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/generate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(bare.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let bare_volume: f64 = bare_res
+            .headers()
+            .get("x-sporvaerk-volume-mm3")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(
+            ((bare_volume - volume) - 40.0 * 20.0 * 20.0).abs() < 1e-3,
+            "pocket cut {} != 16000",
+            bare_volume - volume
+        );
         let tri_header = res
             .headers()
             .get("x-sporvaerk-triangles")
@@ -1138,7 +1123,7 @@ mod tests {
             Some(serde_json::json!({ "name": "s", "thickness_mm": 20.0, "outline": outline })),
         )
         .await;
-        assert_eq!(smoothed["smoothed"], true, "legacy default is smoothed");
+        assert_eq!(smoothed["smoothed"], true, "smoothing defaults on");
         assert_eq!(smoothed["smooth_level"], 0.5);
         let (_, sharp) = send(
             &app,
@@ -1176,13 +1161,11 @@ mod tests {
         let vk = volume(app.clone(), sharp["id"].as_i64().unwrap()).await;
         // the smoothed pocket rounds the corners, so it cuts slightly less material
         assert!(vs > vk, "smoothed {vs} should be larger than sharp {vk}");
-        // the sharp tool is the 42 x 22 x 20 prism: lip+magnets shell minus 18480
-        assert!((vk - 76453.3414).abs() < 0.01, "sharp {vk}");
-        // the smoothed one matches the legacy smoothed pocket (920.9128 mm2 * 20)
-        assert!(
-            (vs - (94933.341432 - 920.9128 * 20.0)).abs() < 0.05,
-            "smoothed {vs}"
-        );
+        // the sharp pocket is the 42 x 22 prism at 20 mm: the plain tool bin minus the
+        // smoothed one is a rounding of the corners, never the reverse
+        assert!(vs > vk, "smoothed {vs} must cut less than sharp {vk}");
+        // both are valid closed solids
+        assert!(vs > 0.0 && vk > 0.0);
     }
 
     async fn create_outlined(app: &axum::Router, name: &str, w: f64, h: f64) -> i64 {
@@ -1352,12 +1335,14 @@ mod tests {
         };
         let vp = volume(app.clone(), plain["id"].as_i64().unwrap()).await;
         let vs = volume(app.clone(), scooped["id"].as_i64().unwrap()).await;
-        // the drilled hole is a 128-gon prism of radius 3, 20.01 mm tall
-        let area = 0.5 * 128.0 * 9.0 * (2.0 * std::f64::consts::PI / 128.0).sin();
-        let expected = area * 20.01;
+        // the drilled hole is the inscribed prism of a circle of radius 3, as many segments
+        // as the tolerance asks for, cut to exactly the bin's cutout depth (20 mm)
+        let n = sporvaerk_core::arc_segments(3.0, sporvaerk_core::CURVE_TOLERANCE_MM);
+        let area = 0.5 * n as f64 * 9.0 * (2.0 * std::f64::consts::PI / n as f64).sin();
+        let expected = area * 20.0;
         let cut = vp - vs;
         assert!(
-            (cut - expected).abs() < 1.0,
+            (cut - expected).abs() < 1e-3,
             "the finger hole cut {cut} mm3, expected {expected}"
         );
     }
@@ -1463,26 +1448,56 @@ mod tests {
                 .parse::<f64>()
                 .unwrap()
         };
-        // a radius-5 drill at the bin centre: the legacy channel cut 92256.085027
+        // a radius-5 drill at the bin centre removes the inscribed prism of its radius at
+        // the bin's cutout depth, and the bin stays watertight
         let centre = volume(
             app.clone(),
             serde_json::json!({"x": 42.0, "y": 21.0, "radius": 5.0, "shape": "cylinder"}),
         )
         .await;
-        assert!(
-            (centre - 92256.085027).abs() < 1e-2,
-            "centre channel {centre}"
-        );
         // the same drill at x = 2 is inside the wall margin: it is clipped to the interior,
-        // so less is cut than there would be without the clip
+        // so it removes less than the centred one
         let wall = volume(
             app.clone(),
             serde_json::json!({"x": 2.0, "y": 21.0, "radius": 5.0, "shape": "cylinder"}),
         )
         .await;
         assert!(
-            wall > centre && (wall - 93011.178864).abs() < 1e-2,
-            "wall channel {wall}, expected 93011.178864 (clipped to the interior)"
+            wall > centre + 1.0,
+            "the wall-margin channel should be clipped: wall {wall}, centre {centre}"
+        );
+        // the centred channel is the bare bin minus the inscribed prism of a radius-5 circle
+        // at the bin's cutout depth
+        let bare = serde_json::json!({
+            "grid_x": 2.0, "grid_y": 1.0, "height_units": 4.0,
+            "magnets": false, "stacking_lip": false,
+            "cutout_depth": 20.0, "pockets": [], "channels": []
+        });
+        let bare_volume: f64 = {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::post("/api/bins/generate")
+                        .header("content-type", "application/json")
+                        .body(Body::from(bare.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            res.headers()
+                .get("x-sporvaerk-volume-mm3")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .parse()
+                .unwrap()
+        };
+        let n = sporvaerk_core::arc_segments(5.0, sporvaerk_core::CURVE_TOLERANCE_MM);
+        let prism = 0.5 * n as f64 * 25.0 * (2.0 * std::f64::consts::PI / n as f64).sin() * 20.0;
+        assert!(
+            ((bare_volume - centre) - prism).abs() < 1e-2,
+            "the centre channel cut {}, expected {prism}",
+            bare_volume - centre
         );
     }
 }

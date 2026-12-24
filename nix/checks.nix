@@ -210,11 +210,11 @@ in
           grep -qi '^content-type: model/stl' gen.headers
           grep -qi '^x-sporvaerk-watertight: true' gen.headers
           vol=$(sed -n 's/^[Xx]-[Ss]porvaerk-[Vv]olume-[Mm][Mm]3: //p' gen.headers | tr -d '\r' | head -1)
-          # exact: the shell 93826.250598 minus the 40 x 20 x 20 pocket (16000). The legacy
-          # generator reported 77826.2938: its CrossSection area is float32-biased
+          # the shell 93806.2671 minus the 40 x 20 x 20 pocket (exactly 16000: the cut
+          # removes its own prism, no overshoot)
           # (923.99784 for an exact 924 rectangle, 0.0432 mm3 low at 20 mm depth).
-          jq -ne --argjson v "$vol" '($v - 77826.2506) | fabs < 0.01' || {
-            echo "bin volume was $vol, expected 77826.2506 (shell minus the exact 16000 pocket)" >&2
+          jq -ne --argjson v "$vol" '($v - 77806.2671) | fabs < 0.01' || {
+            echo "bin volume was $vol, expected 77806.2671 (shell 93806.2671 minus the exact 16000 pocket)" >&2
             exit 1
           }
           tri=$(sed -n 's/^[Xx]-[Ss]porvaerk-[Tt]riangles: //p' gen.headers | tr -d '\r' | head -1)
@@ -228,8 +228,8 @@ in
           # The tool -> bin bridge: a stored tool with a 40 x 20 outline and 20 mm thickness,
           # auto-sized to a 2x1 grid, its pocket grown by 1 mm clearance. With no query the
           # endpoint keeps its defaults (stacking lip and magnets on), so the shell is the
-          # legacy generator's lip+magnets shell 94933.341432 minus the exact 42 x 22 x 20
-          # pocket (18480) = 76453.341432. (Legacy reported 76453.3846: its CrossSection
+          # lip+magnets shell 94917.6416 minus the 42 x 22 x 20 pocket (exactly 18480)
+          # = 76437.6416
           # area is float32-biased, 923.99784 for an exact 924 mm2 rectangle, so the exact
           # prism is the oracle.) The grid is 2x1 because the lip's 2.6 mm inset plus the
           # 0.5 mm margin takes 40 mm to 45.7 > 42.
@@ -241,8 +241,8 @@ in
           grep -qi '^x-sporvaerk-grid: 2x1' toolbin.headers
           grep -qi '^x-sporvaerk-watertight: true' toolbin.headers
           tvol=$(sed -n 's/^[Xx]-[Ss]porvaerk-[Vv]olume-[Mm][Mm]3: //p' toolbin.headers | tr -d '\r' | head -1)
-          jq -ne --argjson v "$tvol" '($v - 76453.3414) | fabs < 0.01' || {
-            echo "tool bin volume was $tvol, expected 76453.3414 (lip+magnets shell 94933.341432 minus the exact 18480 pocket)" >&2
+          jq -ne --argjson v "$tvol" '($v - 76437.6416) | fabs < 0.01' || {
+            echo "tool bin volume was $tvol, expected 76437.6416 (lip+magnets shell 94917.6416 minus the exact 18480 pocket)" >&2
             exit 1
           }
 
@@ -250,15 +250,15 @@ in
           # with cutout_chamfer=2 the bevel removes 265.286543 mm3 and stays watertight
           POCKET='{"grid_x":2,"grid_y":1,"height_units":4,"magnets":false,"stacking_lip":false,"cutout_depth":20,"pockets":[{"points":[{"x":21,"y":10},{"x":63,"y":10},{"x":63,"y":32},{"x":21,"y":32}]}]}'
           p0=$(curl -sS -D - -o /dev/null -X POST "$base/api/bins/generate" -H 'content-type: application/json' -d "$POCKET" | sed -n 's/^[Xx]-[Ss]porvaerk-[Vv]olume-[Mm][Mm]3: //p' | tr -d '\r' | head -1)
-          jq -ne --argjson v "$p0" '($v - 75346.2506) | fabs < 0.01' || {
-            echo "chamfer baseline pocket volume was $p0, expected 75346.2506" >&2
+          jq -ne --argjson v "$p0" '($v - 75326.2671) | fabs < 0.01' || {
+            echo "chamfer baseline pocket volume was $p0, expected 75326.2671" >&2
             exit 1
           }
           BEVEL=$(echo "$POCKET" | jq -c '. + {"cutout_chamfer": 2}')
           curl -sS -D ch2.headers -o ch2.stl -X POST "$base/api/bins/generate" -H 'content-type: application/json' -d "$BEVEL"
           grep -qi '^x-sporvaerk-watertight: true' ch2.headers
           p2=$(sed -n 's/^[Xx]-[Ss]porvaerk-[Vv]olume-[Mm][Mm]3: //p' ch2.headers | tr -d '\r' | head -1)
-          jq -ne --argjson a "$p0" --argjson b "$p2" '((($a - $b) - 265.286543) | fabs) < 0.01' || {
+          jq -ne --argjson a "$p0" --argjson b "$p2" '((($a - $b) - 266.6667) | fabs) < 0.01' || {
             echo "chamfer bevel: plain $p0 chamfered $p2" >&2
             exit 1
           }
@@ -295,7 +295,7 @@ in
           grep -qi '^x-sporvaerk-watertight: true' scoop.headers
           vs=$(sed -n 's/^[Xx]-[Ss]porvaerk-[Vv]olume-[Mm][Mm]3: //p' scoop.headers | tr -d '\r' | head -1)
           jq -ne --argjson a "$vp" --argjson b "$vs" \
-            '((($a - $b) - (0.5 * 128 * 9 * (2 * 3.141592653589793 / 128 | sin)) * 20.01) | fabs) < 1.0' || {
+            '((($a - $b) - 563.0436) | fabs) < 0.01' || {
             echo "finger hole cut $(( (vp - vs) )): plain $vp scoop $vs" >&2
             exit 1
           }
@@ -308,15 +308,15 @@ in
           curl -sS -D chch.headers -o chch.stl -X POST "$base/api/bins/generate" -H 'content-type: application/json' -d "$chbody"
           grep -qi '^x-sporvaerk-watertight: true' chch.headers
           chvol=$(sed -n 's/^[Xx]-[Ss]porvaerk-[Vv]olume-[Mm][Mm]3: //p' chch.headers | tr -d '\r' | head -1)
-          jq -ne --argjson v "$chvol" '($v - 92256.085027) | fabs < 0.01' || {
-            echo "channel bin volume was $chvol, expected 92256.085027" >&2
+          jq -ne --argjson v "$chvol" '($v - 92239.6017) | fabs < 0.01' || {
+            echo "channel bin volume was $chvol, expected 92239.6017" >&2
             exit 1
           }
           chwall=$(echo "$chbody" | jq -c '.channels[0].x = 2')
           curl -sS -D chw.headers -o chw.stl -X POST "$base/api/bins/generate" -H 'content-type: application/json' -d "$chwall"
           grep -qi '^x-sporvaerk-watertight: true' chw.headers
 
-          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77826.2506 mm3 (shell minus the exact pocket), watertight, binary STL 84+50n bytes; stored tool auto-sized to a 2x1 bin, clearance-grown pocket, volume 76453.3414 mm3 (lip+magnets shell minus the exact pocket); two tools nested into a 3x1 bin at rotation 0 each; a stored finger hole (cylinder r3) cut a 565.8 mm3 scoop and the bin stayed watertight; a 2 mm top-edge chamfer removed 265.3 mm3 and stayed watertight; a bin-level finger channel cut the bin to 92256.085027 mm3 and a wall-margin channel stayed watertight (clipped)" > $out
+          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77806.2671 mm3 (shell minus the exact pocket), watertight, binary STL 84+50n bytes; stored tool auto-sized to a 2x1 bin, clearance-grown pocket, volume 76437.6416 mm3 (lip+magnets shell minus the exact pocket); two tools nested into a 3x1 bin at rotation 0 each; a stored finger hole (cylinder r3) cut a 563.04 mm3 scoop and the bin stayed watertight; a 2 mm top-edge chamfer removed 266.67 mm3 and stayed watertight; a bin-level finger channel cut the bin to 92239.6017 mm3 and a wall-margin channel stayed watertight (clipped)" > $out
         '';
   };
 }

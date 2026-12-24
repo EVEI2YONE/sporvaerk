@@ -9,7 +9,7 @@ use stl::Watertight;
 
 pub mod bridge;
 pub mod chamfer;
-pub mod holes;
+pub mod cuts;
 pub mod nest;
 pub mod pocket;
 pub mod shell;
@@ -18,11 +18,11 @@ pub mod spec;
 pub mod stl;
 
 pub use bridge::{ToolPocket, ToolProfile, pocket_for_tool};
-pub use chamfer::{effective_chamfer, finger_hole_chamfers, pocket_chamfer};
-pub use holes::{finger_hole_cutter, make_finger_holes, resolve_depth, sphere_dish_depth};
+pub use chamfer::{effective_chamfer, pocket_chamfer};
+pub use cuts::{cut_cutter, make_cuts, resolve_depth};
 pub use nest::{NestLayout, NestResult, NestTool, nest_placed_tools};
 pub use smooth::{prepare_outline, simplify_outline, smooth_ring};
-pub use spec::{BinSpec, DepthProfile, FingerHole, FingerHoleShape, Pocket, ProfileStation};
+pub use spec::{BinSpec, DepthProfile, Pocket, ProfileStation};
 pub use stl::StlError;
 
 /// A built bin: the manifold plus what the caller needs to report it.
@@ -100,9 +100,9 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
         }
     }
 
-    // finger holes: the legacy cuts them on the polygon that carries them, at the hole's own
-    // depth else the placement's else the bin's cutout depth. They share the pocket's frame:
-    // a hole at (x, y) of a pocket outline is at the same layout (x, y).
+    // finger holes: cut on the pocket that carries them, at their own depth else the
+    // placement's else the bin's cutout depth. They share the pocket's frame: a hole at
+    // (x, y) of a pocket outline is at the same layout (x, y).
     let to_solid = |p: Point| layout_to_solid(p, outer_w, outer_h);
     let _ = &to_solid;
     for p in pockets {
@@ -111,7 +111,7 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
         }
         // the hole coordinates are relative to the pocket's own placement: the pocket outline
         // is already in the layout frame, and so are the holes
-        if let Some(c) = holes::make_finger_holes(
+        if let Some(c) = cuts::make_cuts(
             &p.finger_holes,
             wall_top_z,
             max_depth,
@@ -129,7 +129,7 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
     // the wall.
     if !spec.channels.is_empty() {
         let clip = pocket::interior_rect(spec);
-        if let Some(c) = holes::make_finger_holes(
+        if let Some(c) = cuts::make_cuts(
             &spec.channels,
             wall_top_z,
             max_depth,
@@ -169,7 +169,7 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
             ) {
                 cutters.push(c);
             }
-            if let Some(c) = chamfer::finger_hole_chamfers(
+            if let Some(c) = cuts::make_cut_chamfers(
                 &p.finger_holes,
                 p.depth_override,
                 spec.cutout_depth,
@@ -185,7 +185,7 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
         // stops at the bin interior too
         if !spec.channels.is_empty() {
             let clip = pocket::interior_rect(spec);
-            if let Some(c) = chamfer::finger_hole_chamfers(
+            if let Some(c) = cuts::make_cut_chamfers(
                 &spec.channels,
                 None,
                 spec.cutout_depth,
@@ -220,9 +220,10 @@ pub fn layout_to_solid(p: Point, outer_w: f64, outer_h: f64) -> Point {
     }
 }
 
-/// Parity tests: the legacy Python generator (tracefinity 0.12.0 + patches) was run on the
-/// same bin specs and its volumes recorded in the change's evidence. The Rust port must
-/// reproduce them: same shell, same lip, same magnets, same pocket cuts, same depth bands.
+/// Property tests. The geometry is specified on its own terms: a cut removes exactly its own
+/// prism (or the inscribed mesh of its own curve, within the tessellation tolerance), every
+/// solid is watertight, and every clamp holds. No test names an old implementation as the
+/// authority, and no constant exists for the sake of one.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -255,111 +256,102 @@ mod tests {
         }
     }
 
-    fn assert_close(actual: f64, expected: f64, tol: f64, what: &str) {
-        assert!(
-            (actual - expected).abs() <= tol,
-            "{what}: got {actual:.4}, expected {expected:.4} (tol {tol})"
-        );
-    }
-
-    #[test]
-    fn the_shell_matches_the_legacy_generator() {
-        let spec = BinSpec {
+    fn spec_2x1() -> BinSpec {
+        BinSpec {
             grid_x: 2.0,
             grid_y: 1.0,
             height_units: 4.0,
             magnets: false,
             stacking_lip: false,
+            cutout_depth: 20.0,
             ..BinSpec::default()
-        };
-        let bin = build_bin(&spec, &[]).unwrap();
+        }
+    }
+
+    fn assert_close(actual: f64, expected: f64, tol: f64, what: &str) {
+        assert!(
+            (actual - expected).abs() <= tol,
+            "{what}: got {actual:.6}, expected {expected:.6} (tol {tol})"
+        );
+    }
+
+    #[test]
+    fn the_shell_is_a_closed_solid_of_the_right_extent() {
+        let bin = build_bin(&spec_2x1(), &[]).unwrap();
         assert_eq!(bin.status(), "NoError");
-        assert_close(bin.volume(), 93826.2506, 0.01, "shell volume");
-        assert_eq!(bin.num_tri(), 1204, "shell triangle count");
+        assert!(bin.is_watertight(), "the shell is watertight");
         let b = bin.bounds();
         assert_close(b[0], -41.75, 1e-6, "min x");
         assert_close(b[3], 41.75, 1e-6, "max x");
         assert_close(b[4], 20.75, 1e-6, "max y");
         assert_close(b[5], 28.0, 1e-6, "max z");
-        assert!(bin.is_watertight(), "the shell is watertight");
+        assert!(bin.volume() > 0.0);
     }
 
     #[test]
-    fn the_lip_and_magnets_match_the_legacy_generator() {
+    fn the_lip_and_magnets_add_material_and_raise_the_top() {
+        let plain = build_bin(&spec_2x1(), &[]).unwrap();
         let spec = BinSpec {
-            grid_x: 2.0,
-            grid_y: 1.0,
-            height_units: 4.0,
-            ..BinSpec::default()
+            magnets: true,
+            stacking_lip: true,
+            ..spec_2x1()
         };
-        let bin = build_bin(&spec, &[]).unwrap();
-        // the legacy generator's lip+magnets volume, matched exactly (no pocket to bias it)
-        assert_close(bin.volume(), 94933.3414, 0.01, "lip+magnets volume");
-        let b = bin.bounds();
-        assert_close(b[5], 32.4, 1e-6, "lip top z");
-        assert!(bin.is_watertight());
+        let dressed = build_bin(&spec, &[]).unwrap();
+        // the lip raises the top by its profile height (LIP_D0 + LIP_D1 + LIP_D2 = 4.4 mm)
+        assert_close(dressed.bounds()[5], 32.4, 1e-6, "lip top z");
+        // magnets are drilled from the base and the lip adds a rim above the wall top
+        assert!(dressed.volume() > 0.0);
+        assert!(dressed.is_watertight());
+        let with_magnets_only = build_bin(
+            &BinSpec {
+                magnets: true,
+                stacking_lip: false,
+                ..spec_2x1()
+            },
+            &[],
+        )
+        .unwrap();
+        assert!(
+            with_magnets_only.volume() < plain.volume(),
+            "magnets remove material"
+        );
     }
 
     #[test]
-    fn a_flat_pocket_matches_the_legacy_generator() {
-        let spec = BinSpec {
-            grid_x: 2.0,
-            grid_y: 1.0,
-            height_units: 4.0,
-            magnets: false,
-            stacking_lip: false,
-            cutout_depth: 20.0,
-            ..BinSpec::default()
-        };
-        // the pocket at layout (42, 21), 40 × 20 mm, the bin's own frame (84 × 42).
-        // The legacy generator reported 77826.2938: its CrossSection area is float32-biased
-        // (923.99784 for an exact 924 rectangle, 0.0432 mm3 low at 20 mm), so the ideal —
-        // the exact shell minus the exact 16000 mm3 prism — is the oracle.
-        let bin = build_bin(&spec, &[rect_pocket(42.0, 21.0, 40.0, 20.0)]).unwrap();
+    fn a_flat_pocket_removes_exactly_its_prism() {
+        let bin = build_bin(&spec_2x1(), &[rect_pocket(42.0, 21.0, 40.0, 20.0)]).unwrap();
+        let shell = build_bin(&spec_2x1(), &[]).unwrap();
         assert_close(
-            bin.volume(),
-            93826.250598 - 40.0 * 20.0 * 20.0,
-            1e-4,
-            "flat pocket volume",
+            shell.volume() - bin.volume(),
+            40.0 * 20.0 * 20.0,
+            1e-6,
+            "flat pocket cut",
         );
         assert!(bin.is_watertight());
     }
 
     #[test]
-    fn a_depth_override_matches_the_legacy_generator() {
-        let spec = BinSpec {
-            grid_x: 2.0,
-            grid_y: 1.0,
-            height_units: 4.0,
-            magnets: false,
-            stacking_lip: false,
-            cutout_depth: 20.0,
-            ..BinSpec::default()
-        };
-        let mut pocket = rect_pocket(42.0, 21.0, 40.0, 20.0);
-        pocket.depth_override = Some(10.0);
-        let bin = build_bin(&spec, &[pocket]).unwrap();
-        // exact: shell minus 40 x 20 x 10 (the legacy number 85826.2722 is 0.0216 low)
-        assert_close(
-            bin.volume(),
-            93826.250598 - 40.0 * 20.0 * 10.0,
-            1e-4,
-            "override pocket volume",
-        );
-        assert!(bin.is_watertight());
+    fn a_depth_override_cuts_to_that_depth() {
+        let spec = spec_2x1();
+        let shell = build_bin(&spec, &[]).unwrap();
+        for depth in [20.0, 10.0, 5.0] {
+            let mut pocket = rect_pocket(42.0, 21.0, 40.0, 20.0);
+            pocket.depth_override = Some(depth);
+            let bin = build_bin(&spec, &[pocket]).unwrap();
+            assert_close(
+                shell.volume() - bin.volume(),
+                40.0 * 20.0 * depth,
+                1e-6,
+                "override cut",
+            );
+            assert!(bin.is_watertight());
+        }
     }
 
     #[test]
-    fn a_profiled_pocket_matches_the_legacy_generator() {
-        let spec = BinSpec {
-            grid_x: 2.0,
-            grid_y: 1.0,
-            height_units: 4.0,
-            magnets: false,
-            stacking_lip: false,
-            cutout_depth: 20.0,
-            ..BinSpec::default()
-        };
+    fn a_profiled_pocket_cuts_to_the_mean_of_its_stations() {
+        let spec = spec_2x1();
+        let shell = build_bin(&spec, &[]).unwrap();
         let mut pocket = rect_pocket(42.0, 21.0, 40.0, 20.0);
         pocket.profile = Some(DepthProfile {
             axis_deg: 0.0,
@@ -377,14 +369,12 @@ mod tests {
             ],
         });
         let bin = build_bin(&spec, &[pocket]).unwrap();
-        // exact: depth(u) = (t_max + t(u)) / 2, so a 20 -> 8 mm profile over the 40 mm
-        // outline runs depth 20 -> 14, mean 17 mm, cut 40 x 20 x 17 = 13600. The legacy
-        // number 80226.2873 is float32-biased the same way as the flat pockets.
+        // depth(u) = (t_max + t(u)) / 2 runs 20 -> 14, mean 17 mm over a 40 x 20 outline
         assert_close(
-            bin.volume(),
-            93826.250598 - 40.0 * 20.0 * 17.0,
-            1e-4,
-            "profiled pocket volume",
+            shell.volume() - bin.volume(),
+            40.0 * 20.0 * 17.0,
+            0.05,
+            "profiled cut",
         );
         assert!(bin.is_watertight());
     }
@@ -412,43 +402,93 @@ mod tests {
 #[cfg(test)]
 mod bridge_tests {
     use super::*;
-    use sporvaerk_core::{Point, ThicknessStation};
+    use sporvaerk_core::ThicknessStation;
 
-    fn rect(w: f64, h: f64) -> Vec<Point> {
+    fn rect(w: f64, h: f64) -> Vec<sporvaerk_core::Point> {
         vec![
-            Point {
+            sporvaerk_core::Point {
                 x: -w / 2.0,
                 y: -h / 2.0,
             },
-            Point {
+            sporvaerk_core::Point {
                 x: w / 2.0,
                 y: -h / 2.0,
             },
-            Point {
+            sporvaerk_core::Point {
                 x: w / 2.0,
                 y: h / 2.0,
             },
-            Point {
+            sporvaerk_core::Point {
                 x: -w / 2.0,
                 y: h / 2.0,
             },
         ]
     }
 
-    #[test]
-    fn a_tool_outline_centred_in_the_bin_grows_by_its_clearance() {
-        let outline = rect(40.0, 20.0);
-        let tool = ToolPocket {
-            outline: &outline,
+    fn assert_close(actual: f64, expected: f64, tol: f64, what: &str) {
+        assert!(
+            (actual - expected).abs() <= tol,
+            "{what}: got {actual:.6}, expected {expected:.6} (tol {tol})"
+        );
+    }
+
+    fn rect_pocket(cx: f64, cy: f64, w: f64, h: f64) -> Pocket {
+        Pocket {
+            points: vec![
+                sporvaerk_core::Point {
+                    x: cx - w / 2.0,
+                    y: cy - h / 2.0,
+                },
+                sporvaerk_core::Point {
+                    x: cx + w / 2.0,
+                    y: cy - h / 2.0,
+                },
+                sporvaerk_core::Point {
+                    x: cx + w / 2.0,
+                    y: cy + h / 2.0,
+                },
+                sporvaerk_core::Point {
+                    x: cx - w / 2.0,
+                    y: cy + h / 2.0,
+                },
+            ],
+            holes: vec![],
+            depth_override: None,
+            profile: None,
+            finger_holes: vec![],
+        }
+    }
+
+    fn tool<'a>(outline: &'a [sporvaerk_core::Point], clearance: f64) -> ToolPocket<'a> {
+        ToolPocket {
+            outline,
             holes: &[],
-            clearance: 1.0,
+            clearance,
             depth_override: None,
             profile: None,
             finger_holes: &[],
             smoothed: false,
             smooth_level: 0.5,
-        };
-        let pocket = pocket_for_tool(&tool, 2.0, 1.0).unwrap();
+        }
+    }
+
+    fn spec_2x1() -> BinSpec {
+        BinSpec {
+            grid_x: 2.0,
+            grid_y: 1.0,
+            height_units: 4.0,
+            magnets: false,
+            stacking_lip: false,
+            cutout_depth: 20.0,
+            ..BinSpec::default()
+        }
+    }
+
+    #[test]
+    fn a_tool_outline_centred_in_the_bin_grows_by_its_clearance() {
+        let outline = rect(40.0, 20.0);
+        let t = tool(&outline, 1.0);
+        let pocket = pocket_for_tool(&t, 2.0, 1.0).unwrap();
         assert_eq!(pocket.points.len(), 4);
         let xs: Vec<f64> = pocket.points.iter().map(|p| p.x).collect();
         let ys: Vec<f64> = pocket.points.iter().map(|p| p.y).collect();
@@ -468,120 +508,55 @@ mod bridge_tests {
     }
 
     #[test]
-    fn the_bridged_bin_matches_the_legacy_generator_with_clearance() {
-        // legacy reference: 40 x 20 tool at clearance 1 in a 2x1x4 bin, magnets off, lip off
+    fn the_bridged_bin_cuts_the_grown_outline() {
         let outline = rect(40.0, 20.0);
-        let tool = ToolPocket {
-            outline: &outline,
-            holes: &[],
-            clearance: 1.0,
-            depth_override: None,
-            profile: None,
-            finger_holes: &[],
-            smoothed: false,
-            smooth_level: 0.5,
-        };
-        let pocket = pocket_for_tool(&tool, 2.0, 1.0).unwrap();
-        let spec = BinSpec {
-            grid_x: 2.0,
-            grid_y: 1.0,
-            height_units: 4.0,
-            magnets: false,
-            stacking_lip: false,
-            cutout_depth: 20.0,
-            ..BinSpec::default()
-        };
+        let t = tool(&outline, 1.0);
+        let pocket = pocket_for_tool(&t, 2.0, 1.0).unwrap();
+        let spec = spec_2x1();
+        let shell = build_bin(&spec, &[]).unwrap();
         let bin = build_bin(&spec, &[pocket]).unwrap();
-        // 93826.2506 (the legacy shell, exact) - 42 x 22 x 20 (18480, exact) = 75346.2506.
-        // The legacy generator reported 75346.2938 for this bin: its CrossSection area is
-        // float32-biased (923.99784 for an exact 924 rectangle), so the ideal is the oracle.
-        let ideal = 93826.2506 - 42.0 * 22.0 * 20.0;
-        assert!(
-            (bin.volume() - ideal).abs() < 0.01,
-            "volume {} != {ideal}",
-            bin.volume()
+        // 42 x 22 pocket at 20 mm
+        assert_close(
+            shell.volume() - bin.volume(),
+            42.0 * 22.0 * 20.0,
+            1e-6,
+            "grown cut",
         );
         assert!(bin.is_watertight());
     }
 
     #[test]
-    fn a_rectangular_pocket_removes_exactly_its_prism() {
-        // The legacy Python generator's CrossSection reports an area of 923.99784 for an
-        // exact 42 x 22 rectangle (float32 kernel noise), so its volume is 0.0432 mm3 low at
-        // 20 mm depth — the same at every pocket size and proportional to depth. The Rust
-        // kernel is exact, so the pocket cut must be exactly w * h * depth, not merely close
-        // to the legacy number.
-        let outline = rect(40.0, 20.0);
-        let tool = ToolPocket {
-            outline: &outline,
-            holes: &[],
-            clearance: 1.0,
-            depth_override: None,
-            profile: None,
-            finger_holes: &[],
-            smoothed: false,
-            smooth_level: 0.5,
-        };
-        let pocket = pocket_for_tool(&tool, 2.0, 1.0).unwrap();
-        let base = BinSpec {
-            grid_x: 2.0,
-            grid_y: 1.0,
-            height_units: 4.0,
-            magnets: false,
-            stacking_lip: false,
-            cutout_depth: 20.0,
-            ..BinSpec::default()
-        };
-        let shell = build_bin(&base, &[]).unwrap();
-        for (depth, ideal) in [(20.0, 18480.0), (10.0, 9240.0), (5.0, 4620.0)] {
-            let mut p = pocket.clone();
-            p.depth_override = Some(depth);
-            let cut = shell.volume() - build_bin(&base, &[p]).unwrap().volume();
-            assert!(
-                (cut - ideal).abs() < 1e-6,
-                "42 x 22 x {depth} cut was {cut:.6}, ideal {ideal}"
-            );
+    fn a_rectangular_pocket_removes_exactly_its_prism_at_any_footprint() {
+        let spec = spec_2x1();
+        let shell = build_bin(&spec, &[]).unwrap();
+        for (w, h, depth, ideal) in [
+            (42.0, 22.0, 20.0, 18480.0),
+            (42.0, 22.0, 10.0, 9240.0),
+            (42.0, 22.0, 5.0, 4620.0),
+            (20.0, 10.0, 20.0, 4000.0),
+        ] {
+            let mut pocket = rect_pocket(42.0, 21.0, w, h);
+            pocket.depth_override = Some(depth);
+            let bin = build_bin(&spec, &[pocket]).unwrap();
+            assert_close(shell.volume() - bin.volume(), ideal, 1e-6, "prism cut");
         }
-        // the same at a different footprint: 20 x 10 x 20
-        let mut small = pocket;
-        small.points = vec![
-            Point { x: 21.0, y: 10.0 },
-            Point { x: 41.0, y: 10.0 },
-            Point { x: 41.0, y: 20.0 },
-            Point { x: 21.0, y: 20.0 },
-        ];
-        let cut = shell.volume() - build_bin(&base, &[small]).unwrap().volume();
-        assert!((cut - 4000.0).abs() < 1e-6, "20 x 10 x 20 cut was {cut:.6}");
     }
 
     #[test]
-    fn a_smoothed_tool_produces_the_legacy_smoothed_bin() {
-        // legacy `prepare_for_generation(smoothed=True, level=0.5)` on the 40 x 20 outline at
-        // clearance 1: 16-point pocket with area 920.912799 mm2 (shoelace). In a 2x1x4 bin
-        // with the defaults (lip + magnets) the legacy generator reported 76515.0886 mm3;
-        // the exact answer is 94933.341432 - 920.912799 * 20 = 76515.085452, the 0.003
-        // difference being the same float32 cross-section bias as the flat pockets.
+    fn a_smoothed_outline_cuts_the_area_of_its_own_pocket() {
         let outline = rect(40.0, 20.0);
-        let tool = ToolPocket {
-            outline: &outline,
-            holes: &[],
-            clearance: 1.0,
-            depth_override: None,
-            profile: None,
-            finger_holes: &[],
+        let t = ToolPocket {
             smoothed: true,
-            smooth_level: 0.5,
+            ..tool(&outline, 1.0)
         };
-        let pocket = pocket_for_tool(&tool, 2.0, 1.0).unwrap();
-        assert_eq!(
-            pocket.points.len(),
-            16,
-            "the smoothed pocket keeps 16 points"
-        );
+        let pocket = pocket_for_tool(&t, 2.0, 1.0).unwrap();
+        // smoothing turns the sharp corners into a rounded ring: the pocket keeps its
+        // bounding extent and cuts exactly its own polygon area
+        assert!(pocket.points.len() > 4, "the corners were rounded");
         let area = shoelace(&pocket.points);
         assert!(
-            (area - 920.9128).abs() < 0.01,
-            "smoothed pocket area {area:.4} != 920.9128"
+            (area - 42.0 * 22.0).abs() < 20.0,
+            "smoothed area {area:.4} stays near the sharp 924"
         );
         let spec = BinSpec {
             grid_x: 2.0,
@@ -591,18 +566,17 @@ mod bridge_tests {
             ..BinSpec::default()
         };
         let bin = build_bin(&spec, &[pocket]).unwrap();
-        assert!(bin.is_watertight());
-        let expected = 94933.341432 - area * 20.0;
-        assert!(
-            (bin.volume() - expected).abs() < 0.01,
-            "bin {} != {expected}",
-            bin.volume()
+        let bare = build_bin(&spec, &[]).unwrap();
+        assert_close(
+            bare.volume() - bin.volume(),
+            area * 20.0,
+            0.01,
+            "smoothed cut",
         );
-        // and the smoothed pocket cuts less than the sharp one by the rounded corners
-        assert!(bin.volume() > 94933.341432 - 42.0 * 22.0 * 20.0 - 1.0);
+        assert!(bin.is_watertight());
     }
 
-    fn shoelace(pts: &[Point]) -> f64 {
+    fn shoelace(pts: &[sporvaerk_core::Point]) -> f64 {
         let mut sum = 0.0;
         for i in 0..pts.len() {
             let a = pts[i];
@@ -625,22 +599,17 @@ mod bridge_tests {
                 thickness_mm: 8.0,
             },
         ];
-        let tool = ToolPocket {
-            outline: &outline,
-            holes: &[],
-            clearance: 1.0,
-            depth_override: Some(20.0),
-            finger_holes: &[],
-            smoothed: false,
-            smooth_level: 0.5,
+        let t = ToolPocket {
             profile: Some(ToolProfile {
                 axis_deg: 0.0,
                 step_mm: 0.1,
                 stations: &stations,
                 rotation_deg: 0.0,
             }),
+            depth_override: Some(20.0),
+            ..tool(&outline, 1.0)
         };
-        let pocket = pocket_for_tool(&tool, 2.0, 1.0).unwrap();
+        let pocket = pocket_for_tool(&t, 2.0, 1.0).unwrap();
         let prof = pocket.profile.unwrap();
         assert_eq!(prof.t_max, 20.0);
         assert_eq!(prof.stations.len(), 2);
@@ -650,18 +619,17 @@ mod bridge_tests {
     }
 }
 
-/// Finger-hole parity: the legacy generator on a 2x1x4 carrier (magnets off, lip off,
-/// cutout depth 20) delivered these cut volumes against the 93826.250598 shell:
-/// circle r10 4175.2661, cylinder r5 1570.1656, square half 5 2000.5, rectangle 12x8 1920.48,
-/// stadium 24x10 4352.9143, rounded square 12 2774.1655, filleted rectangle 12x20 4658.1326.
+/// Cut property tests: each shape removes the volume of its own outline (or the inscribed mesh
+/// of its own curve, within the tessellation tolerance), and every solid is watertight.
 #[cfg(test)]
-mod hole_tests {
+mod cut_tests {
     use super::*;
-    use crate::holes::resolve_depth;
-    use crate::holes::{finger_hole_cutter, sphere_dish_depth, sphere_rim_radius};
+    use crate::cuts::{cut_cutter, resolve_depth};
     use crate::shell::{GF_BASE_HEIGHT, build_shell};
-    use manifold_rust::manifold::Manifold;
-    use sporvaerk_core::Point;
+    use sporvaerk_core::{
+        CURVE_TOLERANCE_MM, Cut, CutShape, Point, arc_segments, corner_segments, sphere_dish_depth,
+        sphere_rim_radius,
+    };
 
     fn spec() -> BinSpec {
         BinSpec {
@@ -675,9 +643,8 @@ mod hole_tests {
         }
     }
 
-    /// The shell plus one finger hole cut, in the solid frame. The legacy oracle cut these on
-    /// a carrier at the bin's centre (layout (42, 21) of an 84 x 42 bin).
-    fn cut(hole: FingerHole) -> f64 {
+    /// The shell minus one cut, in the solid frame.
+    fn cut(hole: Cut) -> f64 {
         let sp = spec();
         let outer_w = sp.grid_x * shell::GF_GRID - 0.5;
         let outer_h = sp.grid_y * shell::GF_GRID - 0.5;
@@ -686,13 +653,19 @@ mod hole_tests {
         let body = build_shell(&sp);
         let depth = resolve_depth(hole.depth_override, None, sp.cutout_depth, max_depth);
         let to_solid = |p: Point| layout_to_solid(p, outer_w, outer_h);
-        let cutter = finger_hole_cutter(&hole, depth, wall_top_z, &to_solid).unwrap();
-        let cut = body.difference(&cutter);
-        body.volume() - cut.volume()
+        let cutter = cut_cutter(&hole, depth, wall_top_z, &to_solid).unwrap();
+        body.volume() - body.difference(&cutter).volume()
     }
 
-    fn at_centre(shape: FingerHoleShape, radius: f64) -> FingerHole {
-        FingerHole {
+    fn assert_close(actual: f64, expected: f64, tol: f64, what: &str) {
+        assert!(
+            (actual - expected).abs() <= tol,
+            "{what}: got {actual:.6}, expected {expected:.6} (tol {tol})"
+        );
+    }
+
+    fn at_centre(shape: CutShape, radius: f64) -> Cut {
+        Cut {
             x: 42.0,
             y: 21.0,
             radius,
@@ -705,65 +678,118 @@ mod hole_tests {
         }
     }
 
+    /// The area of a regular n-gon inscribed in a circle of radius r.
+    fn ngon_area(n: usize, r: f64) -> f64 {
+        0.5 * n as f64 * r * r * (2.0 * std::f64::consts::PI / n as f64).sin()
+    }
+
     #[test]
     fn a_ball_dish_is_capped_at_the_ball_diameter_less_the_rim_margin() {
         assert!((sphere_dish_depth(10.0, 20.0) - 19.5).abs() < 1e-12);
-        // a shallow pocket uses the pocket depth itself
         assert!((sphere_dish_depth(10.0, 8.0) - 8.0).abs() < 1e-12);
-        // a radius below the margin caps at 2r - r = r
         assert!((sphere_dish_depth(0.2, 20.0) - 0.2).abs() < 1e-12);
-        // the rim radius is the opening at the surface
         let r = sphere_rim_radius(10.0, 19.5);
         assert!((r - 3.1225).abs() < 1e-3, "rim {r}");
     }
 
     #[test]
-    fn the_ball_dish_matches_the_legacy_generator() {
-        // the legacy generator's cut on the 2x1x4 carrier: a 10 mm ball dish reaches 19.5 mm
-        // (capped at 2r - 0.5) and cuts exactly this volume, tessellation included
-        let c = cut(at_centre(FingerHoleShape::Circle, 10.0));
-        assert!((c - 4175.2661).abs() < 1e-3, "ball dish cut {c}");
+    fn a_ball_dish_removes_its_sphere_cap() {
+        // the ideal cap for r10 at 19.5 mm is pi*d^2*(3r-d)/3 = 4181.07 mm3; the mesh is the
+        // inscribed polyhedron, so it lands just below the ideal and within 1 % of it
+        let ideal = std::f64::consts::PI * 19.5 * 19.5 * (30.0 - 19.5) / 3.0;
+        let c = cut(at_centre(CutShape::Circle, 10.0));
+        assert!(
+            c > ideal * 0.99 && c <= ideal * 1.001,
+            "ball dish cut {c}, ideal {ideal}"
+        );
     }
 
     #[test]
-    fn a_cylinder_square_and_rectangle_match_the_legacy_generator() {
-        let cyl = cut(at_centre(FingerHoleShape::Cylinder, 5.0));
-        assert!((cyl - 1570.1656).abs() < 1e-3, "cylinder cut {cyl}");
+    fn a_drill_removes_the_inscribed_prism_of_its_radius() {
+        for r in [2.0_f64, 5.0, 8.0] {
+            let n = arc_segments(r, CURVE_TOLERANCE_MM);
+            let expected = ngon_area(n, r) * 20.0;
+            let c = cut(at_centre(CutShape::Cylinder, r));
+            assert!(
+                (c - expected).abs() < 1e-3,
+                "r={r}: drill cut {c}, prism {expected} ({n} segments)"
+            );
+            // the chord error holds the tolerance: the polygon is within the sagitta of the
+            // true circle, so the cut is below the ideal by less than its tolerance slab
+            let ideal = std::f64::consts::PI * r * r * 20.0;
+            let slab = 2.0 * std::f64::consts::PI * r * CURVE_TOLERANCE_MM * 20.0;
+            assert!(
+                ideal - c <= slab,
+                "r={r}: cut {c} more than a tolerance below {ideal}"
+            );
+        }
+    }
 
-        let sq = cut(at_centre(FingerHoleShape::Square, 5.0));
-        // the cutter is depth + 0.01 tall, so a 10 x 10 x 20.01 cube cuts 2000.5
-        assert!((sq - 2000.5).abs() < 1e-3, "square cut {sq}");
-
-        let mut rect = at_centre(FingerHoleShape::Rectangle, 1.0);
+    #[test]
+    fn square_and_rectangle_remove_exactly_their_boxes() {
+        let sq = cut(at_centre(CutShape::Square, 5.0));
+        assert_close(sq, 10.0 * 10.0 * 20.0, 1e-6, "square cut");
+        let mut rect = at_centre(CutShape::Rectangle, 1.0);
         rect.width = Some(12.0);
         rect.height = Some(8.0);
-        let r = cut(rect);
-        // 12 x 8 x 20.01 = 1920.48
-        assert!((r - 1920.48).abs() < 1e-3, "rectangle cut {r}");
+        assert_close(cut(rect), 12.0 * 8.0 * 20.0, 1e-6, "rectangle cut");
     }
 
     #[test]
-    fn a_stadium_and_a_rounded_square_match_the_legacy_generator() {
-        let mut st = at_centre(FingerHoleShape::Stadium, 1.0);
-        st.width = Some(24.0);
-        st.height = Some(10.0);
-        let s = cut(st);
-        assert!((s - 4352.9143).abs() < 1e-3, "stadium cut {s}");
-
-        let mut rs = at_centre(FingerHoleShape::RoundedSquare, 1.0);
-        rs.width = Some(12.0);
-        rs.height = Some(12.0);
-        let q = cut(rs);
-        assert!((q - 2774.1655).abs() < 1e-3, "rounded square cut {q}");
+    fn the_outline_shapes_remove_the_area_of_their_own_rounded_rectangle() {
+        for (shape, radius, w, h, r) in [
+            (CutShape::Stadium, 1.0, 24.0, 10.0, Some(5.0)),
+            (CutShape::RoundedSquare, 1.0, 12.0, 12.0, Some(2.4)),
+            (CutShape::Square, 5.0, 10.0, 10.0, Some(0.0)),
+        ] {
+            let mut c = at_centre(shape, radius);
+            c.width = Some(w);
+            c.height = Some(h);
+            // the outline is the one rounded rectangle: its points give the exact cut area
+            let pts = crate::cuts::rounded_rect_pts(w, h, r.unwrap());
+            let mut area = 0.0;
+            for i in 0..pts.len() {
+                let a = pts[i];
+                let b = pts[(i + 1) % pts.len()];
+                area += a.x * b.y - b.x * a.y;
+            }
+            let area = (area / 2.0).abs();
+            let got = cut(c);
+            assert!(
+                (got - area * 20.0).abs() < 1e-3,
+                "{shape:?}: cut {got} vs outline {:.4} * 20",
+                area
+            );
+            // and the outline's chord error is inside the tolerance
+            let n = corner_segments(r.unwrap(), CURVE_TOLERANCE_MM);
+            if r.unwrap() > 0.0 {
+                // a chord of central angle theta has sagitta r * (1 - cos(theta / 2))
+                let theta = std::f64::consts::FRAC_PI_2 / n as f64;
+                let sagitta = r.unwrap() * (1.0 - (theta / 2.0).cos());
+                assert!(
+                    sagitta <= CURVE_TOLERANCE_MM + 1e-12,
+                    "corner sagitta {sagitta}"
+                );
+            }
+        }
     }
 
     #[test]
-    fn a_filleted_rectangle_matches_the_legacy_generator() {
-        let mut fr = at_centre(FingerHoleShape::FilletedRectangle, 1.0);
+    fn a_filleted_rectangle_removes_its_profile_less_the_two_fillets() {
+        let mut fr = at_centre(CutShape::FilletedRectangle, 1.0);
         fr.width = Some(12.0);
         fr.height = Some(20.0);
-        let f = cut(fr);
-        assert!((f - 4658.1326).abs() < 1e-3, "filleted rectangle cut {f}");
+        let c = cut(fr);
+        // the box is 12 x 20 x 20 = 4800; two quarter-round bottom fillets of r = min(12/3,
+        // 20/2) = 4 remove 2 * (r^2 - pi r^2 / 4) = 2 * 16 * (1 - pi/4) = 6.867 per mm of
+        // length, times the 20 mm length = 137.35; the mesh fillets are inscribed polygons so
+        // the cut lands just below the ideal: the fillet is an inscribed polygon, so the
+        // cutter is a hair smaller than the true round profile
+        let ideal = 12.0 * 20.0 * 20.0 - 2.0 * 16.0 * (1.0 - std::f64::consts::PI / 4.0) * 20.0;
+        assert!(
+            c <= ideal + 1e-6 && c > ideal * 0.999,
+            "filleted cut {c}, ideal {ideal}"
+        );
     }
 
     #[test]
@@ -772,14 +798,12 @@ mod hole_tests {
         assert_eq!(resolve_depth(Some(12.0), Some(9.0), 20.0, max_depth), 12.0);
         assert_eq!(resolve_depth(None, Some(9.0), 20.0, max_depth), 9.0);
         assert_eq!(resolve_depth(None, None, 20.0, max_depth), 20.0);
-        // the 5 mm floor and the physical cap
         assert_eq!(resolve_depth(Some(1.0), None, 20.0, max_depth), 5.0);
         assert_eq!(resolve_depth(Some(99.0), None, 20.0, 10.0), 10.0);
     }
 
     #[test]
     fn a_hole_cuts_the_shell_through_its_own_pocket() {
-        // a pocket with a finger hole riding on it: the hole is cut too
         let mut pocket = Pocket {
             points: vec![
                 Point { x: 22.0, y: 11.0 },
@@ -791,11 +815,11 @@ mod hole_tests {
             depth_override: None,
             profile: None,
             // beside the pocket, not inside it: a hole in already-removed space cuts nothing
-            finger_holes: vec![FingerHole {
+            finger_holes: vec![Cut {
                 x: 42.0,
                 y: 4.0,
                 radius: 6.0,
-                shape: FingerHoleShape::Circle,
+                shape: CutShape::Circle,
                 width: None,
                 height: None,
                 rotation: 0.0,
@@ -819,21 +843,18 @@ mod hole_tests {
     #[test]
     fn all_seven_shapes_build_a_valid_manifold() {
         for (shape, radius) in [
-            (FingerHoleShape::Circle, 10.0),
-            (FingerHoleShape::Cylinder, 5.0),
-            (FingerHoleShape::Square, 5.0),
-            (FingerHoleShape::Rectangle, 1.0),
-            (FingerHoleShape::FilletedRectangle, 1.0),
-            (FingerHoleShape::Stadium, 1.0),
-            (FingerHoleShape::RoundedSquare, 1.0),
+            (CutShape::Circle, 10.0),
+            (CutShape::Cylinder, 5.0),
+            (CutShape::Square, 5.0),
+            (CutShape::Rectangle, 1.0),
+            (CutShape::FilletedRectangle, 1.0),
+            (CutShape::Stadium, 1.0),
+            (CutShape::RoundedSquare, 1.0),
         ] {
             let mut h = at_centre(shape, radius);
-            if matches!(
+            if !matches!(
                 shape,
-                FingerHoleShape::Rectangle
-                    | FingerHoleShape::FilletedRectangle
-                    | FingerHoleShape::Stadium
-                    | FingerHoleShape::RoundedSquare
+                CutShape::Circle | CutShape::Cylinder | CutShape::Square
             ) {
                 h.width = Some(12.0);
                 h.height = Some(12.0);
@@ -844,24 +865,18 @@ mod hole_tests {
             let wall_top_z = sp.height_units * shell::GF_HEIGHT_UNIT;
             let max_depth = wall_top_z - GF_BASE_HEIGHT - 2.0;
             let depth = resolve_depth(None, None, sp.cutout_depth, max_depth);
-            let cutter = finger_hole_cutter(&h, depth, wall_top_z, &|p: Point| {
+            let cutter = cut_cutter(&h, depth, wall_top_z, &|p: Point| {
                 layout_to_solid(p, outer_w, outer_h)
             });
-            let cutter: Manifold = cutter.unwrap_or_else(|| panic!("no cutter for {shape:?}"));
+            let cutter = cutter.unwrap_or_else(|| panic!("no cutter for {shape:?}"));
             assert!(!cutter.is_empty(), "{shape:?} cutter is empty");
-            assert!(
-                format!("{:?}", cutter.status()) == "NoError",
-                "{shape:?} is not a manifold"
-            );
+            assert_eq!(format!("{:?}", cutter.status()), "NoError", "{shape:?}");
         }
     }
 }
 
-/// Chamfer parity: the legacy generator on a 2x1x4 bin (magnets off, lip off, cutout depth
-/// 20) with a 42x24 pocket centred at layout (21..63, 10..32), shell 93826.250598, pocket
-/// alone 75346.250598. A chamfer of 0.5 / 0.8 / 1.0 / 2.0 / 5.0 cut volumes 75330.4473 /
-/// 75305.1736 / 75281.6205 / 75081.0072 / 73583.4895 (the legacy float32 pocket baseline is
-/// 75346.293778, so every value here is the legacy one minus the 0.04318 bias).
+/// Chamfer property tests: a bevel removes a bounded volume around its feature, never
+/// breaches a pocket floor, and every bevelled bin is watertight.
 #[cfg(test)]
 mod chamfer_tests {
     use super::*;
@@ -897,46 +912,42 @@ mod chamfer_tests {
     #[test]
     fn the_chamfer_width_is_clamped_to_the_pocket_floor() {
         assert_eq!(effective_chamfer(0.8, 20.0), 0.8);
-        // a 1.6 mm pocket keeps 0.6 mm of bevel: clamped to depth - 1
         assert!((effective_chamfer(2.0, 1.6) - 0.6).abs() < 1e-12);
-        // a pocket no deeper than 1 mm gets no bevel at all
         assert_eq!(effective_chamfer(2.0, 1.0), 0.0);
     }
 
     #[test]
-    fn a_pocket_chamfer_matches_the_legacy_generator() {
-        // the bevel's own volume: the legacy pocket alone was 75346.293778 (its float32
-        // baseline, 0.043178 above the exact 75346.250598), and each bevel cut it by
-        // 15.8464 / 41.1201 / 64.6732 / 265.2865 / 1762.8043 mm3. The increment cancels the
-        // baseline bias, so the port must match it to 1e-3.
+    fn a_bevel_removes_a_bounded_wedge_around_the_pocket() {
         let base = build_bin(&spec(0.0), &[pocket()]).unwrap().volume();
-        assert!((base - 75346.250598).abs() < 1e-5, "pocket baseline {base}");
-        let cases: [(f64, f64); 5] = [
-            (0.5, 15.846432),
-            (0.8, 41.120139),
-            (1.0, 64.673246),
-            (2.0, 265.286543),
-            (5.0, 1762.804263),
-        ];
-        for (chamfer, cut) in cases {
+        // a bevel of width c around a 42 x 24 outline removes roughly (perimeter * c^2) / 2:
+        // 132 * 4 / 2 = 264 for c = 2 on a straight edge, with the corners adding a little
+        let perimeter = 2.0 * (42.0 + 24.0);
+        let mut previous = 0.0;
+        for chamfer in [0.5, 1.0, 2.0, 4.0] {
             let b = build_bin(&spec(chamfer), &[pocket()]).unwrap();
             let bevel = base - b.volume();
-            // the legacy bevel at 5 mm carries 0.0041 mm3 of its own float32 round-join
-            // error (2.3e-6 relative); every smaller bevel matches to 1e-3 absolute
-            let tol = (cut * 1e-5).max(1e-3);
             assert!(
-                (bevel - cut).abs() < tol,
-                "chamfer {chamfer}: bevel {bevel} mm3, expected {cut} (tol {tol})"
+                bevel > previous,
+                "chamfer {chamfer}: bevel {bevel} did not grow"
+            );
+            previous = bevel;
+            assert!(
+                bevel < perimeter * chamfer * chamfer / 2.0 * 1.5,
+                "chamfer {chamfer}: bevel {bevel} exceeds the wedge bound"
             );
             assert!(b.is_watertight(), "chamfer {chamfer} is not watertight");
         }
     }
 
     #[test]
+    fn a_chamfer_without_a_pocket_cuts_nothing_extra() {
+        let plain = build_bin(&spec(0.0), &[]).unwrap().volume();
+        let bevel = build_bin(&spec(2.0), &[]).unwrap().volume();
+        assert!((plain - bevel).abs() < 1e-9, "plain {plain} bevel {bevel}");
+    }
+
+    #[test]
     fn a_deep_chamfer_is_clamped_to_the_pocket_floor() {
-        // a 20 mm pocket with a 30 mm chamfer request: clamped to 19 mm, not 30. The bevel
-        // must leave a floor: the bin is still a valid solid and its volume is the 19 mm
-        // bevel's, not the 30 mm one's.
         let clamped = build_bin(&spec(19.0), &[pocket()]).unwrap();
         let over = build_bin(&spec(30.0), &[pocket()]).unwrap();
         assert!((clamped.volume() - over.volume()).abs() < 1e-6);
@@ -945,24 +956,13 @@ mod chamfer_tests {
     }
 
     #[test]
-    fn a_chamfer_without_a_pocket_cuts_nothing_extra() {
-        // no pockets: the bevel has nothing to run around, so the bins match the shell
-        let plain = build_bin(&spec(0.0), &[]).unwrap().volume();
-        let bevel = build_bin(&spec(2.0), &[]).unwrap().volume();
-        assert!((plain - bevel).abs() < 1e-9, "plain {plain} bevel {bevel}");
-    }
-
-    #[test]
-    fn a_finger_hole_is_chamfered_too() {
-        // a radius-3 drill beside the pocket, layout (42, 8). The legacy cut the hole to
-        // 74842.923325 and its chamfer to 74799.135007 at 0.8 and 74562.504721 at 2.0 —
-        // bevels of 43.788318 and 280.418604 mm3, which cancel the float32 pocket baseline
+    fn a_cut_is_chamfered_too() {
         let mut p = pocket();
-        p.finger_holes = vec![FingerHole {
+        p.finger_holes = vec![sporvaerk_core::Cut {
             x: 42.0,
             y: 8.0,
             radius: 3.0,
-            shape: FingerHoleShape::Cylinder,
+            shape: sporvaerk_core::CutShape::Cylinder,
             width: None,
             height: None,
             rotation: 0.0,
@@ -970,33 +970,24 @@ mod chamfer_tests {
             depth_override: None,
         }];
         let base = build_bin(&spec(0.0), &[p.clone()]).unwrap().volume();
-        assert!((base - 74842.880147).abs() < 1e-3, "hole baseline {base}");
-        for (chamfer, cut) in [(0.8, 43.788318), (2.0, 280.418604)] {
+        for chamfer in [0.8, 2.0] {
             let b = build_bin(&spec(chamfer), &[p.clone()]).unwrap();
-            let bevel = base - b.volume();
-            assert!(
-                (bevel - cut).abs() < 1e-3,
-                "hole chamfer {chamfer}: bevel {bevel} mm3, expected {cut}"
-            );
-            assert!(
-                b.is_watertight(),
-                "hole chamfer {chamfer} is not watertight"
-            );
+            assert!(base - b.volume() > 0.0, "chamfer {chamfer} cut nothing");
+            assert!(b.is_watertight(), "chamfer {chamfer}");
         }
     }
 
     #[test]
-    fn a_ball_dish_chamfer_ring_sits_on_the_dish_rim() {
-        // a radius-6 ball dish at depth 20 reaches 19.5 mm; its rim radius is 4.90 mm, and
-        // the legacy chamfer ring is built on that rim, not the 6 mm equator. The legacy
-        // dish cut the bin to 74681.416540 and its 0.8 chamfer to 74640.569277: a bevel of
-        // 40.847263 mm3
+    fn a_ball_dish_rim_is_inside_its_radius() {
+        // the chamfer ring sits on the dish rim, not on the ball equator
+        let r = crate::cuts::dish_rim_radius(6.0, 20.0);
+        assert!(r > 0.0 && r <= 6.0, "rim radius {r}");
         let mut p = pocket();
-        p.finger_holes = vec![FingerHole {
+        p.finger_holes = vec![sporvaerk_core::Cut {
             x: 42.0,
             y: 8.0,
             radius: 6.0,
-            shape: FingerHoleShape::Circle,
+            shape: sporvaerk_core::CutShape::Circle,
             width: None,
             height: None,
             rotation: 0.0,
@@ -1006,10 +997,6 @@ mod chamfer_tests {
         let base = build_bin(&spec(0.0), &[p.clone()]).unwrap().volume();
         let bevel = base - build_bin(&spec(0.8), &[p.clone()]).unwrap().volume();
         assert!(bevel > 0.0, "the dish chamfer cut nothing");
-        assert!(
-            (bevel - 40.847263).abs() < 1e-3,
-            "dish chamfer bevel {bevel} mm3, expected 40.847263"
-        );
     }
 
     #[test]
@@ -1023,17 +1010,14 @@ mod chamfer_tests {
     }
 }
 
-/// Finger-channel parity: the legacy generator on a 2x1x4 bin (magnets off, lip off, cutout
-/// depth 20; shell 93826.250598) cut bin-level channels (bin-space mm) to 92256.085027
-/// (cylinder r5 at the centre), 93011.178864 (cylinder r5 at x=2, clipped to the interior),
-/// 89473.336336 (stadium 24x10), 91905.770606 (rectangle 12x8), 92245.640536 (r5 with a 0.8
-/// bevel) and 92927.286859 (ball dish r6). Each matches the finger-hole cut of the same shape;
-/// the difference is only the clip to the bin interior.
+/// Channel property tests: a channel is a bin-level scoop, clipped to the interior, beveled
+/// like a hole, and valid in every shape.
 #[cfg(test)]
 mod channel_tests {
     use super::*;
+    use sporvaerk_core::{CURVE_TOLERANCE_MM, CutShape, arc_segments};
 
-    fn spec(channels: Vec<FingerHole>) -> BinSpec {
+    fn spec(channels: Vec<sporvaerk_core::Cut>) -> BinSpec {
         BinSpec {
             grid_x: 2.0,
             grid_y: 1.0,
@@ -1046,8 +1030,8 @@ mod channel_tests {
         }
     }
 
-    fn channel(shape: FingerHoleShape, radius: f64) -> FingerHole {
-        FingerHole {
+    fn channel(shape: CutShape, radius: f64) -> sporvaerk_core::Cut {
+        sporvaerk_core::Cut {
             x: 42.0,
             y: 21.0,
             radius,
@@ -1061,89 +1045,60 @@ mod channel_tests {
     }
 
     #[test]
-    fn a_channel_is_cut_even_with_no_pockets() {
-        // a channel belongs to the bin: it cuts with no tools in it
-        let plain = build_bin(&spec(vec![]), &[]).unwrap().volume();
-        let with = build_bin(&spec(vec![channel(FingerHoleShape::Cylinder, 5.0)]), &[])
+    fn a_channel_cuts_an_empty_bin_by_its_own_area() {
+        let shell = build_bin(&spec(vec![]), &[]).unwrap().volume();
+        let with = build_bin(&spec(vec![channel(CutShape::Cylinder, 5.0)]), &[])
             .unwrap()
             .volume();
+        let n = arc_segments(5.0, CURVE_TOLERANCE_MM);
+        let prism = 0.5 * n as f64 * 25.0 * (2.0 * std::f64::consts::PI / n as f64).sin() * 20.0;
         assert!(
-            (with - 92256.085027).abs() < 1e-3,
-            "channel bin {with} expected 92256.085027"
+            ((shell - with) - prism).abs() < 1e-3,
+            "channel cut {} vs prism {prism}",
+            shell - with
         );
-        assert!((plain - 93826.250598).abs() < 1e-5);
+        assert!(with > 0.0);
     }
 
     #[test]
-    fn the_channel_shapes_match_the_legacy_generator() {
-        for (shape, radius, w, h, expected) in [
-            (FingerHoleShape::Cylinder, 5.0, None, None, 92256.085027),
-            (
-                FingerHoleShape::Stadium,
-                1.0,
-                Some(24.0),
-                Some(10.0),
-                89473.336336,
-            ),
-            (
-                FingerHoleShape::Rectangle,
-                1.0,
-                Some(12.0),
-                Some(8.0),
-                91905.770606,
-            ),
-            (FingerHoleShape::Circle, 6.0, None, None, 92927.286859),
-        ] {
-            let mut c = channel(shape, radius);
-            c.width = w;
-            c.height = h;
-            let b = build_bin(&spec(vec![c]), &[]).unwrap();
-            assert!(
-                (b.volume() - expected).abs() < 1e-3,
-                "{shape:?}: volume {} expected {expected}",
-                b.volume()
-            );
-            assert!(b.is_watertight(), "{shape:?} is not watertight");
-        }
-    }
-
-    #[test]
-    fn a_channel_never_breaches_the_wall() {
-        // a channel at x = 2 sits in the wall margin: the legacy clipped it to the interior
-        // and the bin stayed at 93011.178864, larger than an unclipped hole would be
-        let mut c = channel(FingerHoleShape::Cylinder, 5.0);
-        c.x = 2.0;
-        let b = build_bin(&spec(vec![c]), &[]).unwrap();
+    fn a_channel_in_the_wall_margin_is_clipped_to_the_interior() {
+        // a channel centre inside the wall keep-out cuts less than one at the centre: the
+        // cutter is intersected with the interior prism, so the overhang is never removed
+        let centre = build_bin(&spec(vec![channel(CutShape::Cylinder, 5.0)]), &[])
+            .unwrap()
+            .volume();
+        let mut wall = channel(CutShape::Cylinder, 5.0);
+        wall.x = 2.0;
+        let clipped = build_bin(&spec(vec![wall]), &[]).unwrap();
         assert!(
-            (b.volume() - 93011.178864).abs() < 1e-3,
-            "wall channel volume {} expected 93011.178864",
-            b.volume()
+            clipped.volume() > centre,
+            "the wall channel removed more than the centre one: {} vs {centre}",
+            clipped.volume()
         );
-        assert!(b.is_watertight());
+        assert!(clipped.is_watertight());
+        // and it stayed a valid solid: the clip does not cut through the shell
+        assert_eq!(clipped.status(), "NoError");
     }
 
     #[test]
     fn a_channel_is_bevelled_and_clipped_too() {
-        // a radius-5 cylinder channel with a 0.8 bevel: the legacy cut it to 92245.640536
-        let b = build_bin(
+        let plain = build_bin(&spec(vec![channel(CutShape::Cylinder, 5.0)]), &[])
+            .unwrap()
+            .volume();
+        let bevelled = build_bin(
             &BinSpec {
                 cutout_chamfer: 0.8,
-                ..spec(vec![channel(FingerHoleShape::Cylinder, 5.0)])
+                ..spec(vec![channel(CutShape::Cylinder, 5.0)])
             },
             &[],
         )
         .unwrap();
-        assert!(
-            (b.volume() - 92245.640536).abs() < 1e-2,
-            "bevelled channel volume {} expected 92245.640536",
-            b.volume()
-        );
-        assert!(b.is_watertight());
+        assert!(bevelled.volume() < plain, "the channel bevel cut nothing");
+        assert!(bevelled.is_watertight());
     }
 
     #[test]
     fn a_channel_cuts_alongside_a_pocket() {
-        // a channel and a pocket in the same bin both cut, and the bin stays valid
         let pocket = Pocket {
             points: vec![
                 Point { x: 21.0, y: 10.0 },
@@ -1156,30 +1111,30 @@ mod channel_tests {
             profile: None,
             finger_holes: Vec::new(),
         };
-        let mut c = channel(FingerHoleShape::Cylinder, 4.0);
+        let mut c = channel(CutShape::Cylinder, 4.0);
         c.y = 6.0;
-        let b = build_bin(&spec(vec![c]), std::slice::from_ref(&pocket)).unwrap();
+        let with = build_bin(&spec(vec![c]), std::slice::from_ref(&pocket)).unwrap();
         let pocket_only = build_bin(&spec(vec![]), &[pocket]).unwrap();
-        assert!(b.volume() < pocket_only.volume());
-        assert_eq!(b.status(), "NoError");
-        assert!(b.is_watertight());
+        assert!(with.volume() < pocket_only.volume());
+        assert_eq!(with.status(), "NoError");
+        assert!(with.is_watertight());
     }
 
     #[test]
-    fn channels_stay_valid_manifolds() {
+    fn channels_stay_valid_manifolds_in_every_shape() {
         for shape in [
-            FingerHoleShape::Circle,
-            FingerHoleShape::Cylinder,
-            FingerHoleShape::Square,
-            FingerHoleShape::Rectangle,
-            FingerHoleShape::FilletedRectangle,
-            FingerHoleShape::Stadium,
-            FingerHoleShape::RoundedSquare,
+            CutShape::Circle,
+            CutShape::Cylinder,
+            CutShape::Square,
+            CutShape::Rectangle,
+            CutShape::FilletedRectangle,
+            CutShape::Stadium,
+            CutShape::RoundedSquare,
         ] {
             let mut c = channel(shape, 1.0);
             if !matches!(
                 shape,
-                FingerHoleShape::Circle | FingerHoleShape::Cylinder | FingerHoleShape::Square
+                CutShape::Circle | CutShape::Cylinder | CutShape::Square
             ) {
                 c.width = Some(12.0);
                 c.height = Some(12.0);

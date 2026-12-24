@@ -10,7 +10,7 @@ nix flake check --keep-going   # the gate: every check, and the printed count
 nix fmt                        # formatting (nixfmt + rustfmt)
 nix develop                    # rustc 1.99.0, cargo, clippy, rustfmt, cargo-nextest,
                                # openspec, statix, deadnix (or: direnv allow, once)
-cargo test --locked            # the backend suite (91 tests)
+cargo test --locked            # the backend suite (94 tests)
 cd ui && pnpm test             # the UI unit tests (6 tests)
 ```
 
@@ -66,8 +66,9 @@ three crates; a rule belongs in `sporvaerk-core`, persistence in `sporvaerk-stor
 | depth bands (pure) | `backend/crates/core/src/lib.rs` `depth_bands`, `merge_bands`, `cap_bands` |
 | outline smoothing (the legacy pipeline) | `backend/crates/geom/src/smooth.rs` |
 | multi-tool nesting | `backend/crates/geom/src/nest.rs` |
-| finger holes (7 shapes, ball dish, depth rules) | `backend/crates/geom/src/holes.rs` |
-| top-edge chamfers (pocket + finger hole frustums) | `backend/crates/geom/src/chamfer.rs` |
+| cut vocabulary (Cut, CutShape, PlanOutline, tolerance tessellation) | `backend/crates/core/src/cut.rs` |
+| finger holes + channels (one outline primitive, one extrusion, no overshoot) | `backend/crates/geom/src/cuts.rs` |
+| top-edge chamfers (pocket + cut frustums) | `backend/crates/geom/src/chamfer.rs` |
 | finger channels (bin-level scoops, interior clip, keep-out clamp) | `backend/crates/geom/src/lib.rs`, `backend/crates/core/src/lib.rs` |
 | placement rules (auto-size, centring, fractions) | `backend/crates/core/src/lib.rs` |
 | the tool→bin bridge | `backend/crates/geom/src/bridge.rs` |

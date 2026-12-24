@@ -1,4 +1,5 @@
-//! Outline smoothing: the legacy cutout pipeline, "smooth or simplify first, clearance last".
+//! Outline smoothing: "smooth or simplify first, clearance last" — vertex reduction erodes an
+//! outline by up to its tolerance, so it is applied before the clearance is grown.
 //!
 //! The photo-traced outline is noisy at the camera's resolution, so it is reduced by
 //! Douglas-Peucker at a tolerance that depends on the trace noise (not on the tool's size),
@@ -296,12 +297,12 @@ mod tests {
     }
 
     #[test]
-    fn the_smoothed_rectangle_is_the_legacy_sixteen_point_ring() {
-        // the legacy generator's `prepare_for_generation(smoothed=True, level=0.5)` on the
+    fn smoothing_a_rectangle_gives_a_sixteen_point_rounded_ring() {
+        // the smoothing pass (level 0.5) on the
         // 40 x 20 outline, clearance 0, produced these 16 points (order from the pipeline)
         let out = smooth_ring(&rect(), 0.5);
-        assert_eq!(out.len(), 16, "legacy ring has 16 points");
-        let legacy = [
+        assert_eq!(out.len(), 16, "the rounded ring has 16 points");
+        let expected = [
             (-19.125, -10.0),
             (19.125, -10.0),
             (19.5312, -9.9062),
@@ -320,23 +321,23 @@ mod tests {
             (-19.5312, -9.9062),
         ];
         // the same 16 points, whatever order the reduction visits them in
-        assert_eq!(out.len(), legacy.len());
+        assert_eq!(out.len(), expected.len());
         for p in &out {
-            let nearest = legacy
+            let nearest = expected
                 .iter()
                 .map(|(x, y)| ((p.x - x).powi(2) + (p.y - y).powi(2)).sqrt())
                 .fold(f64::INFINITY, f64::min);
             assert!(
                 nearest < 1e-3,
-                "point {p:?} is {nearest} from the legacy ring"
+                "point {p:?} is {nearest} from the rounded ring"
             );
         }
-        for (x, y) in legacy {
+        for (x, y) in expected {
             let nearest = out
                 .iter()
                 .map(|p| ((p.x - x).powi(2) + (p.y - y).powi(2)).sqrt())
                 .fold(f64::INFINITY, f64::min);
-            assert!(nearest < 1e-3, "legacy point ({x}, {y}) is missing");
+            assert!(nearest < 1e-3, "ring point ({x}, {y}) is missing");
         }
     }
 

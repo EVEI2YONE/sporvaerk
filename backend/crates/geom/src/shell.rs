@@ -1,7 +1,7 @@
 //! The Gridfinity shell: base units, wall body, stacking lip and magnet holes.
 //!
-//! Numbers are the upstream Gridfinity spec, the same ones the legacy Python generator used:
-//! 42 mm grid, 7 mm height unit, 4.75 mm base, a 0.5 mm footprint clearance.
+//! Numbers are the upstream Gridfinity spec: 42 mm grid, 7 mm height unit, 4.75 mm base, a
+//! 0.5 mm footprint clearance.
 
 use crate::spec::BinSpec;
 use manifold_rust::linalg::{Vec2, Vec3};
@@ -26,12 +26,11 @@ pub const LIP_D2: f64 = 0.7;
 pub const LIP_D3: f64 = 1.2;
 pub const LIP_D4: f64 = LIP_D0 + LIP_D2;
 
-pub const CIRCLE_SEGS: usize = 48;
-pub const ROUND_SEGS: i32 = 128;
-
-/// A rounded rectangle centred at the origin, counter-clockwise, `segs` around a full circle.
+/// A rounded rectangle centred at the origin, counter-clockwise. Corners are tessellated to
+/// `sporvaerk_core::CURVE_TOLERANCE_MM`: a large corner radius gets more segments, a small
+/// one fewer, so the chord error is the same everywhere.
 pub fn rounded_rect(w: f64, h: f64, r: f64) -> Polygons {
-    let n = (CIRCLE_SEGS / 4).max(3);
+    let n = sporvaerk_core::corner_segments(r, sporvaerk_core::CURVE_TOLERANCE_MM);
     let cx = w / 2.0 - r;
     let cy = h / 2.0 - r;
     let mut pts = Vec::with_capacity(4 * n);
@@ -171,12 +170,14 @@ pub fn add_lip_features(
     body.union(&lip_solid.difference(&notch))
 }
 
-/// Magnet holes: a cylinder 0.01 mm past its depth under every full cell corner, 13 mm
-/// in from the cell centre.
+/// Magnet holes: a drilled cylinder of `magnet_depth` under every full cell corner, 13 mm
+/// in from the cell centre. The cutter is exactly its depth: the top is coplanar with the
+/// base face and the kernel cuts that exactly (no overshoot constant).
 pub fn make_magnet_holes(spec: &BinSpec) -> Manifold {
     let r = spec.magnet_diameter / 2.0;
     let depth = spec.magnet_depth;
-    let mag = Manifold::cylinder(depth + 0.01, r, r, ROUND_SEGS);
+    let segs = sporvaerk_core::arc_segments(r, sporvaerk_core::CURVE_TOLERANCE_MM) as i32;
+    let mag = Manifold::cylinder(depth, r, r, segs);
 
     let x_cells = base_cell_layout(spec.grid_x, GF_GRID);
     let y_cells = base_cell_layout(spec.grid_y, GF_GRID);

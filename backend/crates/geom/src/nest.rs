@@ -1,5 +1,5 @@
 //! Multi-tool nesting: pack several tools' pockets into the smallest bin the auto-size rule
-//! allows. The legacy `nest_placed_tools`, ported as one greedy pass: tools sorted by pocket
+//! allows. One greedy pass: tools sorted by pocket
 //! area descending, each placed in the quarter turn (0/90/180/270°) and on the first lattice
 //! or contact position that keeps the grid smallest (preferring the smaller bounding box),
 //! then polished on a 0.1 mm lattice. Tools never overlap: a candidate is rejected when its
@@ -478,8 +478,8 @@ mod tests {
     }
 
     #[test]
-    fn two_tools_nest_into_the_legacy_three_by_one_layout() {
-        // legacy `nest_placed_tools([a, b], clearance=1, padding=0, inset=1.6)` on two 40 x 20
+    fn two_tools_nest_into_a_three_by_one_grid() {
+        // placing two 40 x 20 tools (clearance 1, padding 0, inset 1.6) into
         // rectangles: grid 3 x 1, both at rotation 0, a at x 64.005..104.005, b at
         // 21.995..61.995, both y 11..31.
         let outline = rect40x20();
@@ -493,7 +493,7 @@ mod tests {
         assert_eq!((ra.rotation, rb.rotation), (0.0, 0.0));
         let (ax0, ax1, ay0, ay1) = pocket_bounds(&ra.pocket);
         let (bx0, bx1, by0, by1) = pocket_bounds(&rb.pocket);
-        // the legacy result points are the outline; the pocket is that outline grown by the
+        // the placement result points are the outline; the pocket is that outline grown by the
         // 1 mm clearance on every side (a: 64.005..104.005 -> 63.005..105.005)
         assert!((ax0 - 63.005).abs() < 0.01, "a x0 {ax0}");
         assert!((ax1 - 105.005).abs() < 0.01, "a x1 {ax1}");

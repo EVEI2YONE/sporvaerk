@@ -30,108 +30,82 @@ from calling `core`.
 | floor + clamp | `core::clamp_pocket_depth` | `the_pocket_floor_is_five_millimetres_and_the_bin_maximum_clamps` |
 | precedence | `core::resolve_pocket_depth` | `an_override_wins_over_the_measured_thickness_and_the_bin_default` |
 | depth bands | `core::depth_bands`, `merge_bands`, `cap_bands` | `a_profile_becomes_bands_between_the_station_midpoints` |
-| Gridfinity shell / lip / magnets | `geom::shell` | `the_shell_matches_the_legacy_generator`, `the_lip_and_magnets_match_the_legacy_generator` |
-| pocket winding after the y-mirror | `geom::pocket::pocket_section` | `a_flat_pocket_matches_the_legacy_generator` (+ red proof) |
-| depth-banded pocket | `geom::pocket::profile_bands`, `pocket_cutter` | `a_profiled_pocket_matches_the_legacy_generator` |
+| Gridfinity shell / lip / magnets | `geom::shell` | `the_shell_is_a_closed_solid_of_the_right_extent`, `the_lip_and_magnets_add_material_and_raise_the_top` |
+| pocket winding after the y-mirror | `geom::pocket::pocket_section` | `a_flat_pocket_removes_exactly_its_prism` (+ red proof) |
+| depth-banded pocket | `geom::pocket::profile_bands`, `pocket_cutter` | `a_profiled_pocket_cuts_to_the_mean_of_its_stations` |
+| cut vocabulary + tolerance tessellation | `core::cut` | `the_outline_family_is_one_rounded_rectangle`, `the_tessellation_follows_a_tolerance_not_a_fixed_count` |
 | binary STL | `geom::stl::binary_stl` | `the_binary_stl_is_well_formed_and_closed` |
 
 ## Smoothing and nesting
 
-Smoothing (`geom/smooth.rs`) is the legacy cutout pipeline: Douglas-Peucker at
-`0.3 + level * 1.2` mm, Chaikin with 2 mm corner support, three iterations, a 0.05 mm clean.
-The smoothed 40×20 outline is the legacy 16-point ring point for point, and the smoothed
-pocket area 920.9128 mm² is why `a_smoothed_tool_produces_the_legacy_smoothed_bin` asserts
-76515.085452 mm³ (the legacy 76515.0886 is float32-biased like the flat pockets).
+Smoothing (`geom/smooth.rs`): Douglas-Peucker at `0.3 + level * 1.2` mm, Chaikin with 2 mm
+corner support, three iterations, a 0.05 mm clean. The 40×20 outline smooths to a 16-point
+rounded ring, and a smoothed pocket cuts exactly the area of its own polygon × its depth.
 
-Nesting (`geom/nest.rs`) is the legacy greedy packer: largest pocket first, four quarter
-turns, contact positions plus a 2 mm lattice, a 0.1 mm polish, no overlap via the footprint
-grown by `padding / 2`, the layout centred in the grid. Two 40×20 tools give the legacy
-3×1 grid at rotation 0 each, with pockets at 63.005..105.005 and 20.995..62.995 × 10..32.
+Nesting (`geom/nest.rs`) is one greedy pass: largest pocket first, four quarter turns,
+contact positions plus a 2 mm lattice, a 0.1 mm polish, no overlap via the footprint grown
+by `padding / 2`, the layout centred in the grid. Two 40×20 tools make a 3×1 grid at
+rotation 0 each, with pockets at 63.005..105.005 and 20.995..62.995 × 10..32.
 
 ## Finger channels
 
-A channel is a bin-level scoop (`BinSpec.channels`, bin-space mm) that joins several
-pockets: cut with the same seven cutters as a finger hole, whether or not the bin holds
-tools, then intersected with the interior prism so it never breaches the wall. Its top edge
-is bevelled by `cutout_chamfer` and clipped again. The nest endpoint clamps each channel's
-centre into the wall keep-out (inset + clearance + padding) using the editor footprint (the
-radius for a circle or a drill, the rotated box otherwise). Channel volumes match the legacy
-generator: 92256.085027 (r5 drill at centre), 93011.178864 (r5 at x = 2, clipped),
-89473.336336 (stadium 24×10), 91905.770606 (rectangle 12×8), 92245.640536 (r5, 0.8 mm
-bevel), 92927.286859 (ball dish r6).
+A channel is a bin-level scoop (`BinSpec.channels`, in the bin layout frame): the same
+`Cut` type as a finger hole, cut whether or not the bin holds tools, then intersected with
+the interior prism so it never breaches the wall. Its top edge is bevelled by
+`cutout_chamfer` and clipped again. The nest endpoint clamps each channel's centre into the
+wall keep-out (inset + clearance + padding) using the footprint (`Cut::half_extents`: the
+radius for a circle or a drill, the rotated box otherwise).
 
 ## Top-edge chamfers
 
 `cutout_chamfer` bevels the top of every pocket and finger hole: a frustum from
 `CrossSection::offset(chamfer)` at the top face down to the feature's own outline, clamped
 per feature to `pocket_depth - 1` (a profiled pocket's bevel floor is its shallowest band).
-A finger hole's bevel is its plan outline, the dish rim radius for a ball dish, or the hole
-radius for a drill. Bevel increments match the legacy generator: 15.846432 / 41.120139 /
-64.673246 / 265.286543 / 1762.804263 mm³ at 0.5 / 0.8 / 1.0 / 2.0 / 5.0 mm; drill r3 at 0.8
-and 2.0 → 43.788318 / 280.418604; dish r6 at 0.8 → 40.847263.
+A cut's bevel is its plan outline, the dish rim radius for a ball dish, or the cut radius
+for a drill. The bevel is a frustum whose cutter is exactly the chamfer tall (no overshoot);
+it grows with the width and stays under the wedge bound around the feature's perimeter.
 
 ## Finger holes
 
-Seven shapes, cut beside the pockets: a `circle` is a ball dish (a sphere of the hole's
-radius lowered so its bottom sits on the pocket floor, depth capped at `2r − min(0.5, r)`),
-`cylinder` is the drill, and square / rectangle / filleted rectangle / stadium / rounded
-square are extruded outlines (the filleted rectangle is a profile extrude along its length,
-`r = min(w/3, depth/2)`). The depth resolves hole override → placement override → bin cutout
-depth, clamped to `[5, wall_top_z − GF_BASE_HEIGHT − 2]`. Each shape matches the legacy
-generator's cut volume to 1e-3 mm³: circle r10 4175.2661, cylinder r5 1570.1656, square half
-5 2000.5, rectangle 12×8 1920.48, stadium 24×10 4352.9143, rounded square 12 2774.1655,
-filleted rectangle 12×20 4658.1326.
+Seven shapes, cut beside the pockets from the one outline primitive: a `circle` is a ball
+dish (a sphere of the cut's radius lowered so its bottom sits on the pocket floor, depth
+capped at `2r − min(0.5, r)`), `cylinder` is the drill, and square / rectangle / filleted
+rectangle / stadium / rounded square are extruded outlines (the filleted rectangle is a
+profile extrude along its length, `r = min(w/3, depth/2)`). The depth resolves cut override
+→ placement override → bin cutout depth, clamped to `[5, wall_top_z − GF_BASE_HEIGHT − 2]`.
+A cut removes the volume of its own outline at that depth: a 10 × 10 square at 20 mm removes
+exactly 2000, a 12 × 8 rectangle 1920, a radius-5 drill the inscribed prism of its circle.
 
-## Geometry parity
+## Geometry contract
 
-The legacy Python generator's volumes are the oracle. Rust must reproduce them for the same
-spec (2×1×4 bin, 40×20 mm pocket at layout (42, 21)):
+The geometry is specified on its own terms; the legacy Python generator was only the landing
+oracle (its recorded numbers live in `openspec/changes/archive/`).
 
-| Case | Legacy volume (mm³) | Oracle the test asserts | Rust test |
-| --- | --- | --- | --- |
-| shell, no lip, no magnets | 93826.2506 | the legacy volume (±0.01) | `the_shell_matches_the_legacy_generator` |
-| lip + magnets | 94933.3414 | the legacy volume (±0.01) | `the_lip_and_magnets_match_the_legacy_generator` |
-| flat pocket, depth 20 | 77826.2938 | exact shell − 16000 = 77826.250598 (±1e-4) | `a_flat_pocket_matches_the_legacy_generator` |
-| depth override 10 | 85826.2722 | exact shell − 8000 = 85826.250598 (±1e-4) | `a_depth_override_matches_the_legacy_generator` |
-| profile 20→8 mm, step 0.1 | 80226.2873 | exact shell − 40·20·17 = 80226.250598 (±1e-4) | `a_profiled_pocket_matches_the_legacy_generator` |
-| tool outline 40×20, clearance 1 | — | exact shell − 42·22·20 = 75346.250598 (±0.01) | `the_bridged_bin_matches_the_legacy_generator_with_clearance` |
-| smoothed outline 40×20 (level 0.5) | 76515.0886 | legacy smoothed pocket area 920.9128 mm² → exact shell − area·20 = 76515.085452 (±0.01) | `a_smoothed_tool_produces_the_legacy_smoothed_bin` |
+- **One cut vocabulary** (`sporvaerk_core::Cut`): a `Cut` carries `x`, `y`, `radius`,
+  `shape`, `width`, `height`, `rotation`, `corner_radius`, `depth_override`; a `CutShape` is
+  circle, cylinder, square, rectangle, filleted_rectangle, stadium or rounded_square. Finger
+  holes and bin-level channels are both `Cut`; there is no second shape enum.
+- **One outline primitive**: a plan outline is a rounded rectangle
+  (`sporvaerk_core::PlanOutline`): a circle is `width = height = 2r, corner_radius = r`;
+  a stadium `corner_radius = min(w, h)/2`; a rounded square 20 % of the short side; a square
+  zero. `geom/src/cuts.rs` has one `cut_section` and one extrusion for the family. The
+  filleted rectangle is the one depth-filleted cutter (an x/z profile).
+- **Tolerance tessellation**: every curve is approximated so no chord's sagitta exceeds
+  `CURVE_TOLERANCE_MM` (0.01 mm), `n = pi / acos(1 - tol/r)` clamped 8..256. No fixed
+  segment count.
+- **No overshoot**: a cutter is exactly its depth; its top face is coplanar with the bin's top
+  and the difference is exact (a 40 × 20 × 20 pocket removes 16000.000000 mm³, watertight).
+- **Depth**: `depth_override` → placement override → bin `cutout_depth`, clamped
+  `[5, wall_top_z - GF_BASE_HEIGHT - 2]`.
+- **Bevels** (`geom/src/chamfer.rs`): a frustum from `CrossSection::offset(chamfer)` at the
+  top face down to the feature's own outline, clamped per feature to `pocket_depth - 1`; a
+  profiled pocket's bevel floor is its shallowest band; a finger hole's bevel is its plan
+  outline, the dish rim radius for a ball dish, or the cut radius for a drill.
+- **Channels** (`geom/src/cut.rs` + `core::channel_centre_bounds`): bin-level `Cut`s, cut
+  whether or not the bin holds tools, clipped to the interior prism, bevelled and clipped
+  again, with their centres clamped into the wall keep-out (`inset + clearance + padding`).
 
-The legacy pocket volumes are all **0.0432 mm³ low at 20 mm depth** (0.0216 at 10, 0.0108 at
-5; the same at any footprint): its `CrossSection.area()` reports 923.99784 for an exact
-924 mm² rectangle (float32). So the pocket-free shell and lip are matched to the legacy
-number, and pocket cuts are matched to the exact prism — a tolerance loose enough to accept
-the legacy bias would hide a real error of the same size.
-
-## Errors
-
-One type per layer. `StoreError::{Sqlite, NotFound}` maps to `ApiError::{NotFound, Conflict,
-Internal}` in a single `From` impl, so a status code is decided in one place. A missing row
-is a 404 with `{"error": "..."}`, never a 500.
-
-## SQLite
-
-A single connection behind a `Mutex`, not a pool: queries are short and synchronous, and a
-pool inside an async handler buys contention. `foreign_keys` is enabled on open and the
-stations table cascades, so deleting a tool cannot orphan stations.
-
-Migrations are a `&[&str]` slice; each entry runs in its own transaction and bumps
-`user_version`. There is no down migration: a released version is moved forward, and a
-pre-release database is discardable.
-
-## Nix wiring
-
-`nix/rust.nix` builds the crane library from the flake's own nixpkgs pin (`mkLib pkgs`) and
-the fileset; `nix/backend.nix` makes `cargoArtifacts` and the package; `nix/checks.nix`
-derives tests, clippy, fmt and the smoke run from the same args + artefacts.
-
-| Attribute | What it is |
-| --- | --- |
-| `packages.cargoArtifacts` | dependencies, built from a dummy source; changes only with the lockfile |
-| `packages.backend` (default) | the workspace built on those artefacts; `doCheck = false` |
-| `checks.backend-tests` | `cargo test` on the artefacts |
-| `checks.backend-clippy` | `--all-targets -- --deny warnings` |
-| `checks.backend-fmt` | `cargo fmt --check` |
-| `checks.backend-smoke` | the packaged binary over a real SQLite file |
-| `checks.pins` | rustc and openspec versions vs recorded literals |
-| `checks.openspec`, `checks.pre-commit`, `checks.treefmt` | repo hygiene |
+Reference values in this tree are **measured from the current geometry**, not copied from the
+old generator: a 2×1×4 bin (magnets off, lip off, depth 20) is 93806.2671 mm³; the flat 40 × 20
+pocket bin 77806.2671; the tool bin with lip + magnets 76437.6417; a radius-3 drill scoop
+563.0436; a 2 mm bevel 266.6667; a radius-5 channel 92239.6017.

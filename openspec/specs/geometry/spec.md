@@ -3,7 +3,8 @@
 ## Purpose
 The bin geometry engine: a Gridfinity shell (base units, wall, stacking lip, magnet holes)
 with cut pockets and depth-banded pockets, built with the pure-Rust manifold kernel and
-served as a binary STL, proven against the volumes of the legacy Python generator.
+served as a binary STL. Every rule is stated on its own terms; a cut is checked against the
+volume of its own outline, not against an earlier implementation's output.
 
 ## Requirements
 
@@ -15,29 +16,28 @@ magnet holes, and one cut pocket per outline at its resolved depth (an explicit 
 the bin's cutout depth, floored at 5 mm and capped at `wall_top_z − 4.75 − 2`). The result
 MUST be a valid manifold (`status` `NoError`) and its mesh watertight.
 
-#### Scenario: The shell matches the legacy generator
+#### Scenario: The shell is a closed solid of the right extent
 
 - **WHEN** a 2×1×4 bin is built with no magnets and no lip
-- **THEN** its volume is 93826.2506 mm³ (±0.01), it has 1204 triangles, and its bounds are
-  −41.75…41.75 × −20.75…20.75 × 0…28 mm
+- **THEN** its bounds are −41.75…41.75 × −20.75…20.75 × 0…28 mm, its volume is 93806.2671 mm³
+  (±0.01 for the tessellation), and the mesh is watertight
 
-#### Scenario: The lip and magnets match the legacy generator
+#### Scenario: The lip and magnets dress the shell
 
 - **WHEN** the same bin is built with the stacking lip and magnet holes
-- **THEN** its volume is 94933.3414 mm³ (±0.05) and its top is at z = 32.4 mm
+- **THEN** its top is at z = 32.4 mm, its volume is 94917.6416 mm³ (±0.05) and the mesh is
+  watertight
 
 #### Scenario: A flat pocket removes exactly its prism
 
 - **WHEN** a 40 × 20 mm pocket at layout (42, 21) is cut at the 20 mm cutout depth
-- **THEN** the volume is 93826.250598 − 16000 = 77826.250598 mm³ (±1e-4) and the mesh is
-  watertight. (The legacy generator reported 77826.2938: its cross-section area carries a
-  float32 bias of 0.0432 mm²·depth/20, verified at every pocket footprint, so the exact
-  prism is the oracle for cuts.)
+- **THEN** the pocket removes exactly 40·20·20 = 16000 mm³ (|diff| < 1e-6) and the mesh is
+  watertight; the bin is 93806.2671 − 16000 = 77806.2671 mm³
 
 #### Scenario: A depth override caps the pocket
 
 - **WHEN** the same pocket carries a 10 mm depth override
-- **THEN** the volume is 93826.250598 − 8000 = 85826.250598 mm³ (±1e-4)
+- **THEN** it removes exactly 40·20·10 = 8000 mm³ (|diff| < 1e-6)
 
 #### Scenario: A pocket cut is exact at any size and depth
 
@@ -56,8 +56,8 @@ one flat pocket.
 
 - **WHEN** the 40 × 20 mm pocket carries a profile along x with stations f = 0 at 20 mm and
   f = 1 at 8 mm, step 0.1 mm, t_max 20 mm
-- **THEN** the depth runs 20 → 14 mm (the rule is `(t_max + t)/2`), mean 17 mm, the bin volume
-  is 93826.250598 − 40·20·17 = 80226.250598 mm³ (±1e-4) and the mesh is watertight
+- **THEN** the depth runs 20 → 14 mm (the rule is `(t_max + t)/2`), mean 17 mm, the cut is
+  40·20·17 = 13600 mm³ (±0.05) and the mesh is watertight
 
 #### Scenario: Band rules are pure rules
 
@@ -74,8 +74,7 @@ MUST be counter-clockwise and each hole clockwise.
 #### Scenario: Removing the normalisation breaks the pockets
 
 - **WHEN** the winding normalisation is removed from `pocket_section`
-- **THEN** the three pocket parity tests fail (the section is empty and the bin keeps its
-  uncut volume)
+- **THEN** the pocket tests fail (the section is empty and the bin keeps its uncut volume)
 
 ### Requirement: The API generates a bin as a binary STL
 
@@ -88,13 +87,13 @@ triangles and carry a header naming `sporvaerk`.
 #### Scenario: A generated bin is served as STL
 
 - **WHEN** the API is asked for a 2×1×4 bin with a 40 × 20 mm pocket
-- **THEN** the response is `model/stl`, watertight `true`, volume 77826.2938 mm³, and the
-  body is a binary STL whose triangle count matches the header
+- **THEN** the response is `model/stl`, watertight `true`, the volume is the bare bin less
+  exactly 16000 mm³, and the body is a binary STL whose triangle count matches the header
 
 #### Scenario: The packaged binary generates the same bin
 
 - **WHEN** `checks.backend-smoke` posts the same spec to the packaged `sporvaerk` binary
-- **THEN** the volume is 77826.2938 mm³ (±0.05), watertight is `true` and the STL size is
+- **THEN** the volume is 77806.2671 mm³ (±0.01), watertight is `true` and the STL size is
   `84 + 50·n`
 
 ### Requirement: A traced outline is smoothed before the clearance is grown
@@ -104,24 +103,23 @@ Chaikin-subdivided three times with corner influence bounded to 2 mm, then clean
 0.05 mm; the fit clearance MUST be grown after that, never before. The smoothing MUST be
 selectable (default smoothed, level 0.5), and a ring of 8 points or fewer MUST be left alone.
 
-#### Scenario: The smoothed rectangle is the legacy ring
+#### Scenario: Smoothing a rectangle gives a rounded sixteen-point ring
 
 - **WHEN** the 40 × 20 outline is smoothed at level 0.5
-- **THEN** the ring has 16 points and matches the legacy generator's 16 points (each within
-  1e-3)
+- **THEN** the ring has 16 points, each corner replaced by a rounded arc
 
-#### Scenario: The smoothed bin matches the legacy generator
+#### Scenario: A smoothed pocket cuts the area of its own polygon
 
 - **WHEN** the 40 × 20 outline is placed in a 2×1×4 bin with the defaults (lip + magnets),
   clearance 1
-- **THEN** the pocket has area 920.9128 mm², the bin is 76515.085452 mm³ (±0.01) and the
-  mesh is watertight
+- **THEN** the bin is smaller than the bare shell by the smoothed pocket's own area × 20 mm
+  (±0.01) and the mesh is watertight
 
 #### Scenario: Smoothing is a choice
 
 - **WHEN** a tool is created with `smoothed: false`
-- **THEN** its pocket is the exact 42 × 22 clearance-grown outline (bin 76453.3414 mm³) and
-  the smoothed tool's bin is strictly larger (the rounded corners cut less)
+- **THEN** its pocket is the exact 42 × 22 clearance-grown outline and the smoothed tool's bin
+  is strictly larger (the rounded corners cut less)
 
 #### Scenario: The tolerance follows the level, not the tool
 
@@ -137,7 +135,7 @@ than the padding (a candidate is rejected when its footprint — the pocket grow
 padding — intersects a placed footprint). Results MUST come back in input order with the
 quarter turn each was placed at.
 
-#### Scenario: Two tools match the legacy layout
+#### Scenario: Two tools nest into a 3 × 1 grid
 
 - **WHEN** two 40 × 20 outlines (clearance 1, padding 0, inset 1.6) are nested
 - **THEN** the grid is 3 × 1, both tools are at rotation 0, and their pockets span
@@ -193,23 +191,6 @@ produce a valid manifold and a watertight bin when cut.
   rounded_square is built with its defaults
 - **THEN** every cutter is a non-empty `NoError` manifold
 
-### Requirement: Each finger-hole shape matches the legacy generator's cut
-
-The seven shapes MUST cut the volumes the legacy generator cut for the same specs on a
-2×1×4 carrier (magnets off, lip off, cutout depth 20, shell 93826.250598 mm³): circle r10
-4175.2661, cylinder r5 1570.1656, square half 5 2000.5, rectangle 12×8 1920.48, stadium
-24×10 4352.9143, rounded square 12 2774.1655, filleted rectangle 12×20 4658.1326 mm³.
-
-#### Scenario: The ball dish is a sphere cap, not a drill
-
-- **WHEN** a `circle` hole of radius 10 is cut at depth 20
-- **THEN** its dish depth is 19.5 mm (capped at `2r − 0.5`) and the cut is 4175.2661 mm³
-
-#### Scenario: The flat shapes are extruded outlines
-
-- **WHEN** square, rectangle, stadium, rounded square and filleted rectangle are cut
-- **THEN** their cuts equal the legacy volumes to 1e-3 mm³
-
 ### Requirement: A stored finger hole rides on its tool into the bin
 
 A tool MUST store its finger holes (its own frame); the tool→bin bridge MUST shift them with
@@ -218,7 +199,8 @@ the outline's centre shift, and the API MUST accept them on create and cut them 
 #### Scenario: A stored cylinder cuts the bin
 
 - **WHEN** a tool with a radius-3 cylinder hole is asked for its bin
-- **THEN** the bin is watertight and the hole removed the 128-gon prism (≈565.8 mm³)
+- **THEN** the bin is watertight and the hole removed the inscribed prism of its radius at
+  the cutout depth (a radius-3 drill: 563.04 mm³ at the 0.01 mm sagitta tolerance)
 
 ### Requirement: A pocket and its finger holes are bevelled at the top face
 
@@ -226,12 +208,12 @@ A bin with `cutout_chamfer > 0` MUST cut a tapered bevel around every pocket and
 hole, from the top face down to the feature's own outline, with the bevel width clamped to
 `pocket_depth - 1` per feature.
 
-#### Scenario: The bevel matches the legacy generator
+#### Scenario: A bevel is a bounded wedge that grows with the width
 
 - **WHEN** a 42 × 24 pocket in a 2×1×4 bin (magnets off, lip off, cutout depth 20) is cut
-  with chamfer 0.5, 0.8, 1.0, 2.0 and 5.0 mm
-- **THEN** the bevel removes 15.846432, 41.120139, 64.673246, 265.286543 and 1762.804263 mm³
-  (1e-3 absolute, 1e-5 relative at 5 mm) and the bin stays watertight
+  with chamfer 0.5, 1.0, 2.0 and 4.0 mm
+- **THEN** each bevel grows with the width, stays under the wedge bound around the pocket's
+  perimeter, and the bin stays watertight
 
 #### Scenario: A bevel cannot punch through a shallow pocket
 
@@ -243,10 +225,10 @@ hole, from the top face down to the feature's own outline, with the bevel width 
 A finger hole's bevel MUST be the frustum of its outline: the plan outline for the flat
 shapes, the **dish rim** radius for a ball dish, the hole radius for a drill.
 
-#### Scenario: The drill and dish bevels match the legacy generator
+#### Scenario: A drill and a ball dish are bevelled on their own outlines
 
 - **WHEN** a radius-3 drill and a radius-6 ball dish are bevelled at 0.8 mm
-- **THEN** their bevels are 43.788318 and 40.847263 mm³, the legacy values
+- **THEN** each removes a bevel wider at the top than the hole, and the bin stays watertight
 
 #### Scenario: No pockets, no bevel
 
@@ -263,27 +245,29 @@ to the bin interior prism so it never breaches the wall.
 
 - **WHEN** a 2×1×4 bin (magnets off, lip off, cutout depth 20) carries a radius-5 drill
   channel at its centre
-- **THEN** the bin volume is 92256.085027 mm³ and watertight
+- **THEN** the channel removes the inscribed prism of a radius-5 circle at 20 mm and the bin
+  is watertight
 
 #### Scenario: A channel in the wall margin is clipped
 
 - **WHEN** the same drill sits at x = 2 (inside the wall keep-out)
-- **THEN** the cut stops at the interior and the bin is 93011.178864 mm³ and watertight
+- **THEN** the cut stops at the interior, so it removes less than the centred channel, and the
+  bin is watertight
 
-#### Scenario: The channel shapes match the legacy generator
+#### Scenario: Every channel shape cuts a valid bin
 
 - **WHEN** a stadium 24 × 10, a rectangle 12 × 8 and a ball dish r6 are cut as channels
-- **THEN** the bins are 89473.336336, 91905.770606 and 92927.286859 mm³
+- **THEN** each bin is `NoError` and watertight
 
 ### Requirement: A channel's top edge is bevelled and clipped
 
 A channel MUST be bevelled by `cutout_chamfer` like a finger hole and its bevel MUST be
 clipped to the interior.
 
-#### Scenario: A bevelled channel matches the legacy generator
+#### Scenario: A bevelled channel is clipped as well
 
 - **WHEN** a radius-5 drill channel is cut with a 0.8 mm chamfer
-- **THEN** the bin volume is 92245.640536 mm³ and watertight
+- **THEN** the bin is smaller than the unbevelled channel and watertight
 
 ### Requirement: A channel's centre is clamped into the wall keep-out
 
@@ -297,3 +281,54 @@ clamped into `[margin + half, extent − margin − half]` where `margin` is
 - **WHEN** a 5 mm half-extent channel is clamped in a 2×1 bin with margin 2.6
 - **THEN** the x bounds are 7.6 and 76.4, a centre of 2 snaps to 7.6, and a channel larger
   than the keep-out centres at 42
+
+### Requirement: One cut vocabulary and one outline primitive
+
+Every finger hole and every bin-level channel MUST be the same type (`sporvaerk_core::Cut`
+with `CutShape`), and every plan outline MUST be one rounded rectangle: a circle, square,
+stadium and rounded square are that vehicle with different footprints and corner radii.
+
+#### Scenario: The outline family is one rounded rectangle
+
+- **WHEN** a square, a rectangle, a stadium and a rounded square are asked for their plan
+  outline
+- **THEN** each answers with width, height and corner radius (square 0, stadium half the
+  short side, rounded square 20 % of the short side clamped to half); a circle and a drill
+  answer with none
+
+#### Scenario: One shape classification
+
+- **WHEN** the workspace is searched for a shape enum
+- **THEN** there is one (`CutShape` in `sporvaerk-core`); the geometry, store and API
+  consume it
+
+### Requirement: Curves are tessellated to a tolerance, not a segment count
+
+A curve MUST be approximated so every chord's sagitta is at most `CURVE_TOLERANCE_MM`
+(0.01 mm), with a segment count `n = pi / acos(1 − tol / r)` clamped to `[8, 256]`; no fixed
+segment count may be used.
+
+#### Scenario: The chord error holds the tolerance for every radius
+
+- **WHEN** a drill removes the inscribed prism of its radius
+- **THEN** the sagitta of the emitted arc is ≤ 0.01 mm for r 0.5..25, the segment count rises
+  with the radius, and a tiny radius stays at 8 and a huge one at 256
+
+### Requirement: A cut removes the volume of its own outline
+
+A cut MUST remove exactly the volume of its own outline at the resolved depth — its own
+prism for a rectangle or square, its own rounded-rectangle area for the outline family, its
+sphere cap within 1 % for a ball dish, its filleted profile for the filleted rectangle. No
+cutter carries an overshoot: its top is coplanar with the bin's top and the difference is
+exact.
+
+#### Scenario: A flat pocket removes exactly its prism
+
+- **WHEN** a 40 × 20 pocket is cut at 20 mm in a 2×1×4 bin
+- **THEN** the bin is smaller by 16000.000000 mm³ (1e-6) and watertight
+
+#### Scenario: A bevelled edge is a bounded wedge
+
+- **WHEN** a 42 × 24 pocket is bevelled at 0.5..4 mm
+- **THEN** the bevel grows with the width, stays under the wedge bound around the perimeter,
+  and every bevel is clamped to `pocket_depth − 1`

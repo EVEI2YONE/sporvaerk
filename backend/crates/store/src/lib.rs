@@ -5,32 +5,8 @@
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use sporvaerk_core::Point;
+use sporvaerk_core::{Cut, Point};
 
-/// One finger hole as the store keeps it (the tool's own frame, mm).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct StoredFingerHole {
-    pub x: f64,
-    pub y: f64,
-    #[serde(default = "default_hole_radius")]
-    pub radius: f64,
-    #[serde(default)]
-    pub shape: String,
-    #[serde(default)]
-    pub width: Option<f64>,
-    #[serde(default)]
-    pub height: Option<f64>,
-    #[serde(default)]
-    pub rotation: f64,
-    #[serde(default)]
-    pub corner_radius: Option<f64>,
-    #[serde(default)]
-    pub depth_override: Option<f64>,
-}
-
-fn default_hole_radius() -> f64 {
-    15.0
-}
 use std::path::Path;
 
 /// A stored tool: its name, its measured thickness, its stations and its traced outline.
@@ -57,7 +33,7 @@ pub struct Tool {
     pub smooth_level: f64,
     /// The tool's finger holes (its own frame, mm): the scoops that lift it out of a pocket.
     #[serde(default)]
-    pub finger_holes: Vec<StoredFingerHole>,
+    pub finger_holes: Vec<Cut>,
 }
 
 fn default_smoothed() -> bool {
@@ -170,7 +146,7 @@ impl Store {
         name: &str,
         thickness_mm: Option<f64>,
         outline: &[Point],
-        finger_holes: &[StoredFingerHole],
+        finger_holes: &[Cut],
     ) -> Result<Tool, StoreError> {
         let outline_json = serde_json::to_string(outline).unwrap_or_else(|_| "[]".to_string());
         let holes_json = serde_json::to_string(finger_holes).unwrap_or_else(|_| "[]".to_string());
@@ -230,11 +206,7 @@ impl Store {
     }
 
     /// Replace a tool's finger holes.
-    pub fn set_finger_holes(
-        &mut self,
-        tool_id: i64,
-        holes: &[StoredFingerHole],
-    ) -> Result<(), StoreError> {
+    pub fn set_finger_holes(&mut self, tool_id: i64, holes: &[Cut]) -> Result<(), StoreError> {
         let json = serde_json::to_string(holes).unwrap_or_else(|_| "[]".to_string());
         let n = self.conn.execute(
             "UPDATE tools SET finger_holes = ?1 WHERE id = ?2",
@@ -543,11 +515,11 @@ mod tests {
     #[test]
     fn finger_holes_round_trip_through_the_store() {
         let mut store = Store::open_in_memory().unwrap();
-        let holes = vec![StoredFingerHole {
+        let holes = vec![Cut {
             x: 4.0,
             y: -6.0,
             radius: 8.0,
-            shape: "circle".into(),
+            shape: sporvaerk_core::CutShape::Circle,
             width: None,
             height: None,
             rotation: 0.0,
@@ -586,6 +558,35 @@ mod tests {
         let store = Store::open(&path).unwrap();
         assert_eq!(store.version().unwrap(), MIGRATIONS.len() as i64);
         assert!(store.list_tools().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_finger_hole_row_written_as_a_plain_shape_name_still_loads() {
+        // migration 4 wrote the hole shape as a bare string name; the enum parses it
+        let dir =
+            std::env::temp_dir().join(format!("sporvaerk-store-holes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("holes.db");
+        let _ = std::fs::remove_file(&path);
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE tools (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, thickness_mm REAL, outline TEXT, profile_axis_deg REAL, profile_step_mm REAL, smoothed INTEGER NOT NULL DEFAULT 1, smooth_level REAL NOT NULL DEFAULT 0.5, finger_holes TEXT);
+                 CREATE TABLE thickness_stations (tool_id INTEGER NOT NULL REFERENCES tools(id) ON DELETE CASCADE, ordinal INTEGER NOT NULL, u REAL NOT NULL, thickness_mm REAL NOT NULL, PRIMARY KEY (tool_id, ordinal));
+                 INSERT INTO tools (name, thickness_mm, outline, finger_holes) VALUES ('old', 20.0, '[]', '[{\"x\":1.0,\"y\":2.0,\"radius\":3.0,\"shape\":\"cylinder\",\"rotation\":0.0}]');
+                 PRAGMA user_version = 4;",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let tool = store.get_tool(1).unwrap();
+        assert_eq!(tool.finger_holes.len(), 1);
+        assert_eq!(
+            tool.finger_holes[0].shape,
+            sporvaerk_core::CutShape::Cylinder
+        );
+        assert_eq!(tool.finger_holes[0].radius, 3.0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

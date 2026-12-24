@@ -21,7 +21,7 @@ pub struct ToolPocket<'a> {
     /// The stored profile, if the tool has one.
     pub profile: Option<ToolProfile<'a>>,
     /// The tool's finger holes (the tool's own frame, mm).
-    pub finger_holes: &'a [crate::spec::FingerHole],
+    pub finger_holes: &'a [sporvaerk_core::Cut],
     /// Smooth the traced outline before the clearance is grown (the legacy default).
     pub smoothed: bool,
     /// Smoothing level in 0..1: the Douglas-Peucker tolerance is 0.3 + level * 1.2 mm.
@@ -157,7 +157,7 @@ pub fn pocket_for_tool(tool: &ToolPocket, grid_x: f64, grid_y: f64) -> Option<Po
 
     // the finger holes live in the tool's own frame; the pocket outline was shifted by the
     // same centre shift, so the holes shift with it
-    let finger_holes: Vec<crate::spec::FingerHole> = tool
+    let finger_holes: Vec<sporvaerk_core::Cut> = tool
         .finger_holes
         .iter()
         .map(|h| {

@@ -15,7 +15,7 @@ See `docs/design.md` for the boundaries, the schema and the cache model.
 
 ```bash
 nix develop              # or: direnv allow, once
-cargo test --locked      # 91 tests across the four crates
+cargo test --locked      # 94 tests across the four crates
 cargo clippy --all-targets
 cargo fmt --all
 cargo run -- --port 8787 --db sporvaerk.db

@@ -82,7 +82,7 @@ pub fn pocket_section(
     if clipped.area() <= 0.0 {
         return None;
     }
-    // the clip can split the outline: keep the largest piece, as the legacy generator did
+    // the clip can split the outline: keep the largest piece
     let pieces = clipped.decompose();
     if pieces.len() <= 1 {
         Some(clipped)
@@ -176,7 +176,7 @@ pub fn pocket_cutter(
                 continue;
             }
             let solids = piece.to_polygons();
-            let prism = extrude(&solids, b.depth_mm + 0.01).translate(Vec3::new(
+            let prism = extrude(&solids, b.depth_mm).translate(Vec3::new(
                 0.0,
                 0.0,
                 wall_top_z - b.depth_mm,
@@ -191,7 +191,7 @@ pub fn pocket_cutter(
 
     let depth = resolve_pocket_depth(p.depth_override, None, spec.cutout_depth, max_depth);
     let solids = cs.to_polygons();
-    Some(extrude(&solids, depth + 0.01).translate(Vec3::new(0.0, 0.0, wall_top_z - depth)))
+    Some(extrude(&solids, depth).translate(Vec3::new(0.0, 0.0, wall_top_z - depth)))
 }
 
 /// Signed area of a closed ring (positive = counter-clockwise).
