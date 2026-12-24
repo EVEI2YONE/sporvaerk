@@ -4,13 +4,14 @@
 //! `main.rs` only parses flags and binds it.
 
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use sporvaerk_core::station_depth;
 use sporvaerk_store::{Station, Store, StoreError};
+use std::path::{Component, PathBuf};
 use std::sync::{Arc, Mutex};
 
 /// Shared state: the sqlite connection behind a mutex. Queries are short and synchronous, so
@@ -204,14 +205,93 @@ async fn set_profile(
     }))
 }
 
-/// The router: `/health` plus the tools resource.
-pub fn router(state: AppState) -> Router {
+/// The API routes. Split out so the server can add a UI on top of them.
+pub fn api_router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/api/tools", get(list_tools).post(create_tool))
         .route("/api/tools/{id}", get(get_tool).delete(delete_tool))
         .route("/api/tools/{id}/thickness-profile", post(set_profile))
         .with_state(state)
+}
+
+/// The router without a UI: `/health` plus the tools resource.
+pub fn router(state: AppState) -> Router {
+    api_router(state)
+}
+
+/// The router with the built UI served at `/`: a file from `ui_dir` when the path names one,
+/// else `index.html` (SPA fallback) for a navigation, but never for `/api` or `/health` —
+/// an unknown API path stays a 404 JSON error rather than silently answering with HTML.
+pub fn router_with_ui(state: AppState, ui_dir: PathBuf) -> Router {
+    let api = api_router(state);
+    Router::new()
+        .fallback(move |method: axum::http::Method, uri: Uri| {
+            let dir = ui_dir.clone();
+            async move { serve_ui(&dir, &method, &uri).await }
+        })
+        .with_state(())
+        .merge(api)
+}
+
+/// Resolve a request path to a file inside `dir`, refusing `..` and absolute components.
+fn safe_join(dir: &PathBuf, path: &str) -> Option<PathBuf> {
+    let rel = path.trim_start_matches('/');
+    if rel.is_empty() {
+        return Some(dir.join("index.html"));
+    }
+    let mut out = PathBuf::from(dir);
+    for part in std::path::Path::new(rel).components() {
+        match part {
+            Component::Normal(seg) => out.push(seg),
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+async fn serve_ui(dir: &PathBuf, method: &axum::http::Method, uri: &Uri) -> Response {
+    if *method != axum::http::Method::GET && *method != axum::http::Method::HEAD {
+        return (StatusCode::METHOD_NOT_ALLOWED, "method not allowed").into_response();
+    }
+    let path = uri.path();
+    if path.starts_with("/api/") || path == "/api" {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "not found" })),
+        )
+            .into_response();
+    }
+    let candidate = match safe_join(dir, path) {
+        Some(p) => p,
+        None => return (StatusCode::BAD_REQUEST, "bad path").into_response(),
+    };
+    // A file that exists: serve it. A navigation (no extension): index.html.
+    let file = if candidate.is_file() {
+        candidate
+    } else if !path.rsplit('/').next().unwrap_or("").contains('.') {
+        dir.join("index.html")
+    } else {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    };
+    match tokio::fs::read(&file).await {
+        Ok(bytes) => {
+            let ct = match file.extension().and_then(|e| e.to_str()) {
+                Some("html") => "text/html; charset=utf-8",
+                Some("js") => "text/javascript; charset=utf-8",
+                Some("css") => "text/css; charset=utf-8",
+                Some("json") => "application/json",
+                Some("svg") => "image/svg+xml",
+                Some("png") => "image/png",
+                Some("ico") => "image/x-icon",
+                Some("woff2") => "font/woff2",
+                Some("stl") => "model/stl",
+                _ => "application/octet-stream",
+            };
+            ([("content-type", ct)], bytes).into_response()
+        }
+        Err(_) => (StatusCode::NOT_FOUND, "not found").into_response(),
+    }
 }
 
 #[cfg(test)]
@@ -347,6 +427,86 @@ mod tests {
 
         let (_, read) = send(&app, "GET", &format!("/api/tools/{id}"), None).await;
         assert_eq!(read["stations"].as_array().unwrap().len(), 2);
+    }
+
+    fn ui_fixture() -> (PathBuf, tempfile::TempDir) {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(
+            dir.path().join("index.html"),
+            "<!doctype html><title>sporvaerk</title>",
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.path().join("assets")).unwrap();
+        std::fs::write(dir.path().join("assets/app.js"), "console.log('ui')").unwrap();
+        (dir.path().to_path_buf(), dir)
+    }
+
+    #[tokio::test]
+    async fn the_ui_is_served_with_an_spa_fallback_and_the_api_stays_json() {
+        let (dir, _keep) = ui_fixture();
+        let store = Store::open_in_memory().unwrap();
+        let app = router_with_ui(AppState::new(store), dir);
+
+        // a real asset
+        let res = app
+            .clone()
+            .oneshot(Request::get("/assets/app.js").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(
+            res.headers()
+                .get("content-type")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .contains("javascript")
+        );
+
+        // a navigation falls back to index.html
+        let res = app
+            .clone()
+            .oneshot(Request::get("/tools/1").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = res.into_body().collect().await.unwrap().to_bytes();
+        assert!(
+            String::from_utf8(body.to_vec())
+                .unwrap()
+                .contains("<title>sporvaerk</title>")
+        );
+
+        // an unknown API path stays a JSON 404, not HTML
+        let res = app
+            .clone()
+            .oneshot(Request::get("/api/nope").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        assert!(
+            res.headers()
+                .get("content-type")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .contains("json")
+        );
+
+        // traversal is refused
+        let res = app
+            .clone()
+            .oneshot(Request::get("/../etc/passwd").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert!(res.status() == StatusCode::BAD_REQUEST || res.status() == StatusCode::NOT_FOUND);
+
+        // health still works beside the UI
+        let res = app
+            .oneshot(Request::get("/health").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
     }
 
     #[tokio::test]

@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import { formatDepths, parseStations } from './stations';
+
+describe('parseStations', () => {
+  it('reads one "u thickness" pair per line, ignoring blank lines', () => {
+    expect(parseStations('0 33\n\n 50 13 ')).toEqual([
+      { u: 0, thickness_mm: 33 },
+      { u: 50, thickness_mm: 13 },
+    ]);
+  });
+
+  it('accepts a comma as the separator', () => {
+    expect(parseStations('0, 33\n50, 13')).toEqual([
+      { u: 0, thickness_mm: 33 },
+      { u: 50, thickness_mm: 13 },
+    ]);
+  });
+
+  it('refuses a line without two values and names the line', () => {
+    expect(() => parseStations('0 33\nbroken')).toThrow(/line 2/);
+  });
+
+  it('refuses a non-number and a non-positive thickness', () => {
+    expect(() => parseStations('0 abc')).toThrow(/numbers/);
+    expect(() => parseStations('0 0')).toThrow(/positive/);
+  });
+
+  it('refuses an empty list', () => {
+    expect(() => parseStations('   ')).toThrow(/at least one station/);
+  });
+});
+
+describe('formatDepths', () => {
+  it('prints the API depths in millimetres with one decimal', () => {
+    expect(formatDepths([34, 24])).toBe('34.0 / 24.0 mm');
+  });
+});

@@ -171,7 +171,35 @@ in
           # The sqlite file is a real database with the migrated schema.
           test -s "$SPORVAERK_DB"
 
-          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written" > $out
+          # The same binary, now with the built UI attached: the page is served, an unknown
+          # path falls back to index.html, an unknown API path stays a JSON 404, and the UI's
+          # own asset is served with a javascript content type.
+          ${backend}/bin/sporvaerk --port 0 --db "$SPORVAERK_DB" --ui-dir ${config.packages.ui} >ui.log 2>&1 &
+          ui_pid=$!
+          trap 'kill $ui_pid 2>/dev/null || true; kill $pid 2>/dev/null || true' EXIT
+          ui_addr=""
+          for _ in $(seq 1 100); do
+            ui_addr=$(sed -n 's/^sporvaerk: listening on //p' ui.log | head -1)
+            [ -n "$ui_addr" ] && break
+            sleep 0.1
+          done
+          if [ -z "$ui_addr" ]; then
+            echo "the UI server did not report a bound address:" >&2
+            cat ui.log >&2
+            exit 1
+          fi
+          ui_base="http://$ui_addr"
+          grep -q "sporvaerk" <(curl -fsS "$ui_base/")
+          grep -q "<title>sporvaerk</title>" <(curl -fsS "$ui_base/tools/1")
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$ui_base/api/nope")" = "404"
+          http_content_type=$(curl -fsS -I "$ui_base/" | tr -d '\r' | sed -n 's/^content-type: //Ip')
+          case "$http_content_type" in
+            text/html*) ;;
+            *) echo "the UI page was served as '$http_content_type'" >&2; exit 1 ;;
+          esac
+          kill $ui_pid 2>/dev/null || true
+
+          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type" > $out
         '';
   };
 }

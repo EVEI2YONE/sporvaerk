@@ -60,6 +60,7 @@
           ./nix/hooks.nix
           ./nix/devshell.nix
           ./nix/backend.nix
+          ./nix/ui.nix
           ./nix/checks.nix
         ];
       };

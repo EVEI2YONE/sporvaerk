@@ -1102,3 +1102,18 @@ nix-direnv, on a branch of its own, with the gate proving the shipped binary.
 `cargoArtifacts.drvPath` unchanged.
 **Size:** M. **Depends:** nothing (started from a clean branch; the legacy tree stays on `main`).
 **Landing:** `main` is untouched. The branch is local; nothing is pushed or deployed.
+
+## R3 — UI foundation
+
+**Goal:** a minimal Svelte 5 SPA under `ui/` that builds to static assets, is packaged as its
+own derivation, and is served by the `sporvaerk` binary with an SPA fallback.
+**Deliverables:** `ui/` (Svelte 5 + TS + Vite, plain CSS, `lib/api.ts`, `lib/stations.ts`,
+`App.svelte`, `ToolLibrary.svelte`, `ToolDetail.svelte`, `README.md`, `docs/design.md`);
+`nix/ui.nix` (`packages.ui`, `packages.ui-pnpm-deps`, `checks.ui-tests`, `checks.ui-build`);
+`backend` `--ui-dir` + `router_with_ui` + 1 api test (18 total); `checks.backend-smoke`
+gains the UI-served stage; change `r3-ui-foundation`.
+**Acceptance:** `nix flake check --keep-going -L` prints `all checks passed!` (11 checks);
+`nix build .#checks.x86_64-linux.backend-smoke` prints its UI PASS line; `pnpm check` reports
+0 errors and 0 warnings; disabling the SPA fallback fails the api test.
+**Size:** M. **Depends:** R1 (the API routes it calls).
+**Landing:** branch `rust-foundation` only; `main` untouched; nothing pushed or deployed.

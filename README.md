@@ -13,7 +13,7 @@ become bins, foam cut sheets and CAD parts.
 | Path | Holds | Docs |
 | --- | --- | --- |
 | `backend/` | Rust workspace: `core` (rules), `store` (SQLite), `api` (axum + binary) | `backend/README.md`, `backend/docs/design.md` |
-| `ui/` | Svelte front end (next milestone) | `ui/README.md` when it lands |
+| `ui/` | Svelte 5 + Vite SPA, built static and served by the backend | `ui/README.md`, `ui/docs/design.md` |
 | `nix/` | per-system flake modules | `ARCHITECTURE.md` |
 | `openspec/` | changes and live specs | `AGENTS.md` |
 | `docs/` | workflow, research reports, usage pages | this file |
@@ -55,9 +55,13 @@ backend/                  cargo workspace
   crates/store/           sporvaerk-store: sqlite, schema, migrations
   crates/api/             sporvaerk-api: axum router + the `sporvaerk` binary
   docs/design.md          boundaries, schema, cache model
+ui/                       Svelte 5 + TypeScript + Vite SPA
+  src/                    App shell, ToolLibrary, ToolDetail, lib/api.ts, lib/stations.ts
+  docs/design.md          what the UI owns, the SPA fallback, why Svelte
 nix/
   rust.nix                crane lib, the fileset, the shared build args
   backend.nix             cargoArtifacts + the package
+  ui.nix                  packages.ui (pnpm build) + checks.ui-tests / ui-build
   checks.nix              the gate: openspec, pins, test, clippy, fmt, smoke
   devshell.nix            rustc, cargo, clippy, rustfmt, nextest, openspec, linters
   hooks.nix               pre-commit: formatters, linters, line endings, large files

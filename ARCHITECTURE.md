@@ -114,7 +114,8 @@ a slicing UI (existing slicers), photo processing beyond what the tracers do.
 backend/crates/
   core/    pure rules: depth_at, quantise_depth_up, clamp_pocket_depth, resolve_pocket_depth
   store/   sqlite: Store, StoreError, MIGRATIONS (PRAGMA user_version)
-  api/     axum: router(state), ApiError, the `sporvaerk` binary
+  api/     axum: router(state), router_with_ui(state, dir), ApiError, the `sporvaerk` binary
+ui/        Svelte 5 + Vite SPA: builds to dist/, served by the binary with --ui-dir
 ```
 
 Dependencies point inward only: `api` -> `core` + `store`; `store` -> nothing but sqlite;
@@ -135,5 +136,9 @@ lockfile, then the workspace), so a source edit never recomputes a dependency.
 | `checks.backend-tests` | `cargo test --locked` on the artefacts |
 | `checks.backend-clippy` | `cargo clippy --all-targets -- --deny warnings` |
 | `checks.backend-fmt` | `cargo fmt --all -- --check` |
-| `checks.backend-smoke` | the packaged binary over a real SQLite file: health, create, profile, read-back, delete, 404 |
+| `packages.ui` | the static UI build (Svelte 5 + Vite, pnpm from the pin) |
+| `packages.ui-pnpm-deps` | the pnpm dependency tree (`fetchPnpmDeps`, pinned by the lockfile) |
+| `checks.ui-tests` | vitest over `ui/src/lib` |
+| `checks.ui-build` | the built bundle carries the app shell and the API URLs |
+| `checks.backend-smoke` | the packaged binary over a real SQLite file, API only then with `--ui-dir`: health, create, profile, read-back, delete, 404; UI served with SPA fallback |
 | `checks.pre-commit`, `checks.treefmt` | formatters and hooks |

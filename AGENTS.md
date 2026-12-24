@@ -10,7 +10,8 @@ nix flake check --keep-going   # the gate: every check, and the printed count
 nix fmt                        # formatting (nixfmt + rustfmt)
 nix develop                    # rustc 1.99.0, cargo, clippy, rustfmt, cargo-nextest,
                                # openspec, statix, deadnix (or: direnv allow, once)
-cargo test --locked            # the backend suite (16 tests)
+cargo test --locked            # the backend suite (18 tests)
+cd ui && pnpm test             # the UI unit tests (6 tests)
 ```
 
 **The devshell or a flake app is the only environment for local work.** `nix develop -c <cmd>`
@@ -31,6 +32,8 @@ pre-commit hooks, not part of `nix fmt`'s verdict — the hooks run on commit an
 | Path | Holds |
 | --- | --- |
 | `flake.nix` | inputs, `systems`, the `perSystem` block |
+| `backend/` | Rust workspace: `core` rules, `store` SQLite, `api` axum + binary |
+| `ui/` | Svelte 5 + Vite SPA: `src/`, `docs/design.md` |
 | `nix/` | per-system modules: `perSystem.*` outputs, one file per output family |
 | `openspec/` | changes (`changes/<name>/`) and live specs (`specs/<capability>/`) |
 | `tests/` | fixtures and check scripts that need a tree copy |
@@ -57,6 +60,8 @@ three crates; a rule belongs in `sporvaerk-core`, persistence in `sporvaerk-stor
 | tools + thickness stations storage, migrations | `backend/crates/store/src/lib.rs` `Store`, `MIGRATIONS` |
 | tool and profile routes, error -> status mapping | `backend/crates/api/src/lib.rs` `router`, `ApiError` |
 | the process, flags, bound-address line | `backend/crates/api/src/main.rs` |
+| serving the UI: SPA fallback, JSON 404 for `/api/*`, traversal refusal | `backend/crates/api/src/lib.rs` `router_with_ui`, `serve_ui` |
+| the only API client; stations parsing | `ui/src/lib/api.ts`, `ui/src/lib/stations.ts` |
 
 The legacy Python/TypeScript rule table (photo handles, scale, rotation, wall clamps) is the
 requirement record on `main` and in `openspec/specs/`; a capability is re-specified and

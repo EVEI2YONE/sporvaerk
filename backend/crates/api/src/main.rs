@@ -1,6 +1,6 @@
 //! The binary: parse the address and database path, open the store, serve the router.
 
-use sporvaerk_api::{AppState, router};
+use sporvaerk_api::{AppState, router, router_with_ui};
 use sporvaerk_store::Store;
 use std::net::SocketAddr;
 
@@ -20,8 +20,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let db = flag(&args, "--db")
         .or_else(|| std::env::var("SPORVAERK_DB").ok())
         .unwrap_or_else(|| "sporvaerk.db".to_string());
+    let ui_dir = flag(&args, "--ui-dir").or_else(|| std::env::var("SPORVAERK_UI_DIR").ok());
     let store = Store::open(&db)?;
-    let app = router(AppState::new(store));
+    let state = AppState::new(store);
+    let app = match ui_dir.as_deref() {
+        Some(dir) => router_with_ui(state, std::path::PathBuf::from(dir)),
+        None => router(state),
+    };
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let listener = tokio::net::TcpListener::bind(addr).await?;
     // The bound address, not the requested one: port 0 asks the kernel for a free port, and
@@ -29,6 +34,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let local = listener.local_addr()?;
     eprintln!("sporvaerk: listening on {}", local);
     eprintln!("sporvaerk: db {}", db);
+    match ui_dir.as_deref() {
+        Some(dir) => eprintln!("sporvaerk: ui {}", dir),
+        None => eprintln!("sporvaerk: ui off (API only)"),
+    }
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
