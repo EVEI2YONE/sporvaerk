@@ -403,6 +403,10 @@ pub struct NestRequest {
     /// The top-edge chamfer width in millimetres (0 = no bevel). Defaults to 0.
     #[serde(default)]
     pub cutout_chamfer: f64,
+    /// Bin-level finger channels, in bin-layout millimetres. Each centre is clamped into
+    /// the wall keep-out (inset + clearance + padding) before it is cut.
+    #[serde(default)]
+    pub channels: Vec<FingerHole>,
 }
 
 fn default_height_units() -> f64 {
@@ -504,6 +508,44 @@ async fn nest_bin(
         })
         .collect();
 
+    // a channel belongs to the bin: nest and optimise move the tools but not the channel,
+    // so each centre is clamped into the wall keep-out before it is cut
+    let margin = inset + clearance + body.padding;
+    let channels: Vec<FingerHole> = body
+        .channels
+        .iter()
+        .map(|c| {
+            let extent = sporvaerk_core::channel_half_extents(
+                match c.shape {
+                    FingerHoleShape::Circle => sporvaerk_core::ChannelShape::Circle,
+                    FingerHoleShape::Cylinder => sporvaerk_core::ChannelShape::Cylinder,
+                    FingerHoleShape::Square => sporvaerk_core::ChannelShape::Square,
+                    FingerHoleShape::Rectangle => sporvaerk_core::ChannelShape::Rectangle,
+                    FingerHoleShape::FilletedRectangle => {
+                        sporvaerk_core::ChannelShape::FilletedRectangle
+                    }
+                    FingerHoleShape::Stadium => sporvaerk_core::ChannelShape::Stadium,
+                    FingerHoleShape::RoundedSquare => sporvaerk_core::ChannelShape::RoundedSquare,
+                },
+                c.radius,
+                c.width,
+                c.height,
+                c.rotation,
+            );
+            let (lo_x, hi_x, lo_y, hi_y) = sporvaerk_core::channel_centre_bounds(
+                extent.0,
+                extent.1,
+                layout.grid_x,
+                layout.grid_y,
+                margin,
+            );
+            let mut shifted = c.clone();
+            shifted.x = sporvaerk_core::clamp_channel_centre(c.x, lo_x, hi_x);
+            shifted.y = sporvaerk_core::clamp_channel_centre(c.y, lo_y, hi_y);
+            shifted
+        })
+        .collect();
+
     let spec = BinSpec {
         grid_x: layout.grid_x,
         grid_y: layout.grid_y,
@@ -512,6 +554,7 @@ async fn nest_bin(
         stacking_lip: body.stacking_lip,
         cutout_depth,
         cutout_chamfer: body.cutout_chamfer,
+        channels,
         ..BinSpec::default()
     };
     let bin = build_bin(&spec, &pockets).map_err(|e| ApiError::Internal(e.to_string()))?;
@@ -1380,6 +1423,66 @@ mod tests {
                 .to_str()
                 .unwrap(),
             "true"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_channel_is_cut_and_clamped_into_the_wall_keep_out() {
+        let app = app();
+        let volume = |app: axum::Router, channel: serde_json::Value| async move {
+            let res = app
+                .oneshot(
+                    Request::post("/api/bins/generate")
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "grid_x": 2.0, "grid_y": 1.0, "height_units": 4.0,
+                                "magnets": false, "stacking_lip": false,
+                                "cutout_depth": 20.0, "pockets": [], "channels": [channel]
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            assert_eq!(
+                res.headers()
+                    .get("x-sporvaerk-watertight")
+                    .unwrap()
+                    .to_str()
+                    .unwrap(),
+                "true"
+            );
+            res.headers()
+                .get("x-sporvaerk-volume-mm3")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .parse::<f64>()
+                .unwrap()
+        };
+        // a radius-5 drill at the bin centre: the legacy channel cut 92256.085027
+        let centre = volume(
+            app.clone(),
+            serde_json::json!({"x": 42.0, "y": 21.0, "radius": 5.0, "shape": "cylinder"}),
+        )
+        .await;
+        assert!(
+            (centre - 92256.085027).abs() < 1e-2,
+            "centre channel {centre}"
+        );
+        // the same drill at x = 2 is inside the wall margin: it is clipped to the interior,
+        // so less is cut than there would be without the clip
+        let wall = volume(
+            app.clone(),
+            serde_json::json!({"x": 2.0, "y": 21.0, "radius": 5.0, "shape": "cylinder"}),
+        )
+        .await;
+        assert!(
+            wall > centre && (wall - 93011.178864).abs() < 1e-2,
+            "wall channel {wall}, expected 93011.178864 (clipped to the interior)"
         );
     }
 }

@@ -1199,3 +1199,16 @@ bevels; API `cutout_chamfer` on the query, nest and generate surfaces; smoke bev
 **Size:** M. **Depends:** R4, R8.
 
 **Landing:** branch `rust-foundation` only; `main` untouched; nothing pushed.
+
+## R10 — Finger channels
+
+**Goal:** bin-level scoops that join several pockets (`channels`).
+**Deliverables:** `BinSpec.channels`; `chamfer::clip_to_interior`; `build_bin` cuts, clips
+and bevels them; `core::{channel_half_extents, channel_centre_bounds, clamp_channel_centre}`;
+API passes channels through generate and clamps them on nest; smoke cuts a channel.
+**Acceptance:** six legacy channel volumes matched to 1e-3; 91 workspace tests; clippy
+clean; gate green.
+**Out of scope:** channels in the UI editor; a channel's footprint in the auto-size grid.
+**Size:** M. **Depends:** R8, R9.
+
+**Landing:** branch `rust-foundation` only; `main` untouched; nothing pushed.

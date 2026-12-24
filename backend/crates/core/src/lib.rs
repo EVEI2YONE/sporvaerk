@@ -509,3 +509,119 @@ mod tests {
         assert_eq!(effective_depth_override(None, None), None);
     }
 }
+
+/// A finger channel's footprint half-extents in the bin plane.
+///
+/// A circle or a drill is its radius; the rectangular family (square, rectangle, filleted
+/// rectangle, stadium, rounded square) is the rotated box of its width and height, which
+/// default to `2 * radius` when unset.
+pub fn channel_half_extents(
+    shape: ChannelShape,
+    radius: f64,
+    width: Option<f64>,
+    height: Option<f64>,
+    rotation_deg: f64,
+) -> (f64, f64) {
+    if matches!(shape, ChannelShape::Circle | ChannelShape::Cylinder) {
+        return (radius, radius);
+    }
+    let w = width.filter(|w| *w > 0.0).unwrap_or(radius * 2.0);
+    let h = height.filter(|h| *h > 0.0).unwrap_or(radius * 2.0);
+    let rot = rotation_deg.to_radians();
+    let (c, s) = (rot.cos().abs(), rot.sin().abs());
+    (w / 2.0 * c + h / 2.0 * s, w / 2.0 * s + h / 2.0 * c)
+}
+
+/// Which outline a channel carries: the same seven shapes a finger hole has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChannelShape {
+    Circle,
+    Cylinder,
+    Square,
+    Rectangle,
+    FilletedRectangle,
+    Stadium,
+    RoundedSquare,
+}
+
+/// The smallest centre a channel's footprint allows inside the bin's wall keep-out, and the
+/// largest: `(lo_x, hi_x, lo_y, hi_y)` in bin-layout millimetres. A channel larger than the
+/// keep-out gets `lo > hi`, which `clamp_channel_to_wall` centres.
+pub fn channel_centre_bounds(
+    half_w: f64,
+    half_h: f64,
+    grid_x: f64,
+    grid_y: f64,
+    margin: f64,
+) -> (f64, f64, f64, f64) {
+    let width = grid_x * GRID_MM;
+    let height = grid_y * GRID_MM;
+    (
+        margin + half_w,
+        width - margin - half_w,
+        margin + half_h,
+        height - margin - half_h,
+    )
+}
+
+/// Clamp a channel's centre to its bounds: the editor's drag rule. A channel whose footprint
+/// is larger than the keep-out is centred instead.
+pub fn clamp_channel_centre(x: f64, lo: f64, hi: f64) -> f64 {
+    if lo > hi {
+        (lo + hi) / 2.0
+    } else {
+        x.clamp(lo, hi)
+    }
+}
+
+#[cfg(test)]
+mod channel_tests {
+    use super::*;
+
+    #[test]
+    fn a_channel_footprint_is_its_radius_or_its_rotated_box() {
+        use ChannelShape::*;
+        // a circle and a drill are their radius
+        assert_eq!(
+            channel_half_extents(Circle, 5.0, None, None, 0.0),
+            (5.0, 5.0)
+        );
+        assert_eq!(
+            channel_half_extents(Cylinder, 3.0, Some(99.0), Some(99.0), 45.0),
+            (3.0, 3.0)
+        );
+        // an unrotated 24 x 10 stadium is its box
+        assert_eq!(
+            channel_half_extents(Stadium, 1.0, Some(24.0), Some(10.0), 0.0),
+            (12.0, 5.0)
+        );
+        // a rotated box swaps its half-extents at 90 degrees
+        let (hw, hh) = channel_half_extents(Rectangle, 1.0, Some(24.0), Some(10.0), 90.0);
+        assert!((hw - 5.0).abs() < 1e-9 && (hh - 12.0).abs() < 1e-9);
+        // unset width and height fall back to 2 * radius
+        assert_eq!(
+            channel_half_extents(Square, 4.0, None, None, 0.0),
+            (4.0, 4.0)
+        );
+        // 45 degrees of a 10 x 10 square is 10/sqrt(2) of half-extent each way
+        let (hw, hh) = channel_half_extents(Square, 5.0, None, None, 45.0);
+        assert!((hw - 5.0 * 2.0_f64.sqrt()).abs() < 1e-9 && (hw - hh).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_channel_centre_is_clamped_into_the_wall_keep_out() {
+        // a 2x1 bin, 5 mm half-extent, margin 1.6 + 1 + 0 = 2.6
+        let (lo_x, hi_x, lo_y, hi_y) = channel_centre_bounds(5.0, 5.0, 2.0, 1.0, 2.6);
+        assert_eq!((lo_x, hi_x), (7.6, 84.0 - 7.6));
+        assert_eq!((lo_y, hi_y), (7.6, 42.0 - 7.6));
+        // a channel dragged into the wall is pulled back to the keep-out
+        assert_eq!(clamp_channel_centre(2.0, lo_x, hi_x), 7.6);
+        assert_eq!(clamp_channel_centre(100.0, lo_x, hi_x), 76.4);
+        // one already inside is untouched
+        assert_eq!(clamp_channel_centre(42.0, lo_x, hi_x), 42.0);
+        // a channel larger than the keep-out is centred, not pushed out
+        let (lo_x, hi_x, _, _) = channel_centre_bounds(50.0, 5.0, 2.0, 1.0, 2.6);
+        assert!(lo_x > hi_x);
+        assert!((clamp_channel_centre(10.0, lo_x, hi_x) - 42.0).abs() < 1e-9);
+    }
+}

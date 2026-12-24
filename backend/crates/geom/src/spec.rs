@@ -26,6 +26,11 @@ pub struct BinSpec {
     /// `pocket_depth - 1` so a shallow cutout keeps a floor under its bevel.
     #[serde(default)]
     pub cutout_chamfer: f64,
+    /// Bin-level finger channels: scoops that join several pockets, in bin-space millimetres
+    /// (the same frame as the bin's layout). They belong to the bin, not to a tool, so they
+    /// are cut whether or not the bin holds any tools, and are clipped to the bin interior.
+    #[serde(default)]
+    pub channels: Vec<FingerHole>,
 }
 
 fn default_true() -> bool {
@@ -57,6 +62,7 @@ impl Default for BinSpec {
             wall_thickness: 1.6,
             cutout_depth: 20.0,
             cutout_chamfer: 0.0,
+            channels: Vec::new(),
         }
     }
 }

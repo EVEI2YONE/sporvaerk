@@ -182,3 +182,28 @@ pub fn finger_hole_chamfers(
         ))
     }
 }
+
+/// Clip a cutter batch to the bin interior prism: a channel never breaches the wall. The
+/// prism spans `max_depth + 2` from `wall_top_z - max_depth - 1`, the legacy clip.
+pub fn clip_to_interior(
+    cutter: Manifold,
+    clip: &CrossSection,
+    wall_top_z: f64,
+    max_depth: f64,
+) -> Option<Manifold> {
+    let polys = clip.to_polygons();
+    if polys.is_empty() {
+        return None;
+    }
+    let prism = crate::shell::extrude(&polys, max_depth + 2.0).translate(Vec3::new(
+        0.0,
+        0.0,
+        wall_top_z - max_depth - 1.0,
+    ));
+    let clipped = cutter.intersection(&prism);
+    if clipped.is_empty() {
+        None
+    } else {
+        Some(clipped)
+    }
+}

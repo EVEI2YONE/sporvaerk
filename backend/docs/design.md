@@ -48,6 +48,18 @@ turns, contact positions plus a 2 mm lattice, a 0.1 mm polish, no overlap via th
 grown by `padding / 2`, the layout centred in the grid. Two 40×20 tools give the legacy
 3×1 grid at rotation 0 each, with pockets at 63.005..105.005 and 20.995..62.995 × 10..32.
 
+## Finger channels
+
+A channel is a bin-level scoop (`BinSpec.channels`, bin-space mm) that joins several
+pockets: cut with the same seven cutters as a finger hole, whether or not the bin holds
+tools, then intersected with the interior prism so it never breaches the wall. Its top edge
+is bevelled by `cutout_chamfer` and clipped again. The nest endpoint clamps each channel's
+centre into the wall keep-out (inset + clearance + padding) using the editor footprint (the
+radius for a circle or a drill, the rotated box otherwise). Channel volumes match the legacy
+generator: 92256.085027 (r5 drill at centre), 93011.178864 (r5 at x = 2, clipped),
+89473.336336 (stadium 24×10), 91905.770606 (rectangle 12×8), 92245.640536 (r5, 0.8 mm
+bevel), 92927.286859 (ball dish r6).
+
 ## Top-edge chamfers
 
 `cutout_chamfer` bevels the top of every pocket and finger hole: a frustum from

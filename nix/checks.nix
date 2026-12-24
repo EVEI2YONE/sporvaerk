@@ -300,7 +300,23 @@ in
             exit 1
           }
 
-          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77826.2506 mm3 (shell minus the exact pocket), watertight, binary STL 84+50n bytes; stored tool auto-sized to a 2x1 bin, clearance-grown pocket, volume 76453.3414 mm3 (lip+magnets shell minus the exact pocket); two tools nested into a 3x1 bin at rotation 0 each; a stored finger hole (cylinder r3) cut a 565.8 mm3 scoop and the bin stayed watertight; a 2 mm top-edge chamfer removed 265.3 mm3 and stayed watertight" > $out
+          # A bin-level finger channel: a radius-5 drill at the bin centre cuts the bin to
+          # 92256.085027 (the shell minus the 128-gon prism), watertight; a channel dragged
+          # into the wall margin at x = 2 still stays watertight because it is clipped to
+          # the interior
+          chbody='{"grid_x":2,"grid_y":1,"height_units":4,"magnets":false,"stacking_lip":false,"cutout_depth":20,"pockets":[],"channels":[{"x":42,"y":21,"radius":5,"shape":"cylinder"}]}'
+          curl -sS -D chch.headers -o chch.stl -X POST "$base/api/bins/generate" -H 'content-type: application/json' -d "$chbody"
+          grep -qi '^x-sporvaerk-watertight: true' chch.headers
+          chvol=$(sed -n 's/^[Xx]-[Ss]porvaerk-[Vv]olume-[Mm][Mm]3: //p' chch.headers | tr -d '\r' | head -1)
+          jq -ne --argjson v "$chvol" '($v - 92256.085027) | fabs < 0.01' || {
+            echo "channel bin volume was $chvol, expected 92256.085027" >&2
+            exit 1
+          }
+          chwall=$(echo "$chbody" | jq -c '.channels[0].x = 2')
+          curl -sS -D chw.headers -o chw.stl -X POST "$base/api/bins/generate" -H 'content-type: application/json' -d "$chwall"
+          grep -qi '^x-sporvaerk-watertight: true' chw.headers
+
+          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77826.2506 mm3 (shell minus the exact pocket), watertight, binary STL 84+50n bytes; stored tool auto-sized to a 2x1 bin, clearance-grown pocket, volume 76453.3414 mm3 (lip+magnets shell minus the exact pocket); two tools nested into a 3x1 bin at rotation 0 each; a stored finger hole (cylinder r3) cut a 565.8 mm3 scoop and the bin stayed watertight; a 2 mm top-edge chamfer removed 265.3 mm3 and stayed watertight; a bin-level finger channel cut the bin to 92256.085027 mm3 and a wall-margin channel stayed watertight (clipped)" > $out
         '';
   };
 }

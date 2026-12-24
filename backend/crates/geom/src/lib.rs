@@ -123,6 +123,25 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
         }
     }
 
+    // finger channels: bin-level scoops that join several pockets. They belong to the bin,
+    // not to a tool, so they cut whether or not the bin holds tools, at the bin's cutout
+    // depth (or their own override), and are clipped to the interior so they never breach
+    // the wall.
+    if !spec.channels.is_empty() {
+        let clip = pocket::interior_rect(spec);
+        if let Some(c) = holes::make_finger_holes(
+            &spec.channels,
+            wall_top_z,
+            max_depth,
+            spec.cutout_depth,
+            None,
+            &|pt| layout_to_solid(pt, outer_w, outer_h),
+        ) && let Some(clipped) = chamfer::clip_to_interior(c, &clip, wall_top_z, max_depth)
+        {
+            cutters.push(clipped);
+        }
+    }
+
     // top-edge chamfers: a tapered bevel around every pocket and finger hole. The bevel's
     // floor is the pocket's own depth, or its shallowest band when it is profiled.
     if spec.cutout_chamfer > 0.0 {
@@ -160,6 +179,23 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
                 &|pt| layout_to_solid(pt, outer_w, outer_h),
             ) {
                 cutters.push(c);
+            }
+        }
+        // a channel's top edge is bevelled like the finger holes around it, and its bevel
+        // stops at the bin interior too
+        if !spec.channels.is_empty() {
+            let clip = pocket::interior_rect(spec);
+            if let Some(c) = chamfer::finger_hole_chamfers(
+                &spec.channels,
+                None,
+                spec.cutout_depth,
+                spec.cutout_chamfer,
+                max_depth,
+                wall_top_z,
+                &|pt| layout_to_solid(pt, outer_w, outer_h),
+            ) && let Some(clipped) = chamfer::clip_to_interior(c, &clip, wall_top_z, max_depth)
+            {
+                cutters.push(clipped);
             }
         }
     }
@@ -983,6 +1019,174 @@ mod chamfer_tests {
             assert_eq!(b.status(), "NoError", "chamfer {chamfer}");
             assert!(b.is_watertight(), "chamfer {chamfer}");
             assert!(!b.stl().unwrap().is_empty());
+        }
+    }
+}
+
+/// Finger-channel parity: the legacy generator on a 2x1x4 bin (magnets off, lip off, cutout
+/// depth 20; shell 93826.250598) cut bin-level channels (bin-space mm) to 92256.085027
+/// (cylinder r5 at the centre), 93011.178864 (cylinder r5 at x=2, clipped to the interior),
+/// 89473.336336 (stadium 24x10), 91905.770606 (rectangle 12x8), 92245.640536 (r5 with a 0.8
+/// bevel) and 92927.286859 (ball dish r6). Each matches the finger-hole cut of the same shape;
+/// the difference is only the clip to the bin interior.
+#[cfg(test)]
+mod channel_tests {
+    use super::*;
+
+    fn spec(channels: Vec<FingerHole>) -> BinSpec {
+        BinSpec {
+            grid_x: 2.0,
+            grid_y: 1.0,
+            height_units: 4.0,
+            magnets: false,
+            stacking_lip: false,
+            cutout_depth: 20.0,
+            channels,
+            ..BinSpec::default()
+        }
+    }
+
+    fn channel(shape: FingerHoleShape, radius: f64) -> FingerHole {
+        FingerHole {
+            x: 42.0,
+            y: 21.0,
+            radius,
+            shape,
+            width: None,
+            height: None,
+            rotation: 0.0,
+            corner_radius: None,
+            depth_override: None,
+        }
+    }
+
+    #[test]
+    fn a_channel_is_cut_even_with_no_pockets() {
+        // a channel belongs to the bin: it cuts with no tools in it
+        let plain = build_bin(&spec(vec![]), &[]).unwrap().volume();
+        let with = build_bin(&spec(vec![channel(FingerHoleShape::Cylinder, 5.0)]), &[])
+            .unwrap()
+            .volume();
+        assert!(
+            (with - 92256.085027).abs() < 1e-3,
+            "channel bin {with} expected 92256.085027"
+        );
+        assert!((plain - 93826.250598).abs() < 1e-5);
+    }
+
+    #[test]
+    fn the_channel_shapes_match_the_legacy_generator() {
+        for (shape, radius, w, h, expected) in [
+            (FingerHoleShape::Cylinder, 5.0, None, None, 92256.085027),
+            (
+                FingerHoleShape::Stadium,
+                1.0,
+                Some(24.0),
+                Some(10.0),
+                89473.336336,
+            ),
+            (
+                FingerHoleShape::Rectangle,
+                1.0,
+                Some(12.0),
+                Some(8.0),
+                91905.770606,
+            ),
+            (FingerHoleShape::Circle, 6.0, None, None, 92927.286859),
+        ] {
+            let mut c = channel(shape, radius);
+            c.width = w;
+            c.height = h;
+            let b = build_bin(&spec(vec![c]), &[]).unwrap();
+            assert!(
+                (b.volume() - expected).abs() < 1e-3,
+                "{shape:?}: volume {} expected {expected}",
+                b.volume()
+            );
+            assert!(b.is_watertight(), "{shape:?} is not watertight");
+        }
+    }
+
+    #[test]
+    fn a_channel_never_breaches_the_wall() {
+        // a channel at x = 2 sits in the wall margin: the legacy clipped it to the interior
+        // and the bin stayed at 93011.178864, larger than an unclipped hole would be
+        let mut c = channel(FingerHoleShape::Cylinder, 5.0);
+        c.x = 2.0;
+        let b = build_bin(&spec(vec![c]), &[]).unwrap();
+        assert!(
+            (b.volume() - 93011.178864).abs() < 1e-3,
+            "wall channel volume {} expected 93011.178864",
+            b.volume()
+        );
+        assert!(b.is_watertight());
+    }
+
+    #[test]
+    fn a_channel_is_bevelled_and_clipped_too() {
+        // a radius-5 cylinder channel with a 0.8 bevel: the legacy cut it to 92245.640536
+        let b = build_bin(
+            &BinSpec {
+                cutout_chamfer: 0.8,
+                ..spec(vec![channel(FingerHoleShape::Cylinder, 5.0)])
+            },
+            &[],
+        )
+        .unwrap();
+        assert!(
+            (b.volume() - 92245.640536).abs() < 1e-2,
+            "bevelled channel volume {} expected 92245.640536",
+            b.volume()
+        );
+        assert!(b.is_watertight());
+    }
+
+    #[test]
+    fn a_channel_cuts_alongside_a_pocket() {
+        // a channel and a pocket in the same bin both cut, and the bin stays valid
+        let pocket = Pocket {
+            points: vec![
+                Point { x: 21.0, y: 10.0 },
+                Point { x: 63.0, y: 10.0 },
+                Point { x: 63.0, y: 32.0 },
+                Point { x: 21.0, y: 32.0 },
+            ],
+            holes: Vec::new(),
+            depth_override: None,
+            profile: None,
+            finger_holes: Vec::new(),
+        };
+        let mut c = channel(FingerHoleShape::Cylinder, 4.0);
+        c.y = 6.0;
+        let b = build_bin(&spec(vec![c]), std::slice::from_ref(&pocket)).unwrap();
+        let pocket_only = build_bin(&spec(vec![]), &[pocket]).unwrap();
+        assert!(b.volume() < pocket_only.volume());
+        assert_eq!(b.status(), "NoError");
+        assert!(b.is_watertight());
+    }
+
+    #[test]
+    fn channels_stay_valid_manifolds() {
+        for shape in [
+            FingerHoleShape::Circle,
+            FingerHoleShape::Cylinder,
+            FingerHoleShape::Square,
+            FingerHoleShape::Rectangle,
+            FingerHoleShape::FilletedRectangle,
+            FingerHoleShape::Stadium,
+            FingerHoleShape::RoundedSquare,
+        ] {
+            let mut c = channel(shape, 1.0);
+            if !matches!(
+                shape,
+                FingerHoleShape::Circle | FingerHoleShape::Cylinder | FingerHoleShape::Square
+            ) {
+                c.width = Some(12.0);
+                c.height = Some(12.0);
+            }
+            let b = build_bin(&spec(vec![c]), &[]).unwrap();
+            assert_eq!(b.status(), "NoError", "{shape:?}");
+            assert!(b.is_watertight(), "{shape:?}");
         }
     }
 }
