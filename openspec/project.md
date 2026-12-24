@@ -45,3 +45,11 @@ it later as a pinned input.
   `schema: spec-driven` and `skip_specs: true`: without `schema` openspec refuses the metadata
   ("Invalid input: expected string, received undefined"), ignores `skip_specs`, and the gate's
   `openspec` check fails on "Change must have at least one delta".
+- `inputs'` in a per-system module is each input's *per-system* outputs, so a top-level flake
+  attribute is unreachable through it: `inputs'.crane.mkLib` fails as `attribute 'mkLib'
+  missing`. Pass the input itself (`_module.args.crane = inputs.crane` in `flake.nix`) and call
+  `crane.mkLib pkgs`. crane takes nixpkgs as an argument, not an input, so `inputs.nixpkgs.follows`
+  on it warns "override for a non-existent input".
+- crane's `buildDepsOnly` needs `pname` and `version` (or a root `Cargo.toml` carrying
+  `package.name`), otherwise it warns about inferring the crate name — a warning `nix flake check`
+  still passes but the build prints. Set both in the shared args.
