@@ -8,12 +8,16 @@ use sporvaerk_core::Point;
 use stl::Watertight;
 
 pub mod bridge;
+pub mod nest;
 pub mod pocket;
 pub mod shell;
+pub mod smooth;
 pub mod spec;
 pub mod stl;
 
 pub use bridge::{ToolPocket, ToolProfile, pocket_for_tool};
+pub use nest::{NestLayout, NestResult, NestTool, nest_placed_tools};
+pub use smooth::{prepare_outline, simplify_outline, smooth_ring};
 pub use spec::{BinSpec, DepthProfile, Pocket, ProfileStation};
 pub use stl::StlError;
 
@@ -335,6 +339,8 @@ mod bridge_tests {
             clearance: 1.0,
             depth_override: None,
             profile: None,
+            smoothed: false,
+            smooth_level: 0.5,
         };
         let pocket = pocket_for_tool(&tool, 2.0, 1.0).unwrap();
         assert_eq!(pocket.points.len(), 4);
@@ -365,6 +371,8 @@ mod bridge_tests {
             clearance: 1.0,
             depth_override: None,
             profile: None,
+            smoothed: false,
+            smooth_level: 0.5,
         };
         let pocket = pocket_for_tool(&tool, 2.0, 1.0).unwrap();
         let spec = BinSpec {
@@ -403,6 +411,8 @@ mod bridge_tests {
             clearance: 1.0,
             depth_override: None,
             profile: None,
+            smoothed: false,
+            smooth_level: 0.5,
         };
         let pocket = pocket_for_tool(&tool, 2.0, 1.0).unwrap();
         let base = BinSpec {
@@ -437,6 +447,63 @@ mod bridge_tests {
     }
 
     #[test]
+    fn a_smoothed_tool_produces_the_legacy_smoothed_bin() {
+        // legacy `prepare_for_generation(smoothed=True, level=0.5)` on the 40 x 20 outline at
+        // clearance 1: 16-point pocket with area 920.912799 mm2 (shoelace). In a 2x1x4 bin
+        // with the defaults (lip + magnets) the legacy generator reported 76515.0886 mm3;
+        // the exact answer is 94933.341432 - 920.912799 * 20 = 76515.085452, the 0.003
+        // difference being the same float32 cross-section bias as the flat pockets.
+        let outline = rect(40.0, 20.0);
+        let tool = ToolPocket {
+            outline: &outline,
+            holes: &[],
+            clearance: 1.0,
+            depth_override: None,
+            profile: None,
+            smoothed: true,
+            smooth_level: 0.5,
+        };
+        let pocket = pocket_for_tool(&tool, 2.0, 1.0).unwrap();
+        assert_eq!(
+            pocket.points.len(),
+            16,
+            "the smoothed pocket keeps 16 points"
+        );
+        let area = shoelace(&pocket.points);
+        assert!(
+            (area - 920.9128).abs() < 0.01,
+            "smoothed pocket area {area:.4} != 920.9128"
+        );
+        let spec = BinSpec {
+            grid_x: 2.0,
+            grid_y: 1.0,
+            height_units: 4.0,
+            cutout_depth: 20.0,
+            ..BinSpec::default()
+        };
+        let bin = build_bin(&spec, &[pocket]).unwrap();
+        assert!(bin.is_watertight());
+        let expected = 94933.341432 - area * 20.0;
+        assert!(
+            (bin.volume() - expected).abs() < 0.01,
+            "bin {} != {expected}",
+            bin.volume()
+        );
+        // and the smoothed pocket cuts less than the sharp one by the rounded corners
+        assert!(bin.volume() > 94933.341432 - 42.0 * 22.0 * 20.0 - 1.0);
+    }
+
+    fn shoelace(pts: &[Point]) -> f64 {
+        let mut sum = 0.0;
+        for i in 0..pts.len() {
+            let a = pts[i];
+            let b = pts[(i + 1) % pts.len()];
+            sum += a.x * b.y - b.x * a.y;
+        }
+        (sum / 2.0).abs()
+    }
+
+    #[test]
     fn a_profile_turns_into_fractions_for_the_generator() {
         let outline = rect(40.0, 20.0);
         let stations = vec![
@@ -454,6 +521,8 @@ mod bridge_tests {
             holes: &[],
             clearance: 1.0,
             depth_override: Some(20.0),
+            smoothed: false,
+            smooth_level: 0.5,
             profile: Some(ToolProfile {
                 axis_deg: 0.0,
                 step_mm: 0.1,

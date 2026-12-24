@@ -10,7 +10,7 @@ nix flake check --keep-going   # the gate: every check, and the printed count
 nix fmt                        # formatting (nixfmt + rustfmt)
 nix develop                    # rustc 1.99.0, cargo, clippy, rustfmt, cargo-nextest,
                                # openspec, statix, deadnix (or: direnv allow, once)
-cargo test --locked            # the backend suite (28 tests)
+cargo test --locked            # the backend suite (63 tests)
 cd ui && pnpm test             # the UI unit tests (6 tests)
 ```
 
@@ -64,6 +64,10 @@ three crates; a rule belongs in `sporvaerk-core`, persistence in `sporvaerk-stor
 | pocket section (winding normalised after the y-mirror), depth-banded cutters | `backend/crates/geom/src/pocket.rs` |
 | binary STL writer, watertight edge check | `backend/crates/geom/src/stl.rs` |
 | depth bands (pure) | `backend/crates/core/src/lib.rs` `depth_bands`, `merge_bands`, `cap_bands` |
+| outline smoothing (the legacy pipeline) | `backend/crates/geom/src/smooth.rs` |
+| multi-tool nesting | `backend/crates/geom/src/nest.rs` |
+| placement rules (auto-size, centring, fractions) | `backend/crates/core/src/lib.rs` |
+| the tool→bin bridge | `backend/crates/geom/src/bridge.rs` |
 | `POST /api/bins/generate` | `backend/crates/api/src/lib.rs` `generate_bin` |
 | serving the UI: SPA fallback, JSON 404 for `/api/*`, traversal refusal | `backend/crates/api/src/lib.rs` `router_with_ui`, `serve_ui` |
 | the only API client; stations parsing | `ui/src/lib/api.ts`, `ui/src/lib/stations.ts` |

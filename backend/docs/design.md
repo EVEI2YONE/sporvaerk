@@ -35,6 +35,19 @@ from calling `core`.
 | depth-banded pocket | `geom::pocket::profile_bands`, `pocket_cutter` | `a_profiled_pocket_matches_the_legacy_generator` |
 | binary STL | `geom::stl::binary_stl` | `the_binary_stl_is_well_formed_and_closed` |
 
+## Smoothing and nesting
+
+Smoothing (`geom/smooth.rs`) is the legacy cutout pipeline: Douglas-Peucker at
+`0.3 + level * 1.2` mm, Chaikin with 2 mm corner support, three iterations, a 0.05 mm clean.
+The smoothed 40×20 outline is the legacy 16-point ring point for point, and the smoothed
+pocket area 920.9128 mm² is why `a_smoothed_tool_produces_the_legacy_smoothed_bin` asserts
+76515.085452 mm³ (the legacy 76515.0886 is float32-biased like the flat pockets).
+
+Nesting (`geom/nest.rs`) is the legacy greedy packer: largest pocket first, four quarter
+turns, contact positions plus a 2 mm lattice, a 0.1 mm polish, no overlap via the footprint
+grown by `padding / 2`, the layout centred in the grid. Two 40×20 tools give the legacy
+3×1 grid at rotation 0 each, with pockets at 63.005..105.005 and 20.995..62.995 × 10..32.
+
 ## Geometry parity
 
 The legacy Python generator's volumes are the oracle. Rust must reproduce them for the same
@@ -48,6 +61,7 @@ spec (2×1×4 bin, 40×20 mm pocket at layout (42, 21)):
 | depth override 10 | 85826.2722 | exact shell − 8000 = 85826.250598 (±1e-4) | `a_depth_override_matches_the_legacy_generator` |
 | profile 20→8 mm, step 0.1 | 80226.2873 | exact shell − 40·20·17 = 80226.250598 (±1e-4) | `a_profiled_pocket_matches_the_legacy_generator` |
 | tool outline 40×20, clearance 1 | — | exact shell − 42·22·20 = 75346.250598 (±0.01) | `the_bridged_bin_matches_the_legacy_generator_with_clearance` |
+| smoothed outline 40×20 (level 0.5) | 76515.0886 | legacy smoothed pocket area 920.9128 mm² → exact shell − area·20 = 76515.085452 (±0.01) | `a_smoothed_tool_produces_the_legacy_smoothed_bin` |
 
 The legacy pocket volumes are all **0.0432 mm³ low at 20 mm depth** (0.0216 at 10, 0.0108 at
 5; the same at any footprint): its `CrossSection.area()` reports 923.99784 for an exact

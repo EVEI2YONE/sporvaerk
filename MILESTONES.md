@@ -1149,3 +1149,26 @@ line names the tool bin.
 `CrossSection.area()`; the exact prism is now the oracle (R4 tests tightened to 1e-4).
 **Size:** M. **Depends:** R1, R4.
 **Landing:** branch `rust-foundation` only; `main` untouched; nothing pushed.
+
+## R6 — Outline smoothing
+
+**Goal:** the pocket is the previewed shape, not the traced vertices: smooth (or simplify)
+first, grow the clearance last.
+**Deliverables:** `geom/src/smooth.rs` (smooth_epsilon, simplify_ring, support points,
+Chaikin, smooth_ring, normalise_rings, ring_section_area, prepare_outline); `ToolPocket`
+gains `smoothed`/`smooth_level`; store migration 3; API `smoothed`/`smooth_level`.
+**Acceptance:** the smoothed 40×20 outline reproduces the legacy 16-point ring exactly; the
+smoothed bin 76515.085452 mm³ (legacy 76515.0886 — float32 bias); 25 geom tests; gate green.
+**Size:** M. **Depends:** R5.
+
+## R7 — Multi-tool nesting
+
+**Goal:** several stored tools packed into the smallest bin the auto-size rule allows.
+**Deliverables:** `geom/src/nest.rs` (`NestTool`, `NestResult`, `NestLayout`,
+`nest_placed_tools`, `section_of`, `layout_spec`); `POST /api/bins/nest`;
+`backend-smoke` nesting stage.
+**Acceptance:** two 40×20 tools → the legacy 3×1 grid at rotation 0 each (pockets at the
+legacy positions); padding kept; 63 workspace tests; clippy clean; gate green.
+**Out of scope:** the legacy container-size optimiser, finger-hole footprints in the packer.
+**Size:** L. **Depends:** R6.
+**Landing:** branch `rust-foundation` only; `main` untouched; nothing pushed.

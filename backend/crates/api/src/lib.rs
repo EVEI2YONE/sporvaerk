@@ -12,7 +12,10 @@ use serde::{Deserialize, Serialize};
 use sporvaerk_core::{
     Point, auto_size, bin_interior_inset, effective_depth_override, grid_fits, station_depth,
 };
-use sporvaerk_geom::{BinSpec, Pocket, ToolPocket, ToolProfile, build_bin, pocket_for_tool};
+use sporvaerk_geom::{
+    BinSpec, NestTool, Pocket, ToolPocket, ToolProfile, build_bin, nest_placed_tools,
+    pocket_for_tool,
+};
 use sporvaerk_store::{Station, Store, StoreError};
 use std::path::{Component, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -84,6 +87,21 @@ pub struct CreateTool {
     /// The traced outline in millimetres, centred on the tool's own origin.
     #[serde(default)]
     outline: Vec<Point>,
+    /// Smooth the outline before the clearance is grown. Defaults to true (the legacy
+    /// behaviour); false keeps the traced vertices.
+    #[serde(default = "default_smoothed")]
+    smoothed: bool,
+    /// Smoothing level in 0..1: the Douglas-Peucker tolerance is 0.3 + level * 1.2 mm.
+    #[serde(default = "default_smooth_level")]
+    smooth_level: f64,
+}
+
+fn default_smoothed() -> bool {
+    true
+}
+
+fn default_smooth_level() -> f64 {
+    0.5
 }
 
 async fn create_tool(
@@ -97,7 +115,12 @@ async fn create_tool(
         .store
         .lock()
         .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
-    let tool = store.create_tool(body.name.trim(), body.thickness_mm, &body.outline)?;
+    let mut tool = store.create_tool(body.name.trim(), body.thickness_mm, &body.outline)?;
+    if !body.smoothed || body.smooth_level != 0.5 {
+        store.set_smoothing(tool.id, body.smoothed, body.smooth_level)?;
+        tool.smoothed = body.smoothed;
+        tool.smooth_level = body.smooth_level;
+    }
     Ok((StatusCode::CREATED, Json(tool)))
 }
 
@@ -291,6 +314,8 @@ async fn bin_for_tool(
         clearance,
         depth_override,
         profile,
+        smoothed: tool.smoothed,
+        smooth_level: tool.smooth_level,
     };
     let pocket = pocket_for_tool(&tp, spec.grid_x, spec.grid_y)
         .ok_or_else(|| ApiError::Conflict("the tool outline produced no pocket".into()))?;
@@ -343,6 +368,164 @@ pub struct BinForToolQuery {
     pub clearance: Option<f64>,
 }
 
+/// The tools to nest into one bin, plus the bin's options.
+#[derive(Deserialize)]
+pub struct NestRequest {
+    /// The stored tool ids, in the order they should be packed.
+    pub tool_ids: Vec<i64>,
+    #[serde(default = "default_height_units")]
+    pub height_units: f64,
+    #[serde(default = "default_true")]
+    pub magnets: bool,
+    #[serde(default = "default_true")]
+    pub stacking_lip: bool,
+    #[serde(default)]
+    pub cutout_depth: Option<f64>,
+    /// Fit clearance around every pocket, mm. Defaults to 1.
+    #[serde(default)]
+    pub clearance: Option<f64>,
+    /// Material kept between pockets and to the wall, mm. Defaults to 0.
+    #[serde(default)]
+    pub padding: f64,
+}
+
+fn default_height_units() -> f64 {
+    4.0
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Nest several stored tools into one bin as small as the auto-size rule allows and return
+/// the binary STL. The grid and each tool's quarter turn are reported in the headers.
+async fn nest_bin(
+    State(state): State<AppState>,
+    Json(body): Json<NestRequest>,
+) -> Result<Response, ApiError> {
+    if body.tool_ids.is_empty() {
+        return Err(ApiError::Conflict("tool_ids must not be empty".into()));
+    }
+    let tools: Vec<sporvaerk_store::Tool> = {
+        let store = state
+            .store
+            .lock()
+            .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
+        let mut out = Vec::with_capacity(body.tool_ids.len());
+        for id in &body.tool_ids {
+            let t = store.get_tool(*id)?;
+            if t.outline.len() < 3 {
+                return Err(ApiError::Conflict(format!(
+                    "tool {id} has no outline to nest"
+                )));
+            }
+            out.push(t);
+        }
+        out
+    };
+
+    let clearance = body.clearance.unwrap_or(1.0);
+    let cutout_depth = body.cutout_depth.unwrap_or(20.0);
+    // the inset rule: the wall, or the stacking lip's 2.6 mm reach when the bin has one
+    let inset = sporvaerk_core::bin_interior_inset(1.6, body.stacking_lip);
+
+    // per-tool profile stations, kept alive for the borrow into NestTool
+    let profiles: Vec<Vec<sporvaerk_core::ThicknessStation>> = tools
+        .iter()
+        .map(|t| {
+            t.stations
+                .iter()
+                .map(|s| sporvaerk_core::ThicknessStation {
+                    u: s.u,
+                    thickness_mm: s.thickness_mm,
+                })
+                .collect()
+        })
+        .collect();
+
+    let nest_inputs: Vec<NestTool> = tools
+        .iter()
+        .zip(profiles.iter())
+        .map(|(t, stations)| NestTool {
+            id: t.id,
+            outline: &t.outline,
+            holes: &[],
+            clearance,
+            smoothed: t.smoothed,
+            smooth_level: t.smooth_level,
+            depth_override: sporvaerk_core::effective_depth_override(None, t.thickness_mm),
+            profile: if stations.is_empty() {
+                None
+            } else {
+                Some((
+                    stations.as_slice(),
+                    t.profile_axis_deg.unwrap_or(0.0),
+                    t.profile_step_mm.unwrap_or(0.1),
+                ))
+            },
+        })
+        .collect();
+
+    let layout = nest_placed_tools(&nest_inputs, body.padding, inset, false)
+        .ok_or_else(|| ApiError::Conflict("the tools could not be nested".into()))?;
+    if !sporvaerk_core::grid_fits(layout.grid_x, layout.grid_y) {
+        return Err(ApiError::Conflict(format!(
+            "nesting these tools needs a {}x{} grid, larger than the generator supports",
+            layout.grid_x, layout.grid_y
+        )));
+    }
+    // each pocket keeps its own depth: the tool's thickness when it has one
+    let pockets: Vec<Pocket> = layout
+        .results
+        .iter()
+        .map(|r| {
+            let mut p = r.pocket.clone();
+            let t = tools.iter().find(|t| t.id == r.id);
+            p.depth_override = p.depth_override.or_else(|| {
+                sporvaerk_core::effective_depth_override(None, t.and_then(|t| t.thickness_mm))
+            });
+            p
+        })
+        .collect();
+
+    let spec = BinSpec {
+        grid_x: layout.grid_x,
+        grid_y: layout.grid_y,
+        height_units: body.height_units,
+        magnets: body.magnets,
+        stacking_lip: body.stacking_lip,
+        cutout_depth,
+        ..BinSpec::default()
+    };
+    let bin = build_bin(&spec, &pockets).map_err(|e| ApiError::Internal(e.to_string()))?;
+    let stl = bin.stl().map_err(|e| ApiError::Internal(e.to_string()))?;
+    let mut res = stl.into_response();
+    let rotations: Vec<String> = layout
+        .results
+        .iter()
+        .map(|r| format!("{}:{}", r.id, r.rotation))
+        .collect();
+    let headers = [
+        ("content-type", "model/stl".to_string()),
+        ("x-sporvaerk-volume-mm3", format!("{:.4}", bin.volume())),
+        ("x-sporvaerk-triangles", bin.num_tri().to_string()),
+        ("x-sporvaerk-watertight", bin.is_watertight().to_string()),
+        (
+            "x-sporvaerk-grid",
+            format!("{}x{}", layout.grid_x, layout.grid_y),
+        ),
+        ("x-sporvaerk-rotations", rotations.join(",")),
+    ];
+    for (k, v) in headers {
+        if let Ok(name) = axum::http::HeaderName::from_bytes(k.as_bytes())
+            && let Ok(value) = axum::http::HeaderValue::from_str(&v)
+        {
+            res.headers_mut().insert(name, value);
+        }
+    }
+    Ok(res)
+}
+
 /// A bin to generate: the spec plus the pockets to cut.
 #[derive(Deserialize)]
 pub struct GenerateBin {
@@ -389,6 +572,7 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/tools/{id}/thickness-profile", post(set_profile))
         .route("/api/bins/generate", post(generate_bin))
         .route("/api/tools/{id}/bin", post(bin_for_tool))
+        .route("/api/bins/nest", post(nest_bin))
         .with_state(state)
 }
 
@@ -846,6 +1030,171 @@ mod tests {
                 Request::post(format!("/api/tools/{id}/bin"))
                     .header("content-type", "application/json")
                     .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn the_smoothing_flag_changes_the_generated_bin() {
+        let app = app();
+        let outline = serde_json::json!([
+            {"x": -20.0, "y": -10.0}, {"x": 20.0, "y": -10.0},
+            {"x": 20.0, "y": 10.0}, {"x": -20.0, "y": 10.0}
+        ]);
+        let (_, smoothed) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({ "name": "s", "thickness_mm": 20.0, "outline": outline })),
+        )
+        .await;
+        assert_eq!(smoothed["smoothed"], true, "legacy default is smoothed");
+        assert_eq!(smoothed["smooth_level"], 0.5);
+        let (_, sharp) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({
+                "name": "k", "thickness_mm": 20.0, "outline": outline, "smoothed": false
+            })),
+        )
+        .await;
+        assert_eq!(sharp["smoothed"], false);
+
+        let volume = |app: axum::Router, id: i64| async move {
+            let res = app
+                .oneshot(
+                    Request::post(format!("/api/tools/{id}/bin"))
+                        .header("content-type", "application/json")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            let v: f64 = res
+                .headers()
+                .get("x-sporvaerk-volume-mm3")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .parse()
+                .unwrap();
+            v
+        };
+        let vs = volume(app.clone(), smoothed["id"].as_i64().unwrap()).await;
+        let vk = volume(app.clone(), sharp["id"].as_i64().unwrap()).await;
+        // the smoothed pocket rounds the corners, so it cuts slightly less material
+        assert!(vs > vk, "smoothed {vs} should be larger than sharp {vk}");
+        // the sharp tool is the 42 x 22 x 20 prism: lip+magnets shell minus 18480
+        assert!((vk - 76453.3414).abs() < 0.01, "sharp {vk}");
+        // the smoothed one matches the legacy smoothed pocket (920.9128 mm2 * 20)
+        assert!(
+            (vs - (94933.341432 - 920.9128 * 20.0)).abs() < 0.05,
+            "smoothed {vs}"
+        );
+    }
+
+    async fn create_outlined(app: &axum::Router, name: &str, w: f64, h: f64) -> i64 {
+        let outline = serde_json::json!([
+            {"x": -w / 2.0, "y": -h / 2.0}, {"x": w / 2.0, "y": -h / 2.0},
+            {"x": w / 2.0, "y": h / 2.0}, {"x": -w / 2.0, "y": h / 2.0}
+        ]);
+        let (status, created) = send(
+            app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({
+                "name": name, "thickness_mm": 20.0, "outline": outline, "smoothed": false
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        created["id"].as_i64().unwrap()
+    }
+
+    #[tokio::test]
+    async fn two_stored_tools_nest_into_one_three_by_one_bin() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        let b = create_outlined(&app, "b", 40.0, 20.0).await;
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/nest")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({"tool_ids": [a, b]}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers().get("content-type").unwrap().to_str().unwrap(),
+            "model/stl"
+        );
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-grid")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "3x1"
+        );
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-watertight")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "true"
+        );
+        let rot = res
+            .headers()
+            .get("x-sporvaerk-rotations")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(rot, format!("{a}:0,{b}:0"));
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        assert!(bytes.len() > 84);
+    }
+
+    #[tokio::test]
+    async fn nesting_nothing_or_an_outline_free_tool_is_refused() {
+        let app = app();
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/nest")
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::json!({"tool_ids": []}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+        let (_, created) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({ "name": "no outline" })),
+        )
+        .await;
+        let id = created["id"].as_i64().unwrap();
+        let res = app
+            .oneshot(
+                Request::post("/api/bins/nest")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({"tool_ids": [id]}).to_string(),
+                    ))
                     .unwrap(),
             )
             .await

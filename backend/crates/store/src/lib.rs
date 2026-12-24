@@ -23,6 +23,21 @@ pub struct Tool {
     pub profile_axis_deg: Option<f64>,
     #[serde(default)]
     pub profile_step_mm: Option<f64>,
+    /// Whether the traced outline is smoothed before the clearance is grown. Legacy default:
+    /// true.
+    #[serde(default = "default_smoothed")]
+    pub smoothed: bool,
+    /// The smoothing level in 0..1: the Douglas-Peucker tolerance is 0.3 + level * 1.2 mm.
+    #[serde(default = "default_smooth_level")]
+    pub smooth_level: f64,
+}
+
+fn default_smoothed() -> bool {
+    true
+}
+
+fn default_smooth_level() -> f64 {
+    0.5
 }
 
 /// One stored thickness station, in millimetres along the profile axis.
@@ -67,6 +82,12 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE tools ADD COLUMN outline TEXT;
     ALTER TABLE tools ADD COLUMN profile_axis_deg REAL;
     ALTER TABLE tools ADD COLUMN profile_step_mm REAL;
+    ",
+    // 2 -> 3: whether the outline is smoothed and at what level. The legacy default is
+    // smoothed, so the column default is 1.
+    "
+    ALTER TABLE tools ADD COLUMN smoothed INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE tools ADD COLUMN smooth_level REAL NOT NULL DEFAULT 0.5;
     ",
 ];
 
@@ -119,6 +140,7 @@ impl Store {
         outline: &[Point],
     ) -> Result<Tool, StoreError> {
         let outline_json = serde_json::to_string(outline).unwrap_or_else(|_| "[]".to_string());
+        let _ = outline_json.clone();
         let tx = self.conn.transaction()?;
         tx.execute(
             "INSERT INTO tools (name, thickness_mm, outline) VALUES (?1, ?2, ?3)",
@@ -134,6 +156,8 @@ impl Store {
             outline: outline.to_vec(),
             profile_axis_deg: None,
             profile_step_mm: None,
+            smoothed: true,
+            smooth_level: 0.5,
         })
     }
 
@@ -154,12 +178,29 @@ impl Store {
         Ok(())
     }
 
+    /// Store whether the outline is smoothed and at what level.
+    pub fn set_smoothing(
+        &mut self,
+        tool_id: i64,
+        smoothed: bool,
+        smooth_level: f64,
+    ) -> Result<(), StoreError> {
+        let n = self.conn.execute(
+            "UPDATE tools SET smoothed = ?1, smooth_level = ?2 WHERE id = ?3",
+            rusqlite::params![if smoothed { 1 } else { 0 }, smooth_level, tool_id],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(tool_id));
+        }
+        Ok(())
+    }
+
     /// Read one tool and its stations, ordered along the profile axis.
     pub fn get_tool(&self, id: i64) -> Result<Tool, StoreError> {
         let mut tool = self
             .conn
             .query_row(
-                "SELECT id, name, thickness_mm, outline, profile_axis_deg, profile_step_mm FROM tools WHERE id = ?1",
+                "SELECT id, name, thickness_mm, outline, profile_axis_deg, profile_step_mm, smoothed, smooth_level FROM tools WHERE id = ?1",
                 [id],
                 |row| {
                     let outline_json: Option<String> = row.get(3)?;
@@ -174,6 +215,8 @@ impl Store {
                         outline,
                         profile_axis_deg: row.get(4)?,
                         profile_step_mm: row.get(5)?,
+                        smoothed: row.get::<_, i64>(6)? != 0,
+                        smooth_level: row.get(7)?,
                     })
                 },
             )
@@ -398,6 +441,45 @@ mod tests {
         assert_eq!(tools[0].name, "old");
         assert!(tools[0].outline.is_empty());
         assert_eq!(tools[0].profile_axis_deg, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_smoothing_flags_default_on_and_round_trip() {
+        let mut store = Store::open_in_memory().unwrap();
+        let tool = store.create_tool("traced", None, &[]).unwrap();
+        assert!(tool.smoothed, "legacy default: smoothed");
+        assert_eq!(tool.smooth_level, 0.5);
+        store.set_smoothing(tool.id, false, 0.25).unwrap();
+        let read = store.get_tool(tool.id).unwrap();
+        assert!(!read.smoothed);
+        assert_eq!(read.smooth_level, 0.25);
+        assert!(matches!(
+            store.set_smoothing(99, true, 0.5),
+            Err(StoreError::NotFound(99))
+        ));
+    }
+
+    #[test]
+    fn a_version_two_store_migrates_to_the_smoothing_flags() {
+        // the version-2 schema: outline and profile meta, no smoothing columns
+        let dir = std::env::temp_dir().join(format!("sporvaerk-store-mig2-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("v2.db");
+        let _ = std::fs::remove_file(&path);
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE tools (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, thickness_mm REAL, outline TEXT, profile_axis_deg REAL, profile_step_mm REAL);
+                 CREATE TABLE thickness_stations (tool_id INTEGER NOT NULL REFERENCES tools(id) ON DELETE CASCADE, ordinal INTEGER NOT NULL, u REAL NOT NULL, thickness_mm REAL NOT NULL, PRIMARY KEY (tool_id, ordinal));
+                 PRAGMA user_version = 2;",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.version().unwrap(), MIGRATIONS.len() as i64);
+        let tools = store.list_tools().unwrap();
+        assert!(tools.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

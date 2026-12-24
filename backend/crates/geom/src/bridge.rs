@@ -20,6 +20,10 @@ pub struct ToolPocket<'a> {
     pub depth_override: Option<f64>,
     /// The stored profile, if the tool has one.
     pub profile: Option<ToolProfile<'a>>,
+    /// Smooth the traced outline before the clearance is grown (the legacy default).
+    pub smoothed: bool,
+    /// Smoothing level in 0..1: the Douglas-Peucker tolerance is 0.3 + level * 1.2 mm.
+    pub smooth_level: f64,
 }
 
 /// The stored thickness profile: axis in the tool frame, stations along it, depth step.
@@ -102,9 +106,15 @@ pub fn pocket_for_tool(tool: &ToolPocket, grid_x: f64, grid_y: f64) -> Option<Po
     if tool.outline.len() < 3 {
         return None;
     }
-    let (dx, dy) = centre_shift(tool.outline, grid_x, grid_y);
-    let laid_out: Vec<Vec2> = tool
-        .outline
+    // "smooth or simplify first, clearance last": vertex reduction erodes the outline by up
+    // to its tolerance, and applied before the clearance that erosion can never eat into the
+    // clearance — the printed pocket is the previewed shape grown by the clearance.
+    let prepared = crate::smooth::prepare_outline(tool.outline, tool.smoothed, tool.smooth_level);
+    if prepared.len() < 3 {
+        return None;
+    }
+    let (dx, dy) = centre_shift(&prepared, grid_x, grid_y);
+    let laid_out: Vec<Vec2> = prepared
         .iter()
         .map(|p| Vec2::new(p.x + dx, p.y + dy))
         .collect();
@@ -121,6 +131,8 @@ pub fn pocket_for_tool(tool: &ToolPocket, grid_x: f64, grid_y: f64) -> Option<Po
         if prof.stations.is_empty() {
             return None;
         }
+        // the legacy generation_profile re-expresses stations against the library outline,
+        // so a fraction stays where the photo put it even after smoothing
         let stations = fraction_stations(prof.axis_deg, prof.stations, tool.outline);
         let t_max = prof
             .stations

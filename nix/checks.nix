@@ -234,7 +234,7 @@ in
           # prism is the oracle.) The grid is 2x1 because the lip's 2.6 mm inset plus the
           # 0.5 mm margin takes 40 mm to 45.7 > 42.
           tool=$(curl -sS -X POST "$base/api/tools" -H 'content-type: application/json' \
-            -d '{"name":"driver","thickness_mm":20,"outline":[{"x":-20,"y":-10},{"x":20,"y":-10},{"x":20,"y":10},{"x":-20,"y":10}]}')
+            -d '{"name":"driver","thickness_mm":20,"smoothed":false,"outline":[{"x":-20,"y":-10},{"x":20,"y":-10},{"x":20,"y":10},{"x":-20,"y":10}]}')
           tid=$(printf '%s' "$tool" | jq -r .id)
           test -n "$tid" -a "$tid" != null || { echo "no tool id: $tool" >&2; exit 1; }
           curl -sS -D toolbin.headers -o toolbin.stl -X POST "$base/api/tools/$tid/bin"
@@ -246,7 +246,22 @@ in
             exit 1
           }
 
-          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77826.2506 mm3 (shell minus the exact pocket), watertight, binary STL 84+50n bytes; stored tool auto-sized to a 2x1 bin, clearance-grown pocket, volume 76453.3414 mm3 (lip+magnets shell minus the exact pocket)" > $out
+          # Nesting: two stored tools become one bin the auto-size rule packs them into. The
+          # legacy packer put two 40 x 20 outlines (clearance 1, inset 1.6) in a 3 x 1 grid at
+          # rotation 0 each (a at x 64.005, b at x 21.995, y 11..31).
+          tid2=$(curl -sS -X POST "$base/api/tools" -H 'content-type: application/json' \
+            -d '{"name":"driver2","thickness_mm":20,"smoothed":false,"outline":[{"x":-20,"y":10},{"x":20,"y":10},{"x":20,"y":-10},{"x":-20,"y":-10}]}' | jq -r .id)
+          test -n "$tid2" -a "$tid2" != null || { echo "no second tool id" >&2; exit 1; }
+          curl -sS -D nest.headers -o nest.stl -X POST "$base/api/bins/nest" \
+            -H 'content-type: application/json' -d "{\"tool_ids\":[$tid,$tid2]}"
+          grep -qi '^x-sporvaerk-grid: 3x1' nest.headers
+          grep -qi '^x-sporvaerk-watertight: true' nest.headers
+          grep -qi "^x-sporvaerk-rotations: $tid:0,$tid2:0" nest.headers || {
+            echo "nest rotations: $(grep -i rotations nest.headers)" >&2
+            exit 1
+          }
+
+          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77826.2506 mm3 (shell minus the exact pocket), watertight, binary STL 84+50n bytes; stored tool auto-sized to a 2x1 bin, clearance-grown pocket, volume 76453.3414 mm3 (lip+magnets shell minus the exact pocket); two tools nested into a 3x1 bin at rotation 0 each" > $out
         '';
   };
 }

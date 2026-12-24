@@ -15,7 +15,7 @@ See `docs/design.md` for the boundaries, the schema and the cache model.
 
 ```bash
 nix develop              # or: direnv allow, once
-cargo test --locked      # 28 tests across the four crates
+cargo test --locked      # 63 tests across the four crates
 cargo clippy --all-targets
 cargo fmt --all
 cargo run -- --port 8787 --db sporvaerk.db
@@ -23,6 +23,11 @@ curl http://127.0.0.1:8787/health
 curl -sS -D - -o bin.stl -X POST http://127.0.0.1:8787/api/bins/generate \
   -H 'content-type: application/json' \
   -d '{"grid_x":2,"grid_y":1,"height_units":4,"magnets":false,"stacking_lip":false}'
+# a bin for one stored tool (auto-sized, clearance-grown, smoothed by default)
+curl -sS -D - -o tool.stl -X POST http://127.0.0.1:8787/api/tools/1/bin
+# several stored tools nested into one bin
+curl -sS -D - -o nest.stl -X POST http://127.0.0.1:8787/api/bins/nest \
+  -H 'content-type: application/json' -d '{"tool_ids":[1,2]}'
 ```
 
 The binary takes `--port` (`0` asks the kernel for a free port and prints the bound one),
