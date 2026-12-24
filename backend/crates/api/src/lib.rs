@@ -3,14 +3,16 @@
 //! The router is a value, so tests drive it without a socket (`oneshot`), and the binary in
 //! `main.rs` only parses flags and binds it.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
-use sporvaerk_core::station_depth;
-use sporvaerk_geom::{BinSpec, Pocket, build_bin};
+use sporvaerk_core::{
+    Point, auto_size, bin_interior_inset, effective_depth_override, grid_fits, station_depth,
+};
+use sporvaerk_geom::{BinSpec, Pocket, ToolPocket, ToolProfile, build_bin, pocket_for_tool};
 use sporvaerk_store::{Station, Store, StoreError};
 use std::path::{Component, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -79,6 +81,9 @@ async fn health(State(state): State<AppState>) -> Result<Json<Health>, ApiError>
 pub struct CreateTool {
     name: String,
     thickness_mm: Option<f64>,
+    /// The traced outline in millimetres, centred on the tool's own origin.
+    #[serde(default)]
+    outline: Vec<Point>,
 }
 
 async fn create_tool(
@@ -92,7 +97,7 @@ async fn create_tool(
         .store
         .lock()
         .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
-    let tool = store.create_tool(body.name.trim(), body.thickness_mm)?;
+    let tool = store.create_tool(body.name.trim(), body.thickness_mm, &body.outline)?;
     Ok((StatusCode::CREATED, Json(tool)))
 }
 
@@ -144,6 +149,9 @@ pub struct SetProfile {
     /// Depth step in millimetres: 0.1 for a printer, 1-2 for foam. Defaults to 0.1.
     #[serde(default = "default_step")]
     pub step_mm: f64,
+    /// The profile axis, degrees CCW from +x in the tool frame. Defaults to 0 (along x).
+    #[serde(default)]
+    pub axis_deg: f64,
 }
 
 fn default_step() -> f64 {
@@ -197,13 +205,142 @@ async fn set_profile(
         .store
         .lock()
         .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
-    let tool = store.replace_stations(id, &stations)?;
+    store.replace_stations(id, &stations)?;
+    store.set_profile_meta(id, Some(body.axis_deg), Some(body.step_mm))?;
+    let tool = store.get_tool(id)?;
     Ok(Json(ProfileResponse {
         tool,
         step_mm: body.step_mm,
         t_max,
         depths,
     }))
+}
+
+/// Build a bin for one stored tool: auto-size the grid from the tool's outline and fit
+/// clearance, centre the tool in it, grow the pocket by the clearance, carry the tool's
+/// depth and thickness profile, and return the binary STL with what was proven about it.
+async fn bin_for_tool(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Query(opts): Query<BinForToolQuery>,
+) -> Result<Response, ApiError> {
+    let tool = {
+        let store = state
+            .store
+            .lock()
+            .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
+        store.get_tool(id)?
+    };
+    if tool.outline.len() < 3 {
+        return Err(ApiError::Conflict(format!(
+            "tool {id} has no outline to build a bin from"
+        )));
+    }
+    let mut spec = BinSpec {
+        grid_x: opts.grid_x.unwrap_or(1.0).max(1.0),
+        grid_y: opts.grid_y.unwrap_or(1.0).max(1.0),
+        height_units: opts.height_units.unwrap_or(4.0),
+        magnets: opts.magnets.unwrap_or(true),
+        stacking_lip: opts.stacking_lip.unwrap_or(true),
+        cutout_depth: opts.cutout_depth.unwrap_or(20.0),
+        ..BinSpec::default()
+    };
+
+    // auto-size from the outline's bounding box: the same rule the legacy generator uses
+    let clearance = opts.clearance.unwrap_or(1.0);
+    let inset = bin_interior_inset(spec.wall_thickness, spec.stacking_lip);
+    let auto = opts.grid_x.is_none() || opts.grid_y.is_none();
+    if auto {
+        let (min_x, max_x, min_y, max_y) = outline_bounds(&tool.outline);
+        let (gx, gy) = auto_size(max_x - min_x, max_y - min_y, inset, 0.0, false);
+        if !grid_fits(gx, gy) {
+            return Err(ApiError::Conflict(format!(
+                "the tool needs a {gx}x{gy} grid, larger than the generator supports"
+            )));
+        }
+        if opts.grid_x.is_none() {
+            spec.grid_x = gx;
+        }
+        if opts.grid_y.is_none() {
+            spec.grid_y = gy;
+        }
+    }
+
+    let depth_override = effective_depth_override(None, tool.thickness_mm);
+    let stations: Vec<sporvaerk_core::ThicknessStation> = tool
+        .stations
+        .iter()
+        .map(|s| sporvaerk_core::ThicknessStation {
+            u: s.u,
+            thickness_mm: s.thickness_mm,
+        })
+        .collect();
+    let profile = if stations.is_empty() {
+        None
+    } else {
+        Some(ToolProfile {
+            axis_deg: tool.profile_axis_deg.unwrap_or(0.0),
+            step_mm: tool.profile_step_mm.unwrap_or(0.1),
+            stations: &stations,
+            rotation_deg: 0.0,
+        })
+    };
+    let tp = ToolPocket {
+        outline: &tool.outline,
+        holes: &[],
+        clearance,
+        depth_override,
+        profile,
+    };
+    let pocket = pocket_for_tool(&tp, spec.grid_x, spec.grid_y)
+        .ok_or_else(|| ApiError::Conflict("the tool outline produced no pocket".into()))?;
+    let bin = build_bin(&spec, &[pocket]).map_err(|e| ApiError::Internal(e.to_string()))?;
+    let stl = bin.stl().map_err(|e| ApiError::Internal(e.to_string()))?;
+    let mut res = stl.into_response();
+    let headers = [
+        ("content-type", "model/stl".to_string()),
+        ("x-sporvaerk-volume-mm3", format!("{:.4}", bin.volume())),
+        ("x-sporvaerk-triangles", bin.num_tri().to_string()),
+        ("x-sporvaerk-watertight", bin.is_watertight().to_string()),
+        (
+            "x-sporvaerk-grid",
+            format!("{}x{}", spec.grid_x, spec.grid_y),
+        ),
+    ];
+    for (k, v) in headers {
+        if let Ok(name) = axum::http::HeaderName::from_bytes(k.as_bytes())
+            && let Ok(value) = axum::http::HeaderValue::from_str(&v)
+        {
+            res.headers_mut().insert(name, value);
+        }
+    }
+    Ok(res)
+}
+
+fn outline_bounds(points: &[Point]) -> (f64, f64, f64, f64) {
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for p in points {
+        min_x = min_x.min(p.x);
+        max_x = max_x.max(p.x);
+        min_y = min_y.min(p.y);
+        max_y = max_y.max(p.y);
+    }
+    (min_x, max_x, min_y, max_y)
+}
+
+/// Query a bin for one tool: any field omitted is chosen by the auto-size rule.
+#[derive(Deserialize)]
+pub struct BinForToolQuery {
+    pub grid_x: Option<f64>,
+    pub grid_y: Option<f64>,
+    pub height_units: Option<f64>,
+    pub magnets: Option<bool>,
+    pub stacking_lip: Option<bool>,
+    pub cutout_depth: Option<f64>,
+    pub clearance: Option<f64>,
 }
 
 /// A bin to generate: the spec plus the pockets to cut.
@@ -251,6 +388,7 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/tools/{id}", get(get_tool).delete(delete_tool))
         .route("/api/tools/{id}/thickness-profile", post(set_profile))
         .route("/api/bins/generate", post(generate_bin))
+        .route("/api/tools/{id}/bin", post(bin_for_tool))
         .with_state(state)
 }
 
@@ -605,8 +743,8 @@ mod tests {
             .unwrap()
             .parse()
             .unwrap();
-        // the legacy generator's volume for this bin and pocket (40 x 20 mm, 20 mm deep)
-        assert!((volume - 77826.2938).abs() < 0.05, "volume {volume}");
+        // the exact volume: shell 93826.250598 minus the 40 x 20 x 20 pocket (16000)
+        assert!((volume - 77826.2506).abs() < 1e-3, "volume {volume}");
         let tri_header = res
             .headers()
             .get("x-sporvaerk-triangles")
@@ -630,6 +768,84 @@ mod tests {
                 Request::post("/api/bins/generate")
                     .header("content-type", "application/json")
                     .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn a_stored_tool_becomes_an_auto_sized_bin() {
+        let app = app();
+        let outline = serde_json::json!([
+            {"x": -20.0, "y": -10.0}, {"x": 20.0, "y": -10.0},
+            {"x": 20.0, "y": 10.0}, {"x": -20.0, "y": 10.0}
+        ]);
+        let (status, created) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({ "name": "driver", "thickness_mm": 20.0, "outline": outline })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(created["outline"].as_array().unwrap().len(), 4);
+        let id = created["id"].as_i64().unwrap();
+
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post(format!("/api/tools/{id}/bin"))
+                    .header("content-type", "application/json")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers().get("content-type").unwrap().to_str().unwrap(),
+            "model/stl"
+        );
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-watertight")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "true"
+        );
+        // 40 x 20 outline + 1 mm clearance each side = 42 x 22 pocket; with a 1.6 mm inset
+        // and 0.5 mm margin that is 2 cells wide (42 + 3.2 + 0.5 = 45.7 > 42) and 1 tall
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-grid")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "2x1"
+        );
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        assert!(bytes.len() > 84);
+    }
+
+    #[tokio::test]
+    async fn a_tool_without_an_outline_cannot_become_a_bin() {
+        let app = app();
+        let (_, created) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({ "name": "no outline" })),
+        )
+        .await;
+        let id = created["id"].as_i64().unwrap();
+        let res = app
+            .oneshot(
+                Request::post(format!("/api/tools/{id}/bin"))
+                    .header("content-type", "application/json")
+                    .body(Body::empty())
                     .unwrap(),
             )
             .await

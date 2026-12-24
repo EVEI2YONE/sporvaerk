@@ -210,8 +210,11 @@ in
           grep -qi '^content-type: model/stl' gen.headers
           grep -qi '^x-sporvaerk-watertight: true' gen.headers
           vol=$(sed -n 's/^[Xx]-[Ss]porvaerk-[Vv]olume-[Mm][Mm]3: //p' gen.headers | tr -d '\r' | head -1)
-          jq -ne --argjson v "$vol" '($v - 77826.2938) | fabs < 0.05' || {
-            echo "bin volume was $vol, expected 77826.2938 (the legacy generator's)" >&2
+          # exact: the shell 93826.250598 minus the 40 x 20 x 20 pocket (16000). The legacy
+          # generator reported 77826.2938: its CrossSection area is float32-biased
+          # (923.99784 for an exact 924 rectangle, 0.0432 mm3 low at 20 mm depth).
+          jq -ne --argjson v "$vol" '($v - 77826.2506) | fabs < 0.01' || {
+            echo "bin volume was $vol, expected 77826.2506 (shell minus the exact 16000 pocket)" >&2
             exit 1
           }
           tri=$(sed -n 's/^[Xx]-[Ss]porvaerk-[Tt]riangles: //p' gen.headers | tr -d '\r' | head -1)
@@ -222,7 +225,28 @@ in
           }
           head -c 9 gen.stl | grep -q 'sporvaerk'
 
-          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77826.2938 mm3 (legacy parity), watertight, binary STL 84+50n bytes" > $out
+          # The tool -> bin bridge: a stored tool with a 40 x 20 outline and 20 mm thickness,
+          # auto-sized to a 2x1 grid, its pocket grown by 1 mm clearance. With no query the
+          # endpoint keeps its defaults (stacking lip and magnets on), so the shell is the
+          # legacy generator's lip+magnets shell 94933.341432 minus the exact 42 x 22 x 20
+          # pocket (18480) = 76453.341432. (Legacy reported 76453.3846: its CrossSection
+          # area is float32-biased, 923.99784 for an exact 924 mm2 rectangle, so the exact
+          # prism is the oracle.) The grid is 2x1 because the lip's 2.6 mm inset plus the
+          # 0.5 mm margin takes 40 mm to 45.7 > 42.
+          tool=$(curl -sS -X POST "$base/api/tools" -H 'content-type: application/json' \
+            -d '{"name":"driver","thickness_mm":20,"outline":[{"x":-20,"y":-10},{"x":20,"y":-10},{"x":20,"y":10},{"x":-20,"y":10}]}')
+          tid=$(printf '%s' "$tool" | jq -r .id)
+          test -n "$tid" -a "$tid" != null || { echo "no tool id: $tool" >&2; exit 1; }
+          curl -sS -D toolbin.headers -o toolbin.stl -X POST "$base/api/tools/$tid/bin"
+          grep -qi '^x-sporvaerk-grid: 2x1' toolbin.headers
+          grep -qi '^x-sporvaerk-watertight: true' toolbin.headers
+          tvol=$(sed -n 's/^[Xx]-[Ss]porvaerk-[Vv]olume-[Mm][Mm]3: //p' toolbin.headers | tr -d '\r' | head -1)
+          jq -ne --argjson v "$tvol" '($v - 76453.3414) | fabs < 0.01' || {
+            echo "tool bin volume was $tvol, expected 76453.3414 (lip+magnets shell 94933.341432 minus the exact 18480 pocket)" >&2
+            exit 1
+          }
+
+          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77826.2506 mm3 (shell minus the exact pocket), watertight, binary STL 84+50n bytes; stored tool auto-sized to a 2x1 bin, clearance-grown pocket, volume 76453.3414 mm3 (lip+magnets shell minus the exact pocket)" > $out
         '';
   };
 }

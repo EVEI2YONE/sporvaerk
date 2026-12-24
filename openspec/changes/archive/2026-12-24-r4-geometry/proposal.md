@@ -29,4 +29,6 @@ with the volumes the legacy generator produced for the same specs.
 ## Impact
 
 The geometry pipeline is Rust-only. The legacy Python generator's numbers are the oracle:
-every volume is asserted against the value it produced for the same spec.
+every volume is asserted against the value it produced for the same spec — except
+  pocket cuts, where the legacy `CrossSection` has a float32 area bias (923.99784 for an
+exact 924 mm² rectangle): there the exact prism is the oracle.

@@ -1132,3 +1132,20 @@ the bin STL (volume 77826.2938, watertight, 84+50n bytes); removing the winding 
 fails 3 pocket tests.
 **Size:** M. **Depends:** R1 (crates), R3 (workspace layout).
 **Landing:** branch `rust-foundation` only; `main` untouched; nothing pushed.
+
+## R5 — Tool to bin (the bridge)
+
+**Goal:** a stored tool yields a printable bin: outline in the store, auto-sized grid,
+centred, clearance-grown pocket, depth-banded from the tool's thickness profile.
+**Deliverables:** store migration 2 (`outline`, `profile_axis_deg`, `profile_step_mm`);
+core placement rules (`auto_size`, `grid_fits`, `centre_shift`, `fraction_stations`,
+`placed_axis`, `effective_depth_override`, `bin_interior_inset` / `LIP_INSET_MM`);
+`geom/src/bridge.rs` (`offset_rings`, `pocket_for_tool`); `POST /api/tools/{id}/bin`;
+change `r5-tool-to-bin` → `openspec/specs/tools/spec.md` (4 requirements).
+**Acceptance:** 43 tests (10 api + 15 core + 10 geom + 8 store); bridged bin 75346.250598
+watertight; pocket cuts exact to 1e-6; clippy clean; `nix flake check` green; the smoke
+line names the tool bin.
+**Found:** the legacy pocket volumes are 0.0432 mm³ low at 20 mm depth — its float32
+`CrossSection.area()`; the exact prism is now the oracle (R4 tests tightened to 1e-4).
+**Size:** M. **Depends:** R1, R4.
+**Landing:** branch `rust-foundation` only; `main` untouched; nothing pushed.

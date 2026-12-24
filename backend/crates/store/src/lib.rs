@@ -5,15 +5,24 @@
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
+use sporvaerk_core::Point;
 use std::path::Path;
 
-/// A stored tool: its name, its measured thickness and its stations, if any.
+/// A stored tool: its name, its measured thickness, its stations and its traced outline.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Tool {
     pub id: i64,
     pub name: String,
     pub thickness_mm: Option<f64>,
     pub stations: Vec<Station>,
+    /// The traced outline in millimetres, centred on the tool's own origin.
+    #[serde(default)]
+    pub outline: Vec<Point>,
+    /// The stored profile's axis (degrees CCW from +x) and depth step, when a profile exists.
+    #[serde(default)]
+    pub profile_axis_deg: Option<f64>,
+    #[serde(default)]
+    pub profile_step_mm: Option<f64>,
 }
 
 /// One stored thickness station, in millimetres along the profile axis.
@@ -52,6 +61,12 @@ const MIGRATIONS: &[&str] = &[
         thickness_mm REAL NOT NULL,
         PRIMARY KEY (tool_id, ordinal)
     );
+    ",
+    // 1 -> 2: the traced outline and the profile's axis/step.
+    "
+    ALTER TABLE tools ADD COLUMN outline TEXT;
+    ALTER TABLE tools ADD COLUMN profile_axis_deg REAL;
+    ALTER TABLE tools ADD COLUMN profile_step_mm REAL;
     ",
 ];
 
@@ -96,16 +111,18 @@ impl Store {
         Ok(())
     }
 
-    /// Create a tool with its optional thickness.
+    /// Create a tool with its optional thickness and outline.
     pub fn create_tool(
         &mut self,
         name: &str,
         thickness_mm: Option<f64>,
+        outline: &[Point],
     ) -> Result<Tool, StoreError> {
+        let outline_json = serde_json::to_string(outline).unwrap_or_else(|_| "[]".to_string());
         let tx = self.conn.transaction()?;
         tx.execute(
-            "INSERT INTO tools (name, thickness_mm) VALUES (?1, ?2)",
-            rusqlite::params![name, thickness_mm],
+            "INSERT INTO tools (name, thickness_mm, outline) VALUES (?1, ?2, ?3)",
+            rusqlite::params![name, thickness_mm, outline_json],
         )?;
         let id = tx.last_insert_rowid();
         tx.commit()?;
@@ -114,7 +131,27 @@ impl Store {
             name: name.to_string(),
             thickness_mm,
             stations: Vec::new(),
+            outline: outline.to_vec(),
+            profile_axis_deg: None,
+            profile_step_mm: None,
         })
+    }
+
+    /// Store the profile's axis and depth step beside its stations.
+    pub fn set_profile_meta(
+        &mut self,
+        tool_id: i64,
+        axis_deg: Option<f64>,
+        step_mm: Option<f64>,
+    ) -> Result<(), StoreError> {
+        let n = self.conn.execute(
+            "UPDATE tools SET profile_axis_deg = ?1, profile_step_mm = ?2 WHERE id = ?3",
+            rusqlite::params![axis_deg, step_mm, tool_id],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(tool_id));
+        }
+        Ok(())
     }
 
     /// Read one tool and its stations, ordered along the profile axis.
@@ -122,14 +159,21 @@ impl Store {
         let mut tool = self
             .conn
             .query_row(
-                "SELECT id, name, thickness_mm FROM tools WHERE id = ?1",
+                "SELECT id, name, thickness_mm, outline, profile_axis_deg, profile_step_mm FROM tools WHERE id = ?1",
                 [id],
                 |row| {
+                    let outline_json: Option<String> = row.get(3)?;
+                    let outline: Vec<Point> = outline_json
+                        .and_then(|j| serde_json::from_str(&j).ok())
+                        .unwrap_or_default();
                     Ok(Tool {
                         id: row.get(0)?,
                         name: row.get(1)?,
                         thickness_mm: row.get(2)?,
                         stations: Vec::new(),
+                        outline,
+                        profile_axis_deg: row.get(4)?,
+                        profile_step_mm: row.get(5)?,
                     })
                 },
             )
@@ -208,7 +252,9 @@ mod tests {
     #[test]
     fn a_tool_round_trips_through_sqlite() {
         let mut store = Store::open_in_memory().unwrap();
-        let created = store.create_tool("Bahco 2101G-160", Some(20.0)).unwrap();
+        let created = store
+            .create_tool("Bahco 2101G-160", Some(20.0), &[])
+            .unwrap();
         let read = store.get_tool(created.id).unwrap();
         assert_eq!(read.name, "Bahco 2101G-160");
         assert_eq!(read.thickness_mm, Some(20.0));
@@ -217,7 +263,7 @@ mod tests {
     #[test]
     fn stations_replace_and_stay_ordered() {
         let mut store = Store::open_in_memory().unwrap();
-        let tool = store.create_tool("driver", None).unwrap();
+        let tool = store.create_tool("driver", None, &[]).unwrap();
         store
             .replace_stations(
                 tool.id,
@@ -256,7 +302,7 @@ mod tests {
     #[test]
     fn deleting_a_tool_removes_its_stations() {
         let mut store = Store::open_in_memory().unwrap();
-        let tool = store.create_tool("x", None).unwrap();
+        let tool = store.create_tool("x", None, &[]).unwrap();
         store
             .replace_stations(
                 tool.id,
@@ -292,11 +338,66 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         {
             let mut store = Store::open(&path).unwrap();
-            store.create_tool("kept", Some(1.5)).unwrap();
+            store.create_tool("kept", Some(1.5), &[]).unwrap();
         }
         let store = Store::open(&path).unwrap();
         assert_eq!(store.version().unwrap(), MIGRATIONS.len() as i64);
         assert_eq!(store.list_tools().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_outline_and_profile_meta_round_trip() {
+        let mut store = Store::open_in_memory().unwrap();
+        let outline = vec![
+            Point { x: -20.0, y: -10.0 },
+            Point { x: 20.0, y: -10.0 },
+            Point { x: 20.0, y: 10.0 },
+            Point { x: -20.0, y: 10.0 },
+        ];
+        let tool = store.create_tool("outlined", Some(20.0), &outline).unwrap();
+        assert_eq!(tool.outline, outline);
+        store
+            .set_profile_meta(tool.id, Some(15.0), Some(0.1))
+            .unwrap();
+        let read = store.get_tool(tool.id).unwrap();
+        assert_eq!(read.outline, outline);
+        assert_eq!(read.profile_axis_deg, Some(15.0));
+        assert_eq!(read.profile_step_mm, Some(0.1));
+        assert!(matches!(
+            store.set_profile_meta(99, Some(0.0), Some(0.1)),
+            Err(StoreError::NotFound(99))
+        ));
+    }
+
+    #[test]
+    fn an_older_store_migrates_to_the_outline_schema() {
+        // a version-1 database: tools without the outline columns
+        let dir = std::env::temp_dir().join(format!("sporvaerk-store-mig-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("v1.db");
+        let _ = std::fs::remove_file(&path);
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE tools (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, thickness_mm REAL);
+                 CREATE TABLE thickness_stations (tool_id INTEGER NOT NULL REFERENCES tools(id) ON DELETE CASCADE, ordinal INTEGER NOT NULL, u REAL NOT NULL, thickness_mm REAL NOT NULL, PRIMARY KEY (tool_id, ordinal));
+                 PRAGMA user_version = 1;",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO tools (name, thickness_mm) VALUES ('old', 3.0)",
+                [],
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.version().unwrap(), MIGRATIONS.len() as i64);
+        let tools = store.list_tools().unwrap();
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].name, "old");
+        assert!(tools[0].outline.is_empty());
+        assert_eq!(tools[0].profile_axis_deg, None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

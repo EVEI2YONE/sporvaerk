@@ -26,15 +26,23 @@ MUST be a valid manifold (`status` `NoError`) and its mesh watertight.
 - **WHEN** the same bin is built with the stacking lip and magnet holes
 - **THEN** its volume is 94933.3414 mm³ (±0.05) and its top is at z = 32.4 mm
 
-#### Scenario: A flat pocket matches the legacy generator
+#### Scenario: A flat pocket removes exactly its prism
 
 - **WHEN** a 40 × 20 mm pocket at layout (42, 21) is cut at the 20 mm cutout depth
-- **THEN** the volume is 77826.2938 mm³ (±0.05) and the mesh is watertight
+- **THEN** the volume is 93826.250598 − 16000 = 77826.250598 mm³ (±1e-4) and the mesh is
+  watertight. (The legacy generator reported 77826.2938: its cross-section area carries a
+  float32 bias of 0.0432 mm²·depth/20, verified at every pocket footprint, so the exact
+  prism is the oracle for cuts.)
 
 #### Scenario: A depth override caps the pocket
 
 - **WHEN** the same pocket carries a 10 mm depth override
-- **THEN** the volume is 85826.2722 mm³ (±0.05)
+- **THEN** the volume is 93826.250598 − 8000 = 85826.250598 mm³ (±1e-4)
+
+#### Scenario: A pocket cut is exact at any size and depth
+
+- **WHEN** pockets of 42 × 22 and 20 × 10 mm are cut at 20, 10 and 5 mm
+- **THEN** each removes exactly w·h·depth mm³ (|diff| < 1e-6): 18480, 9240, 4620 and 4000
 
 ### Requirement: A profiled pocket is cut in depth bands
 
@@ -48,7 +56,8 @@ one flat pocket.
 
 - **WHEN** the 40 × 20 mm pocket carries a profile along x with stations f = 0 at 20 mm and
   f = 1 at 8 mm, step 0.1 mm, t_max 20 mm
-- **THEN** the bin volume is 80226.2873 mm³ (±0.05) and the mesh is watertight
+- **THEN** the depth runs 20 → 14 mm (the rule is `(t_max + t)/2`), mean 17 mm, the bin volume
+  is 93826.250598 − 40·20·17 = 80226.250598 mm³ (±1e-4) and the mesh is watertight
 
 #### Scenario: Band rules are pure rules
 

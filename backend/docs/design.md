@@ -40,13 +40,20 @@ from calling `core`.
 The legacy Python generator's volumes are the oracle. Rust must reproduce them for the same
 spec (2×1×4 bin, 40×20 mm pocket at layout (42, 21)):
 
-| Case | Legacy volume (mm³) | Rust test |
-| --- | --- | --- |
-| shell, no lip, no magnets | 93826.2506 | `the_shell_matches_the_legacy_generator` |
-| lip + magnets | 94933.3414 | `the_lip_and_magnets_match_the_legacy_generator` |
-| flat pocket, depth 20 | 77826.2938 | `a_flat_pocket_matches_the_legacy_generator` |
-| depth override 10 | 85826.2722 | `a_depth_override_matches_the_legacy_generator` |
-| profile 20→8 mm, step 0.1 | 80226.2873 | `a_profiled_pocket_matches_the_legacy_generator` |
+| Case | Legacy volume (mm³) | Oracle the test asserts | Rust test |
+| --- | --- | --- | --- |
+| shell, no lip, no magnets | 93826.2506 | the legacy volume (±0.01) | `the_shell_matches_the_legacy_generator` |
+| lip + magnets | 94933.3414 | the legacy volume (±0.01) | `the_lip_and_magnets_match_the_legacy_generator` |
+| flat pocket, depth 20 | 77826.2938 | exact shell − 16000 = 77826.250598 (±1e-4) | `a_flat_pocket_matches_the_legacy_generator` |
+| depth override 10 | 85826.2722 | exact shell − 8000 = 85826.250598 (±1e-4) | `a_depth_override_matches_the_legacy_generator` |
+| profile 20→8 mm, step 0.1 | 80226.2873 | exact shell − 40·20·17 = 80226.250598 (±1e-4) | `a_profiled_pocket_matches_the_legacy_generator` |
+| tool outline 40×20, clearance 1 | — | exact shell − 42·22·20 = 75346.250598 (±0.01) | `the_bridged_bin_matches_the_legacy_generator_with_clearance` |
+
+The legacy pocket volumes are all **0.0432 mm³ low at 20 mm depth** (0.0216 at 10, 0.0108 at
+5; the same at any footprint): its `CrossSection.area()` reports 923.99784 for an exact
+924 mm² rectangle (float32). So the pocket-free shell and lip are matched to the legacy
+number, and pocket cuts are matched to the exact prism — a tolerance loose enough to accept
+the legacy bias would hide a real error of the same size.
 
 ## Errors
 

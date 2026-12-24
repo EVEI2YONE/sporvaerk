@@ -7,11 +7,13 @@ use manifold_rust::manifold::Manifold;
 use sporvaerk_core::Point;
 use stl::Watertight;
 
+pub mod bridge;
 pub mod pocket;
 pub mod shell;
 pub mod spec;
 pub mod stl;
 
+pub use bridge::{ToolPocket, ToolProfile, pocket_for_tool};
 pub use spec::{BinSpec, DepthProfile, Pocket, ProfileStation};
 pub use stl::StlError;
 
@@ -182,7 +184,8 @@ mod tests {
             ..BinSpec::default()
         };
         let bin = build_bin(&spec, &[]).unwrap();
-        assert_close(bin.volume(), 94933.3414, 0.05, "lip+magnets volume");
+        // the legacy generator's lip+magnets volume, matched exactly (no pocket to bias it)
+        assert_close(bin.volume(), 94933.3414, 0.01, "lip+magnets volume");
         let b = bin.bounds();
         assert_close(b[5], 32.4, 1e-6, "lip top z");
         assert!(bin.is_watertight());
@@ -199,9 +202,17 @@ mod tests {
             cutout_depth: 20.0,
             ..BinSpec::default()
         };
-        // the pocket at layout (42, 21), 40 × 20 mm, the bin's own frame (84 × 42)
+        // the pocket at layout (42, 21), 40 × 20 mm, the bin's own frame (84 × 42).
+        // The legacy generator reported 77826.2938: its CrossSection area is float32-biased
+        // (923.99784 for an exact 924 rectangle, 0.0432 mm3 low at 20 mm), so the ideal —
+        // the exact shell minus the exact 16000 mm3 prism — is the oracle.
         let bin = build_bin(&spec, &[rect_pocket(42.0, 21.0, 40.0, 20.0)]).unwrap();
-        assert_close(bin.volume(), 77826.2938, 0.05, "flat pocket volume");
+        assert_close(
+            bin.volume(),
+            93826.250598 - 40.0 * 20.0 * 20.0,
+            1e-4,
+            "flat pocket volume",
+        );
         assert!(bin.is_watertight());
     }
 
@@ -219,7 +230,13 @@ mod tests {
         let mut pocket = rect_pocket(42.0, 21.0, 40.0, 20.0);
         pocket.depth_override = Some(10.0);
         let bin = build_bin(&spec, &[pocket]).unwrap();
-        assert_close(bin.volume(), 85826.2722, 0.05, "override pocket volume");
+        // exact: shell minus 40 x 20 x 10 (the legacy number 85826.2722 is 0.0216 low)
+        assert_close(
+            bin.volume(),
+            93826.250598 - 40.0 * 20.0 * 10.0,
+            1e-4,
+            "override pocket volume",
+        );
         assert!(bin.is_watertight());
     }
 
@@ -251,7 +268,15 @@ mod tests {
             ],
         });
         let bin = build_bin(&spec, &[pocket]).unwrap();
-        assert_close(bin.volume(), 80226.2873, 0.05, "profiled pocket volume");
+        // exact: depth(u) = (t_max + t(u)) / 2, so a 20 -> 8 mm profile over the 40 mm
+        // outline runs depth 20 -> 14, mean 17 mm, cut 40 x 20 x 17 = 13600. The legacy
+        // number 80226.2873 is float32-biased the same way as the flat pockets.
+        assert_close(
+            bin.volume(),
+            93826.250598 - 40.0 * 20.0 * 17.0,
+            1e-4,
+            "profiled pocket volume",
+        );
         assert!(bin.is_watertight());
     }
 
@@ -272,5 +297,176 @@ mod tests {
         assert_eq!(tri_count, bin.num_tri());
         assert_eq!(bytes.len(), 84 + tri_count * 50, "binary STL size");
         assert_eq!(&bytes[..9], b"sporvaerk", "header names the writer");
+    }
+}
+
+#[cfg(test)]
+mod bridge_tests {
+    use super::*;
+    use sporvaerk_core::{Point, ThicknessStation};
+
+    fn rect(w: f64, h: f64) -> Vec<Point> {
+        vec![
+            Point {
+                x: -w / 2.0,
+                y: -h / 2.0,
+            },
+            Point {
+                x: w / 2.0,
+                y: -h / 2.0,
+            },
+            Point {
+                x: w / 2.0,
+                y: h / 2.0,
+            },
+            Point {
+                x: -w / 2.0,
+                y: h / 2.0,
+            },
+        ]
+    }
+
+    #[test]
+    fn a_tool_outline_centred_in_the_bin_grows_by_its_clearance() {
+        let outline = rect(40.0, 20.0);
+        let tool = ToolPocket {
+            outline: &outline,
+            holes: &[],
+            clearance: 1.0,
+            depth_override: None,
+            profile: None,
+        };
+        let pocket = pocket_for_tool(&tool, 2.0, 1.0).unwrap();
+        assert_eq!(pocket.points.len(), 4);
+        let xs: Vec<f64> = pocket.points.iter().map(|p| p.x).collect();
+        let ys: Vec<f64> = pocket.points.iter().map(|p| p.y).collect();
+        let (min_x, max_x) = (
+            xs.iter().cloned().fold(f64::INFINITY, f64::min),
+            xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+        );
+        let (min_y, max_y) = (
+            ys.iter().cloned().fold(f64::INFINITY, f64::min),
+            ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+        );
+        // centred in 84 x 42 at (42, 21), grown by 1 mm each side: 42 x 22
+        assert!((min_x - 21.0).abs() < 1e-6, "min x {min_x}");
+        assert!((max_x - 63.0).abs() < 1e-6, "max x {max_x}");
+        assert!((min_y - 10.0).abs() < 1e-6, "min y {min_y}");
+        assert!((max_y - 32.0).abs() < 1e-6, "max y {max_y}");
+    }
+
+    #[test]
+    fn the_bridged_bin_matches_the_legacy_generator_with_clearance() {
+        // legacy reference: 40 x 20 tool at clearance 1 in a 2x1x4 bin, magnets off, lip off
+        let outline = rect(40.0, 20.0);
+        let tool = ToolPocket {
+            outline: &outline,
+            holes: &[],
+            clearance: 1.0,
+            depth_override: None,
+            profile: None,
+        };
+        let pocket = pocket_for_tool(&tool, 2.0, 1.0).unwrap();
+        let spec = BinSpec {
+            grid_x: 2.0,
+            grid_y: 1.0,
+            height_units: 4.0,
+            magnets: false,
+            stacking_lip: false,
+            cutout_depth: 20.0,
+            ..BinSpec::default()
+        };
+        let bin = build_bin(&spec, &[pocket]).unwrap();
+        // 93826.2506 (the legacy shell, exact) - 42 x 22 x 20 (18480, exact) = 75346.2506.
+        // The legacy generator reported 75346.2938 for this bin: its CrossSection area is
+        // float32-biased (923.99784 for an exact 924 rectangle), so the ideal is the oracle.
+        let ideal = 93826.2506 - 42.0 * 22.0 * 20.0;
+        assert!(
+            (bin.volume() - ideal).abs() < 0.01,
+            "volume {} != {ideal}",
+            bin.volume()
+        );
+        assert!(bin.is_watertight());
+    }
+
+    #[test]
+    fn a_rectangular_pocket_removes_exactly_its_prism() {
+        // The legacy Python generator's CrossSection reports an area of 923.99784 for an
+        // exact 42 x 22 rectangle (float32 kernel noise), so its volume is 0.0432 mm3 low at
+        // 20 mm depth — the same at every pocket size and proportional to depth. The Rust
+        // kernel is exact, so the pocket cut must be exactly w * h * depth, not merely close
+        // to the legacy number.
+        let outline = rect(40.0, 20.0);
+        let tool = ToolPocket {
+            outline: &outline,
+            holes: &[],
+            clearance: 1.0,
+            depth_override: None,
+            profile: None,
+        };
+        let pocket = pocket_for_tool(&tool, 2.0, 1.0).unwrap();
+        let base = BinSpec {
+            grid_x: 2.0,
+            grid_y: 1.0,
+            height_units: 4.0,
+            magnets: false,
+            stacking_lip: false,
+            cutout_depth: 20.0,
+            ..BinSpec::default()
+        };
+        let shell = build_bin(&base, &[]).unwrap();
+        for (depth, ideal) in [(20.0, 18480.0), (10.0, 9240.0), (5.0, 4620.0)] {
+            let mut p = pocket.clone();
+            p.depth_override = Some(depth);
+            let cut = shell.volume() - build_bin(&base, &[p]).unwrap().volume();
+            assert!(
+                (cut - ideal).abs() < 1e-6,
+                "42 x 22 x {depth} cut was {cut:.6}, ideal {ideal}"
+            );
+        }
+        // the same at a different footprint: 20 x 10 x 20
+        let mut small = pocket;
+        small.points = vec![
+            Point { x: 21.0, y: 10.0 },
+            Point { x: 41.0, y: 10.0 },
+            Point { x: 41.0, y: 20.0 },
+            Point { x: 21.0, y: 20.0 },
+        ];
+        let cut = shell.volume() - build_bin(&base, &[small]).unwrap().volume();
+        assert!((cut - 4000.0).abs() < 1e-6, "20 x 10 x 20 cut was {cut:.6}");
+    }
+
+    #[test]
+    fn a_profile_turns_into_fractions_for_the_generator() {
+        let outline = rect(40.0, 20.0);
+        let stations = vec![
+            ThicknessStation {
+                u: -20.0,
+                thickness_mm: 20.0,
+            },
+            ThicknessStation {
+                u: 20.0,
+                thickness_mm: 8.0,
+            },
+        ];
+        let tool = ToolPocket {
+            outline: &outline,
+            holes: &[],
+            clearance: 1.0,
+            depth_override: Some(20.0),
+            profile: Some(ToolProfile {
+                axis_deg: 0.0,
+                step_mm: 0.1,
+                stations: &stations,
+                rotation_deg: 0.0,
+            }),
+        };
+        let pocket = pocket_for_tool(&tool, 2.0, 1.0).unwrap();
+        let prof = pocket.profile.unwrap();
+        assert_eq!(prof.t_max, 20.0);
+        assert_eq!(prof.stations.len(), 2);
+        assert_eq!(prof.stations[0].f, 0.0);
+        assert_eq!(prof.stations[1].f, 1.0);
+        assert_eq!(prof.axis_deg, 0.0);
     }
 }

@@ -145,6 +145,133 @@ pub fn cap_bands(bands: &[Band], ceiling: f64, step: f64) -> Vec<Band> {
     )
 }
 
+/// The Gridfinity grid pitch, mm. The single source for every size rule in this crate.
+pub const GRID_MM: f64 = 42.0;
+/// Extra clearance the auto-sizer keeps beyond the pockets' own margins, mm.
+pub const AUTOSIZE_MARGIN_MM: f64 = 0.5;
+/// The stacking lip's inward reach from the bin wall, mm (LIP_D0 + LIP_D2): the wall/lip
+/// space every pocket clip and the auto-sizer reserve.
+pub const LIP_INSET_MM: f64 = 2.6;
+
+/// The interior inset a bin reserves: the wall thickness, or the lip's reach when it has one.
+pub fn bin_interior_inset(wall_thickness: f64, stacking_lip: bool) -> f64 {
+    wall_thickness.max(if stacking_lip { LIP_INSET_MM } else { 0.0 })
+}
+
+/// Largest grid a bin may have, in units per axis, and in cells in total.
+pub const MAX_BIN_GRID_UNITS: f64 = 25.0;
+pub const MAX_BIN_GRID_CELLS: i64 = 100;
+
+/// The grid a group of pockets needs: whole cells (or half cells with a half-grid base),
+/// never below 1×1, always with the 0.5 mm auto-size margin.
+pub fn auto_size(
+    span_w: f64,
+    span_h: f64,
+    inset: f64,
+    padding: f64,
+    half_grid: bool,
+) -> (f64, f64) {
+    let snap = if half_grid { 0.5 } else { 1.0 };
+    let unit = GRID_MM * snap;
+    let need_w = span_w + 2.0 * inset + 2.0 * padding + AUTOSIZE_MARGIN_MM;
+    let need_h = span_h + 2.0 * inset + 2.0 * padding + AUTOSIZE_MARGIN_MM;
+    let gx = 1.0_f64.max((need_w / unit).ceil() * snap);
+    let gy = 1.0_f64.max((need_h / unit).ceil() * snap);
+    (gx, gy)
+}
+
+/// Whether a grid fits inside the largest bin the generator accepts.
+pub fn grid_fits(grid_x: f64, grid_y: f64) -> bool {
+    grid_x <= MAX_BIN_GRID_UNITS
+        && grid_y <= MAX_BIN_GRID_UNITS
+        && (grid_x.ceil() as i64) * (grid_y.ceil() as i64) <= MAX_BIN_GRID_CELLS
+}
+
+/// The (min, max) of the points' projection on an axis, degrees CCW from +x.
+pub fn extent_along(points: &[Point], axis_deg: f64) -> (f64, f64) {
+    let a = axis_deg.to_radians();
+    let (c, s) = (a.cos(), a.sin());
+    let mut lo = f64::INFINITY;
+    let mut hi = f64::NEG_INFINITY;
+    for p in points {
+        let u = p.x * c + p.y * s;
+        lo = lo.min(u);
+        hi = hi.max(u);
+    }
+    (lo, hi)
+}
+
+/// A station of a depth profile in the generator's frame: `f` is the fraction of the outline's
+/// extent along the axis (0 at the start, 1 at the end), `thickness_mm` the thickness there.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProfileFraction {
+    pub f: f64,
+    pub thickness_mm: f64,
+}
+
+/// The stored profile re-expressed for the generator: each station as a fraction of the
+/// outline's own extent along the stored axis — a fraction survives smoothing, clearance and
+/// the bin offset. The axis itself is turned separately by `placed_axis`.
+pub fn fraction_stations(
+    axis_deg: f64,
+    stations: &[ThicknessStation],
+    outline: &[Point],
+) -> Vec<ProfileFraction> {
+    if outline.is_empty() || stations.is_empty() {
+        return Vec::new();
+    }
+    let (lo, hi) = extent_along(outline, axis_deg);
+    let span = hi - lo;
+    let mut out: Vec<ProfileFraction> = stations
+        .iter()
+        .map(|st| {
+            let f = if span > 1e-9 { (st.u - lo) / span } else { 0.5 };
+            ProfileFraction {
+                f: f.clamp(0.0, 1.0),
+                thickness_mm: st.thickness_mm,
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| a.f.partial_cmp(&b.f).unwrap());
+    out
+}
+
+/// The axis of the generator profile: the stored axis turned by the placement rotation.
+pub fn placed_axis(stored_axis_deg: f64, rotation_deg: f64) -> f64 {
+    stored_axis_deg + rotation_deg
+}
+
+/// The depth a placement asks for: its own override, else the tool's measured thickness.
+pub fn effective_depth_override(
+    depth_override: Option<f64>,
+    thickness_mm: Option<f64>,
+) -> Option<f64> {
+    depth_override.or(thickness_mm)
+}
+
+/// Shift that puts a group's bounding-box centre at the bin's centre (layout frame, mm from
+/// the bin's top-left corner). Returns (dx, dy) to add to every point.
+pub fn centre_shift(points: &[Point], grid_x: f64, grid_y: f64) -> (f64, f64) {
+    if points.is_empty() {
+        return (0.0, 0.0);
+    }
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for p in points {
+        min_x = min_x.min(p.x);
+        max_x = max_x.max(p.x);
+        min_y = min_y.min(p.y);
+        max_y = max_y.max(p.y);
+    }
+    let bin_w = grid_x * GRID_MM;
+    let bin_h = grid_y * GRID_MM;
+    let cx = (min_x + max_x) / 2.0;
+    let cy = (min_y + max_y) / 2.0;
+    (bin_w / 2.0 - cx, bin_h / 2.0 - cy)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,5 +419,93 @@ mod tests {
         let floored = cap_bands(&shallow, 100.0, 0.1);
         assert_eq!(floored.len(), 1);
         assert_eq!(floored[0].depth_mm, 5.0);
+    }
+
+    #[test]
+    fn auto_size_wraps_the_span_in_whole_cells_with_the_margin() {
+        // a 42 mm pocket with 1.6 mm inset: 42 + 3.2 + 0.5 = 45.7 -> 2 cells wide, 1 tall
+        let (gx, gy) = auto_size(42.0, 22.0, 1.6, 0.0, false);
+        assert_eq!((gx, gy), (2.0, 1.0));
+        // a 40 mm pocket fits one cell: 40 + 3.2 + 0.5 = 43.7 -> 2? no: 43.7/42 = 1.04 -> 2
+        let (gx, gy) = auto_size(40.0, 20.0, 1.6, 0.0, false);
+        assert_eq!((gx, gy), (2.0, 1.0));
+        // 35 mm: 35 + 3.2 + 0.5 = 38.7 -> 1 cell
+        let (gx, gy) = auto_size(35.0, 20.0, 1.6, 0.0, false);
+        assert_eq!((gx, gy), (1.0, 1.0));
+        // half-grid snaps to 0.5 units
+        let (gx, _) = auto_size(35.0, 20.0, 1.6, 0.0, true);
+        assert_eq!(gx, 1.0);
+    }
+
+    #[test]
+    fn the_grid_fits_rule_matches_the_legacy_limits() {
+        assert!(grid_fits(2.0, 1.0));
+        assert!(grid_fits(10.0, 10.0));
+        assert!(!grid_fits(25.5, 1.0));
+        assert!(!grid_fits(11.0, 10.0), "121 cells exceeds 100");
+    }
+
+    #[test]
+    fn a_profile_becomes_fractions_of_the_outline_extent() {
+        // a 40 mm long outline from x = -20 to 20, profile along x
+        let outline = vec![
+            Point { x: -20.0, y: -10.0 },
+            Point { x: 20.0, y: -10.0 },
+            Point { x: 20.0, y: 10.0 },
+            Point { x: -20.0, y: 10.0 },
+        ];
+        let stations = vec![
+            ThicknessStation {
+                u: -20.0,
+                thickness_mm: 20.0,
+            },
+            ThicknessStation {
+                u: 20.0,
+                thickness_mm: 8.0,
+            },
+        ];
+        let fr = fraction_stations(0.0, &stations, &outline);
+        assert_eq!(fr.len(), 2);
+        assert_eq!(
+            fr[0],
+            ProfileFraction {
+                f: 0.0,
+                thickness_mm: 20.0
+            }
+        );
+        assert_eq!(
+            fr[1],
+            ProfileFraction {
+                f: 1.0,
+                thickness_mm: 8.0
+            }
+        );
+        // a station outside the outline clamps to the ends
+        let outside = vec![ThicknessStation {
+            u: 60.0,
+            thickness_mm: 5.0,
+        }];
+        assert_eq!(fraction_stations(0.0, &outside, &outline)[0].f, 1.0);
+        // a 90-degree rotation turns the axis, not the fractions
+        assert_eq!(placed_axis(0.0, 90.0), 90.0);
+    }
+
+    #[test]
+    fn the_group_is_centred_in_the_bin() {
+        // outline centred at (0, 0) in its own frame -> shifted to the 84 x 42 bin centre
+        let pts = vec![Point { x: -20.0, y: -10.0 }, Point { x: 20.0, y: 10.0 }];
+        let (dx, dy) = centre_shift(&pts, 2.0, 1.0);
+        assert_eq!((dx, dy), (42.0, 21.0));
+        // a group already off-centre is moved by the same rule
+        let pts = vec![Point { x: 10.0, y: 5.0 }, Point { x: 30.0, y: 15.0 }];
+        let (dx, dy) = centre_shift(&pts, 2.0, 1.0);
+        assert_eq!((dx, dy), (22.0, 11.0));
+    }
+
+    #[test]
+    fn a_placement_asks_for_its_override_else_the_tool_thickness() {
+        assert_eq!(effective_depth_override(Some(12.0), Some(9.5)), Some(12.0));
+        assert_eq!(effective_depth_override(None, Some(9.5)), Some(9.5));
+        assert_eq!(effective_depth_override(None, None), None);
     }
 }

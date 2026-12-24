@@ -10,12 +10,7 @@ use sporvaerk_core::{Band, ThicknessStation, cap_bands, depth_bands, resolve_poc
 
 /// The inset of the pocket clip rectangle: the wall thickness, or the lip's inward reach.
 pub fn bin_interior_inset(wall_thickness: f64, stacking_lip: bool) -> f64 {
-    let lip = if stacking_lip {
-        crate::shell::LIP_D0 + crate::shell::LIP_D2
-    } else {
-        0.0
-    };
-    wall_thickness.max(lip)
+    sporvaerk_core::bin_interior_inset(wall_thickness, stacking_lip)
 }
 
 /// The clip rectangle of the bin interior, as a cross-section in the solid's frame.
