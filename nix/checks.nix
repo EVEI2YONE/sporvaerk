@@ -29,7 +29,7 @@ in
           OPENSPEC_TELEMETRY = "0";
           DO_NOT_TRACK = "1";
           CI = "1";
-          HOME = "/build-home";
+          HOME = "/build/home";
         }
         ''
           cp -r ${src} work
@@ -76,6 +76,51 @@ in
       pname = "sporvaerk";
       version = "0.1.0";
     };
+
+    # `shellHook` is sourced by whatever shell entered the directory (nix-direnv), so it must
+    # parse and run in fish and bash — a bash-only braced group breaks every fish login.
+    # It must also keep stdout clean for `nix develop -c tool --json > out.json`.
+    devshell-hook =
+      pkgs.runCommand "devshell-hook"
+        {
+          nativeBuildInputs = [
+            pkgs.bash
+            pkgs.coreutils
+            pkgs.fish
+            pkgs.openspec
+            pkgs.rustc
+          ];
+          HOME = "/build/home";
+        }
+        ''
+          cat > hook <<'HOOK'
+          ${config.devShells.default.shellHook}
+          HOOK
+          mkdir -p "$HOME"
+
+          # The hook must be shell-agnostic. nix-direnv evals `$shellHook` in whatever shell
+          # entered the directory: fish 3.7.1 rejects `$(...)` inside a `{ }` group that fish
+          # 4.9 accepts, so a parse test on one fish version is not proof. The rule that cannot
+          # hit that class: ONE line, one store path, optionally followed by `|| true`.
+          test "$(grep -c . hook)" = "1"
+          if ! grep -qE '^/nix/store/[a-z0-9]+-sporvaerk-banner[^ ]*/bin/sporvaerk-banner( \|\| true)?$' hook; then
+            echo "shellHook must be one store path, optionally followed by '|| true':" >&2
+            cat hook >&2
+            exit 1
+          fi
+
+          bash -n hook
+          fish --no-execute hook
+          bash -c 'source ./hook' >stdout.txt 2>stderr.txt
+          fish -c 'source ./hook' >fish-stdout.txt 2>fish-stderr.txt
+          # stdout stays empty (JSON pipelines), the banner lands on stderr in both shells.
+          test ! -s stdout.txt
+          test ! -s fish-stdout.txt
+          grep -q 'sporvaerk' stderr.txt
+          grep -q 'sporvaerk' fish-stderr.txt
+          grep -q 'rust' fish-stderr.txt
+          echo "PASS shellHook is one shell-agnostic command, parses and runs in bash and fish; banner on stderr only; stdout empty in both" > $out
+        '';
 
     # The shipped binary, exercised for real: it opens a sqlite file, binds a kernel-chosen
     # port, answers /health, stores a tool with a thickness profile, reads the depths back
