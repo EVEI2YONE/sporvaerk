@@ -22,6 +22,10 @@ pub struct BinSpec {
     pub wall_thickness: f64,
     #[serde(default = "default_cutout_depth")]
     pub cutout_depth: f64,
+    /// The top-edge chamfer width in millimetres (0 = no bevel), clamped per feature to
+    /// `pocket_depth - 1` so a shallow cutout keeps a floor under its bevel.
+    #[serde(default)]
+    pub cutout_chamfer: f64,
 }
 
 fn default_true() -> bool {
@@ -52,6 +56,7 @@ impl Default for BinSpec {
             stacking_lip: true,
             wall_thickness: 1.6,
             cutout_depth: 20.0,
+            cutout_chamfer: 0.0,
         }
     }
 }

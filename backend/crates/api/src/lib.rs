@@ -274,6 +274,7 @@ async fn bin_for_tool(
         magnets: opts.magnets.unwrap_or(true),
         stacking_lip: opts.stacking_lip.unwrap_or(true),
         cutout_depth: opts.cutout_depth.unwrap_or(20.0),
+        cutout_chamfer: opts.cutout_chamfer.unwrap_or(0.0),
         ..BinSpec::default()
     };
 
@@ -376,6 +377,8 @@ pub struct BinForToolQuery {
     pub stacking_lip: Option<bool>,
     pub cutout_depth: Option<f64>,
     pub clearance: Option<f64>,
+    /// The top-edge chamfer width in millimetres (0 = no bevel). Defaults to 0.
+    pub cutout_chamfer: Option<f64>,
 }
 
 /// The tools to nest into one bin, plus the bin's options.
@@ -397,6 +400,9 @@ pub struct NestRequest {
     /// Material kept between pockets and to the wall, mm. Defaults to 0.
     #[serde(default)]
     pub padding: f64,
+    /// The top-edge chamfer width in millimetres (0 = no bevel). Defaults to 0.
+    #[serde(default)]
+    pub cutout_chamfer: f64,
 }
 
 fn default_height_units() -> f64 {
@@ -505,6 +511,7 @@ async fn nest_bin(
         magnets: body.magnets,
         stacking_lip: body.stacking_lip,
         cutout_depth,
+        cutout_chamfer: body.cutout_chamfer,
         ..BinSpec::default()
     };
     let bin = build_bin(&spec, &pockets).map_err(|e| ApiError::Internal(e.to_string()))?;
@@ -1309,6 +1316,70 @@ mod tests {
         assert!(
             (cut - expected).abs() < 1.0,
             "the finger hole cut {cut} mm3, expected {expected}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_chamfer_query_chamfers_the_tool_bin() {
+        let app = app();
+        let outline = serde_json::json!([
+            {"x": -20.0, "y": -10.0}, {"x": 20.0, "y": -10.0},
+            {"x": 20.0, "y": 10.0}, {"x": -20.0, "y": 10.0}
+        ]);
+        let (_, tool) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({
+                "name": "chamfered", "thickness_mm": 20.0, "outline": outline, "smoothed": false
+            })),
+        )
+        .await;
+        let id = tool["id"].as_i64().unwrap();
+        let volume = |chamfer: f64| {
+            let app = app.clone();
+            async move {
+                let res = app
+                    .oneshot(
+                        Request::post(format!("/api/tools/{id}/bin?cutout_chamfer={chamfer}"))
+                            .body(Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(res.status(), StatusCode::OK);
+                res.headers()
+                    .get("x-sporvaerk-volume-mm3")
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .parse::<f64>()
+                    .unwrap()
+            }
+        };
+        let plain = volume(0.0).await;
+        let bevel = volume(2.0).await;
+        // the bevel removes material and the bin stays watertight
+        assert!(
+            bevel < plain,
+            "the chamfer cut nothing: plain {plain} bevel {bevel}"
+        );
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post(format!("/api/tools/{id}/bin?cutout_chamfer=2.0"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-watertight")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "true"
         );
     }
 }

@@ -246,6 +246,23 @@ in
             exit 1
           }
 
+          # A top-edge chamfer on the pocket: the same pocket without a bevel is one volume;
+          # with cutout_chamfer=2 the bevel removes 265.286543 mm3 and stays watertight
+          POCKET='{"grid_x":2,"grid_y":1,"height_units":4,"magnets":false,"stacking_lip":false,"cutout_depth":20,"pockets":[{"points":[{"x":21,"y":10},{"x":63,"y":10},{"x":63,"y":32},{"x":21,"y":32}]}]}'
+          p0=$(curl -sS -D - -o /dev/null -X POST "$base/api/bins/generate" -H 'content-type: application/json' -d "$POCKET" | sed -n 's/^[Xx]-[Ss]porvaerk-[Vv]olume-[Mm][Mm]3: //p' | tr -d '\r' | head -1)
+          jq -ne --argjson v "$p0" '($v - 75346.2506) | fabs < 0.01' || {
+            echo "chamfer baseline pocket volume was $p0, expected 75346.2506" >&2
+            exit 1
+          }
+          BEVEL=$(echo "$POCKET" | jq -c '. + {"cutout_chamfer": 2}')
+          curl -sS -D ch2.headers -o ch2.stl -X POST "$base/api/bins/generate" -H 'content-type: application/json' -d "$BEVEL"
+          grep -qi '^x-sporvaerk-watertight: true' ch2.headers
+          p2=$(sed -n 's/^[Xx]-[Ss]porvaerk-[Vv]olume-[Mm][Mm]3: //p' ch2.headers | tr -d '\r' | head -1)
+          jq -ne --argjson a "$p0" --argjson b "$p2" '((($a - $b) - 265.286543) | fabs) < 0.01' || {
+            echo "chamfer bevel: plain $p0 chamfered $p2" >&2
+            exit 1
+          }
+
           # Nesting: two stored tools become one bin the auto-size rule packs them into. The
           # legacy packer put two 40 x 20 outlines (clearance 1, inset 1.6) in a 3 x 1 grid at
           # rotation 0 each (a at x 64.005, b at x 21.995, y 11..31).
@@ -283,7 +300,7 @@ in
             exit 1
           }
 
-          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77826.2506 mm3 (shell minus the exact pocket), watertight, binary STL 84+50n bytes; stored tool auto-sized to a 2x1 bin, clearance-grown pocket, volume 76453.3414 mm3 (lip+magnets shell minus the exact pocket); two tools nested into a 3x1 bin at rotation 0 each; a stored finger hole (cylinder r3) cut a 565.8 mm3 scoop and the bin stayed watertight" > $out
+          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77826.2506 mm3 (shell minus the exact pocket), watertight, binary STL 84+50n bytes; stored tool auto-sized to a 2x1 bin, clearance-grown pocket, volume 76453.3414 mm3 (lip+magnets shell minus the exact pocket); two tools nested into a 3x1 bin at rotation 0 each; a stored finger hole (cylinder r3) cut a 565.8 mm3 scoop and the bin stayed watertight; a 2 mm top-edge chamfer removed 265.3 mm3 and stayed watertight" > $out
         '';
   };
 }

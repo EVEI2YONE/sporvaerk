@@ -1186,3 +1186,16 @@ clippy clean; gate green; smoke cuts a radius-3 scoop and the bin stays watertig
 **Size:** M. **Depends:** R5, R6.
 
 **Landing:** branch `rust-foundation` only; `main` untouched; nothing pushed.
+
+## R9 — Top-edge chamfers
+
+**Goal:** bevel the top of every pocket and finger hole (`cutout_chamfer`).
+**Deliverables:** `geom/src/chamfer.rs` (`effective_chamfer`, `pocket_chamfer`,
+`finger_hole_chamfers`, `hole_section`); `BinSpec.cutout_chamfer`; `build_bin` cuts the
+bevels; API `cutout_chamfer` on the query, nest and generate surfaces; smoke bevels a pocket.
+**Acceptance:** bevel increments match the legacy generator (1e-3, 1e-5 relative at 5 mm);
+7 chamfer tests; 82 workspace tests; clippy clean; gate green.
+**Out of scope:** finger channels and their chamfers.
+**Size:** M. **Depends:** R4, R8.
+
+**Landing:** branch `rust-foundation` only; `main` untouched; nothing pushed.

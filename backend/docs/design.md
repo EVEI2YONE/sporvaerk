@@ -48,6 +48,16 @@ turns, contact positions plus a 2 mm lattice, a 0.1 mm polish, no overlap via th
 grown by `padding / 2`, the layout centred in the grid. Two 40×20 tools give the legacy
 3×1 grid at rotation 0 each, with pockets at 63.005..105.005 and 20.995..62.995 × 10..32.
 
+## Top-edge chamfers
+
+`cutout_chamfer` bevels the top of every pocket and finger hole: a frustum from
+`CrossSection::offset(chamfer)` at the top face down to the feature's own outline, clamped
+per feature to `pocket_depth - 1` (a profiled pocket's bevel floor is its shallowest band).
+A finger hole's bevel is its plan outline, the dish rim radius for a ball dish, or the hole
+radius for a drill. Bevel increments match the legacy generator: 15.846432 / 41.120139 /
+64.673246 / 265.286543 / 1762.804263 mm³ at 0.5 / 0.8 / 1.0 / 2.0 / 5.0 mm; drill r3 at 0.8
+and 2.0 → 43.788318 / 280.418604; dish r6 at 0.8 → 40.847263.
+
 ## Finger holes
 
 Seven shapes, cut beside the pockets: a `circle` is a ball dish (a sphere of the hole's

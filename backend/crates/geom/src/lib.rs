@@ -8,6 +8,7 @@ use sporvaerk_core::Point;
 use stl::Watertight;
 
 pub mod bridge;
+pub mod chamfer;
 pub mod holes;
 pub mod nest;
 pub mod pocket;
@@ -17,6 +18,7 @@ pub mod spec;
 pub mod stl;
 
 pub use bridge::{ToolPocket, ToolProfile, pocket_for_tool};
+pub use chamfer::{effective_chamfer, finger_hole_chamfers, pocket_chamfer};
 pub use holes::{finger_hole_cutter, make_finger_holes, resolve_depth, sphere_dish_depth};
 pub use nest::{NestLayout, NestResult, NestTool, nest_placed_tools};
 pub use smooth::{prepare_outline, simplify_outline, smooth_ring};
@@ -118,6 +120,47 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
             &|pt| layout_to_solid(pt, outer_w, outer_h),
         ) {
             cutters.push(c);
+        }
+    }
+
+    // top-edge chamfers: a tapered bevel around every pocket and finger hole. The bevel's
+    // floor is the pocket's own depth, or its shallowest band when it is profiled.
+    if spec.cutout_chamfer > 0.0 {
+        for p in pockets {
+            let floor_depth = match pocket::profile_bands(p, spec, max_depth, outer_w, outer_h) {
+                Some(bands) => bands
+                    .iter()
+                    .map(|b| b.depth_mm)
+                    .fold(f64::INFINITY, f64::min),
+                None => sporvaerk_core::resolve_pocket_depth(
+                    p.depth_override,
+                    None,
+                    spec.cutout_depth,
+                    max_depth,
+                ),
+            };
+            if let Some(c) = chamfer::pocket_chamfer(
+                p,
+                spec,
+                spec.cutout_chamfer,
+                floor_depth,
+                wall_top_z,
+                outer_w,
+                outer_h,
+            ) {
+                cutters.push(c);
+            }
+            if let Some(c) = chamfer::finger_hole_chamfers(
+                &p.finger_holes,
+                p.depth_override,
+                spec.cutout_depth,
+                spec.cutout_chamfer,
+                max_depth,
+                wall_top_z,
+                &|pt| layout_to_solid(pt, outer_w, outer_h),
+            ) {
+                cutters.push(c);
+            }
         }
     }
 
@@ -774,6 +817,172 @@ mod hole_tests {
                 format!("{:?}", cutter.status()) == "NoError",
                 "{shape:?} is not a manifold"
             );
+        }
+    }
+}
+
+/// Chamfer parity: the legacy generator on a 2x1x4 bin (magnets off, lip off, cutout depth
+/// 20) with a 42x24 pocket centred at layout (21..63, 10..32), shell 93826.250598, pocket
+/// alone 75346.250598. A chamfer of 0.5 / 0.8 / 1.0 / 2.0 / 5.0 cut volumes 75330.4473 /
+/// 75305.1736 / 75281.6205 / 75081.0072 / 73583.4895 (the legacy float32 pocket baseline is
+/// 75346.293778, so every value here is the legacy one minus the 0.04318 bias).
+#[cfg(test)]
+mod chamfer_tests {
+    use super::*;
+
+    fn spec(chamfer: f64) -> BinSpec {
+        BinSpec {
+            grid_x: 2.0,
+            grid_y: 1.0,
+            height_units: 4.0,
+            magnets: false,
+            stacking_lip: false,
+            cutout_depth: 20.0,
+            cutout_chamfer: chamfer,
+            ..BinSpec::default()
+        }
+    }
+
+    fn pocket() -> Pocket {
+        Pocket {
+            points: vec![
+                Point { x: 21.0, y: 10.0 },
+                Point { x: 63.0, y: 10.0 },
+                Point { x: 63.0, y: 32.0 },
+                Point { x: 21.0, y: 32.0 },
+            ],
+            holes: Vec::new(),
+            depth_override: None,
+            profile: None,
+            finger_holes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_chamfer_width_is_clamped_to_the_pocket_floor() {
+        assert_eq!(effective_chamfer(0.8, 20.0), 0.8);
+        // a 1.6 mm pocket keeps 0.6 mm of bevel: clamped to depth - 1
+        assert!((effective_chamfer(2.0, 1.6) - 0.6).abs() < 1e-12);
+        // a pocket no deeper than 1 mm gets no bevel at all
+        assert_eq!(effective_chamfer(2.0, 1.0), 0.0);
+    }
+
+    #[test]
+    fn a_pocket_chamfer_matches_the_legacy_generator() {
+        // the bevel's own volume: the legacy pocket alone was 75346.293778 (its float32
+        // baseline, 0.043178 above the exact 75346.250598), and each bevel cut it by
+        // 15.8464 / 41.1201 / 64.6732 / 265.2865 / 1762.8043 mm3. The increment cancels the
+        // baseline bias, so the port must match it to 1e-3.
+        let base = build_bin(&spec(0.0), &[pocket()]).unwrap().volume();
+        assert!((base - 75346.250598).abs() < 1e-5, "pocket baseline {base}");
+        let cases: [(f64, f64); 5] = [
+            (0.5, 15.846432),
+            (0.8, 41.120139),
+            (1.0, 64.673246),
+            (2.0, 265.286543),
+            (5.0, 1762.804263),
+        ];
+        for (chamfer, cut) in cases {
+            let b = build_bin(&spec(chamfer), &[pocket()]).unwrap();
+            let bevel = base - b.volume();
+            // the legacy bevel at 5 mm carries 0.0041 mm3 of its own float32 round-join
+            // error (2.3e-6 relative); every smaller bevel matches to 1e-3 absolute
+            let tol = (cut * 1e-5).max(1e-3);
+            assert!(
+                (bevel - cut).abs() < tol,
+                "chamfer {chamfer}: bevel {bevel} mm3, expected {cut} (tol {tol})"
+            );
+            assert!(b.is_watertight(), "chamfer {chamfer} is not watertight");
+        }
+    }
+
+    #[test]
+    fn a_deep_chamfer_is_clamped_to_the_pocket_floor() {
+        // a 20 mm pocket with a 30 mm chamfer request: clamped to 19 mm, not 30. The bevel
+        // must leave a floor: the bin is still a valid solid and its volume is the 19 mm
+        // bevel's, not the 30 mm one's.
+        let clamped = build_bin(&spec(19.0), &[pocket()]).unwrap();
+        let over = build_bin(&spec(30.0), &[pocket()]).unwrap();
+        assert!((clamped.volume() - over.volume()).abs() < 1e-6);
+        assert_eq!(over.status(), "NoError");
+        assert!(over.is_watertight());
+    }
+
+    #[test]
+    fn a_chamfer_without_a_pocket_cuts_nothing_extra() {
+        // no pockets: the bevel has nothing to run around, so the bins match the shell
+        let plain = build_bin(&spec(0.0), &[]).unwrap().volume();
+        let bevel = build_bin(&spec(2.0), &[]).unwrap().volume();
+        assert!((plain - bevel).abs() < 1e-9, "plain {plain} bevel {bevel}");
+    }
+
+    #[test]
+    fn a_finger_hole_is_chamfered_too() {
+        // a radius-3 drill beside the pocket, layout (42, 8). The legacy cut the hole to
+        // 74842.923325 and its chamfer to 74799.135007 at 0.8 and 74562.504721 at 2.0 —
+        // bevels of 43.788318 and 280.418604 mm3, which cancel the float32 pocket baseline
+        let mut p = pocket();
+        p.finger_holes = vec![FingerHole {
+            x: 42.0,
+            y: 8.0,
+            radius: 3.0,
+            shape: FingerHoleShape::Cylinder,
+            width: None,
+            height: None,
+            rotation: 0.0,
+            corner_radius: None,
+            depth_override: None,
+        }];
+        let base = build_bin(&spec(0.0), &[p.clone()]).unwrap().volume();
+        assert!((base - 74842.880147).abs() < 1e-3, "hole baseline {base}");
+        for (chamfer, cut) in [(0.8, 43.788318), (2.0, 280.418604)] {
+            let b = build_bin(&spec(chamfer), &[p.clone()]).unwrap();
+            let bevel = base - b.volume();
+            assert!(
+                (bevel - cut).abs() < 1e-3,
+                "hole chamfer {chamfer}: bevel {bevel} mm3, expected {cut}"
+            );
+            assert!(
+                b.is_watertight(),
+                "hole chamfer {chamfer} is not watertight"
+            );
+        }
+    }
+
+    #[test]
+    fn a_ball_dish_chamfer_ring_sits_on_the_dish_rim() {
+        // a radius-6 ball dish at depth 20 reaches 19.5 mm; its rim radius is 4.90 mm, and
+        // the legacy chamfer ring is built on that rim, not the 6 mm equator. The legacy
+        // dish cut the bin to 74681.416540 and its 0.8 chamfer to 74640.569277: a bevel of
+        // 40.847263 mm3
+        let mut p = pocket();
+        p.finger_holes = vec![FingerHole {
+            x: 42.0,
+            y: 8.0,
+            radius: 6.0,
+            shape: FingerHoleShape::Circle,
+            width: None,
+            height: None,
+            rotation: 0.0,
+            corner_radius: None,
+            depth_override: None,
+        }];
+        let base = build_bin(&spec(0.0), &[p.clone()]).unwrap().volume();
+        let bevel = base - build_bin(&spec(0.8), &[p.clone()]).unwrap().volume();
+        assert!(bevel > 0.0, "the dish chamfer cut nothing");
+        assert!(
+            (bevel - 40.847263).abs() < 1e-3,
+            "dish chamfer bevel {bevel} mm3, expected 40.847263"
+        );
+    }
+
+    #[test]
+    fn chamfered_bins_stay_valid_manifolds() {
+        for chamfer in [0.0, 0.8, 2.0, 5.0] {
+            let b = build_bin(&spec(chamfer), &[pocket()]).unwrap();
+            assert_eq!(b.status(), "NoError", "chamfer {chamfer}");
+            assert!(b.is_watertight(), "chamfer {chamfer}");
+            assert!(!b.stl().unwrap().is_empty());
         }
     }
 }

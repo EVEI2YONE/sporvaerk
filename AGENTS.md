@@ -10,7 +10,7 @@ nix flake check --keep-going   # the gate: every check, and the printed count
 nix fmt                        # formatting (nixfmt + rustfmt)
 nix develop                    # rustc 1.99.0, cargo, clippy, rustfmt, cargo-nextest,
                                # openspec, statix, deadnix (or: direnv allow, once)
-cargo test --locked            # the backend suite (74 tests)
+cargo test --locked            # the backend suite (82 tests)
 cd ui && pnpm test             # the UI unit tests (6 tests)
 ```
 
@@ -67,6 +67,7 @@ three crates; a rule belongs in `sporvaerk-core`, persistence in `sporvaerk-stor
 | outline smoothing (the legacy pipeline) | `backend/crates/geom/src/smooth.rs` |
 | multi-tool nesting | `backend/crates/geom/src/nest.rs` |
 | finger holes (7 shapes, ball dish, depth rules) | `backend/crates/geom/src/holes.rs` |
+| top-edge chamfers (pocket + finger hole frustums) | `backend/crates/geom/src/chamfer.rs` |
 | placement rules (auto-size, centring, fractions) | `backend/crates/core/src/lib.rs` |
 | the tool→bin bridge | `backend/crates/geom/src/bridge.rs` |
 | `POST /api/bins/generate` | `backend/crates/api/src/lib.rs` `generate_bin` |
