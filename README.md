@@ -1,13 +1,25 @@
 # sporvaerk
 
-**Status:** planned, not built (2026-12-19). This repository holds the plan only. The first
-line of Nix is milestone M1.
+**Status:** rebuilt from scratch on branch `rust-foundation` (2026-12-24). The Rust backend
+foundation is in place (`backend/`, three crates, SQLite, crane). The legacy Python +
+TypeScript pipeline that shipped M1–M63 lives on `main` and in this branch's history.
 
 Storage for a real tool collection in drawers of any dimension: Gridfinity bins (FDM printed)
 and shadowfoam cut-outs (scalpel or router). Photos of tools become traced outlines; outlines
-become bins, foam cut sheets and CAD parts. The flake packages the pipeline and the glue that
-no upstream project provides, and leaves tracing, bin generation, layout and CAD to the tools
-that already do them.
+become bins, foam cut sheets and CAD parts.
+
+## Where things are
+
+| Path | Holds | Docs |
+| --- | --- | --- |
+| `backend/` | Rust workspace: `core` (rules), `store` (SQLite), `api` (axum + binary) | `backend/README.md`, `backend/docs/design.md` |
+| `ui/` | Svelte front end (next milestone) | `ui/README.md` when it lands |
+| `nix/` | per-system flake modules | `ARCHITECTURE.md` |
+| `openspec/` | changes and live specs | `AGENTS.md` |
+| `docs/` | workflow, research reports, usage pages | this file |
+
+The domain boundaries are top level: each domain is a directory with its own README and its
+own `docs/`. The root holds the flake, the specs and the plans — no source.
 
 ## Hard requirements
 
@@ -33,22 +45,27 @@ that already do them.
 | `docs/workflow.md` | The physical and digital procedure: capture, measure, trace, verify, cut |
 | `docs/research/` | Six research reports, kept as the evidence base |
 
-## Target layout
+## Layout
 
 ```
-flake.nix                 inputs, systems = [ "x86_64-linux" ]
+flake.nix                 inputs (nixpkgs, flake-parts, crane, git-hooks, treefmt), one system
+backend/                  cargo workspace
+  Cargo.toml  Cargo.lock
+  crates/core/            sporvaerk-core: pure rules, f64 + serde, no I/O
+  crates/store/           sporvaerk-store: sqlite, schema, migrations
+  crates/api/             sporvaerk-api: axum router + the `sporvaerk` binary
+  docs/design.md          boundaries, schema, cache model
 nix/
-  packages.nix            tracefinity, outline2foam, solidcraft (from its upstream flake)
-  apps.nix                one app per tool, verbs where a tool has several
-  checks.nix              the gate: builds, unit, e2e
-  devshell.nix            python, openscad, openspec, linters
-  hooks.nix               pre-commit: line endings, whitespace, large files
-  treefmt.nix             nixfmt
-  shape.nix               structural rules (root files, reachability)
-openspec/                 bootstrapped in M1; changes/ and specs/
-tests/                    pytest suites and fixtures (photo, outlines, traced JSON)
-docs/                     plan, workflow, research
-bin/                      gate and commit-msg helpers only
+  rust.nix                crane lib, the fileset, the shared build args
+  backend.nix             cargoArtifacts + the package
+  checks.nix              the gate: openspec, pins, test, clippy, fmt, smoke
+  devshell.nix            rustc, cargo, clippy, rustfmt, nextest, openspec, linters
+  hooks.nix               pre-commit: formatters, linters, line endings, large files
+  treefmt.nix             nixfmt + rustfmt
+  openspec.nix            `nix run .#openspec`
+.envrc                    `use flake` — nix-direnv caches the shell under .direnv/
+openspec/                 changes/ and specs/
+docs/                     workflow, research, usage
 ```
 
 ## Non-goals

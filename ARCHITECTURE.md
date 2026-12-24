@@ -107,3 +107,33 @@ the machine's binary cache afterwards.
 
 Re-tracing (Tracefinity), a CAD kernel (SolidCraft), a layout web UI (`andymai/gridfinity-layout-tool`),
 a slicing UI (existing slicers), photo processing beyond what the tracers do.
+
+## Rust backend (r1)
+
+```
+backend/crates/
+  core/    pure rules: depth_at, quantise_depth_up, clamp_pocket_depth, resolve_pocket_depth
+  store/   sqlite: Store, StoreError, MIGRATIONS (PRAGMA user_version)
+  api/     axum: router(state), ApiError, the `sporvaerk` binary
+```
+
+Dependencies point inward only: `api` -> `core` + `store`; `store` -> nothing but sqlite;
+`core` -> serde + thiserror. The build splits in two derivations (`cargoArtifacts` from the
+lockfile, then the workspace), so a source edit never recomputes a dependency.
+
+## Flake outputs
+
+| Output | What |
+| --- | --- |
+| `packages.backend` (default) | the cargo workspace built with crane over `cargoArtifacts` |
+| `packages.cargoArtifacts` | the dependencies alone, hashed from `Cargo.toml` + `Cargo.lock` |
+| `packages.openspec`, `apps.openspec` | the spec CLI from the pin |
+| `apps.sporvaerk` | the backend binary |
+| `devShells.default` | rustc 1.99.0, cargo, clippy, rustfmt, cargo-nextest, openspec, linters |
+| `checks.openspec` | `openspec validate --all --strict` over the tracked tree |
+| `checks.pins` | rustc and openspec versions vs the recorded literals |
+| `checks.backend-tests` | `cargo test --locked` on the artefacts |
+| `checks.backend-clippy` | `cargo clippy --all-targets -- --deny warnings` |
+| `checks.backend-fmt` | `cargo fmt --all -- --check` |
+| `checks.backend-smoke` | the packaged binary over a real SQLite file: health, create, profile, read-back, delete, 404 |
+| `checks.pre-commit`, `checks.treefmt` | formatters and hooks |

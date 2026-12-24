@@ -7,14 +7,16 @@ the alternatives rejected. This is the part needed *before* editing.
 
 ```bash
 nix flake check --keep-going   # the gate: every check, and the printed count
-nix fmt                        # formatting (nixfmt)
-nix develop                    # the pinned toolchain: python 3.13 (ezdxf, shapely, svgpathtools,
-                               # trimesh, pytest), openscad-unstable, openspec, statix, deadnix
+nix fmt                        # formatting (nixfmt + rustfmt)
+nix develop                    # rustc 1.99.0, cargo, clippy, rustfmt, cargo-nextest,
+                               # openspec, statix, deadnix (or: direnv allow, once)
+cargo test --locked            # the backend suite (16 tests)
 ```
 
 **The devshell or a flake app is the only environment for local work.** `nix develop -c <cmd>`
-for tests and one-off commands (`nix develop -c pytest tests/`), `nix run .#<app>` for the
-tools this flake ships, `nix shell .#<package> -c <cmd>` for nothing else. Nothing is installed
+for tests and one-off commands, `nix run .#<app>` for the tools this flake ships,
+`nix shell .#<package> -c <cmd>` for nothing else. `.envrc` carries `use flake`, so with
+nix-direnv the shell is cached under `.direnv/` and entering the directory is free. Nothing is installed
 into a profile and no `pip`/`npx`/`uv` runs outside `flake.lock`. Every version resolves from
 the one nixpkgs pin, and `checks.pins` fails the gate when `nix flake update` moves one of them
 without the literal in `nix/checks.nix` being edited in the same commit.
@@ -40,26 +42,25 @@ A per-system file in `nix/` is imported inside `perSystem`, so it sets `packages
 `flake.nix`; elsewhere take `root` from `_module.args` (a path that crosses an `import` turns
 into a store path, which `fileset.toSource` refuses).
 
-## Core modules (sporvaerk's additions)
+## Core modules (sporvaerk's rules)
 
-One implementation per rule, each with its own unit test — extend these instead of adding a
-second copy (the sporvaerk code lives in `patches/tracefinity-core-dedupe.patch` and the
-milestone patches before it):
+One implementation per rule, each with its own unit test. The backend is a cargo workspace of
+three crates; a rule belongs in `sporvaerk-core`, persistence in `sporvaerk-store`, HTTP in
+`sporvaerk-api`. Extend these instead of adding a second copy.
 
-| Rule | Frontend | Backend |
-| --- | --- | --- |
-| photo with draggable handles (drag, zoom at cursor, pan) | `components/ImageHandleEditor.tsx` + pure maths in `lib/imageEditor.ts`; `PaperCornerEditor`, `ReferenceScaleEditor` are wrappers | — |
-| scale from a point pair (`mm/px = length / px`, 5 px minimum) | `lib/reference.ts` | `services/image_processor.py` `reference_scale_factor` |
-| thickness from a side profile (round up to 0.1 mm) | `lib/thickness.ts` | `services/thickness.py` (`thickness_mm`, `profile_extremes`) |
-| pocket depth (`override -> thickness -> cutout_depth`, 5 mm floor, max depth) | `lib/pocketDepth.ts` (`clampPocketDepth`, `resolvePocketDepth`) | `services/thickness.py` `effective_depth_override` + `_resolve_pocket_depth` in `stl_generator_manifold.py` |
-| drag limit bisection against padding / walls | `lib/padding.ts` (`clampBodyTranslation`, `clampTranslation` delegates; `clampDeltaToWall` holds a cutout inside the wall from any start) | — |
-| rotation by drag (quarter-turn magnet, Shift frees, readout badge) | `lib/rotation.ts` (`dragTargetDegrees`, `dragRotation`, `rotationReadoutAnchor`); `RotationControl` in `BinEditorToolbar.tsx` | — |
-| text label box (hit rect, frame, badge anchor) | `lib/labels.ts` (`labelHitBox`) | — |
-| layout extent for auto-size (tools + channels) | `lib/cutouts.ts` (`layoutExtentMm`) | — |
-| channel footprint + wall keep-out clamp (drag, nest, optimise) | `lib/cutouts.ts` (`cutoutFootprint`), `lib/padding.ts` (`clampDeltaToWall`) | `services/nesting.py` (`channel_half_extents`, `clamp_channels_to_wall`) |
-| cutters held inside the bin interior | — | `_clip_to_interior` (pockets) and `_clip_cutter_to_interior` (channels, channel chamfer) in `stl_generator_manifold.py` |
-| finger-hole outline (flat shapes) | — | `stl_generator_manifold.py` `_hole_outline_cs` (cutter + chamfer) |
-| tool outline from a photo, measure-handle snap (rim, tip/back, Shift 45°) | `lib/toolOutline.ts` (`toolOutline`, `toolExtremes`, `nearestOutlinePoint`, `nearestExtreme`, `constrainAngle`, `loadToolOutline`); `ImageHandleEditor` `snapToToolOutline` | — |
+| Rule | Where |
+| --- | --- |
+| pocket depth `(t_max + t(u)) / 2` | `backend/crates/core/src/lib.rs` `depth_at` |
+| depth step up-quantisation | `core::quantise_depth_up` |
+| 5 mm floor + bin max clamp | `core::clamp_pocket_depth` |
+| override -> thickness -> cutout precedence | `core::resolve_pocket_depth` |
+| tools + thickness stations storage, migrations | `backend/crates/store/src/lib.rs` `Store`, `MIGRATIONS` |
+| tool and profile routes, error -> status mapping | `backend/crates/api/src/lib.rs` `router`, `ApiError` |
+| the process, flags, bound-address line | `backend/crates/api/src/main.rs` |
+
+The legacy Python/TypeScript rule table (photo handles, scale, rotation, wall clamps) is the
+requirement record on `main` and in `openspec/specs/`; a capability is re-specified and
+re-tested in Rust as the rewrite reaches it.
 
 ## Conventions
 

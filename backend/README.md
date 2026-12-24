@@ -1,0 +1,31 @@
+# backend/
+
+The Rust backend: a cargo workspace of three crates. Domain docs live here, beside the code.
+
+| Crate | Path | Owns |
+| --- | --- | --- |
+| `sporvaerk-core` | `crates/core` | domain types and the pure rules (pocket depth, step, clamps) |
+| `sporvaerk-store` | `crates/store` | SQLite, the schema and its migrations |
+| `sporvaerk-api` | `crates/api` | the HTTP surface and the `sporvaerk` binary |
+
+See `docs/design.md` for the boundaries, the schema and the cache model.
+
+## Run
+
+```bash
+nix develop              # or: direnv allow, once
+cargo test --locked      # 16 tests across the three crates
+cargo clippy --all-targets
+cargo fmt --all
+cargo run -- --port 8787 --db sporvaerk.db
+curl http://127.0.0.1:8787/health
+```
+
+The binary takes `--port` (`0` asks the kernel for a free port and prints the bound one),
+`--db` (a file path; `SPORVAERK_PORT` / `SPORVAERK_DB` are the environment spelling).
+
+## Schema
+
+`tools(id, name, thickness_mm)` and `thickness_stations(tool_id, ordinal, u, thickness_mm)`.
+Migrations are an ordered list in `crates/store/src/lib.rs`; `PRAGMA user_version` records
+how many are applied. Adding one appends to the list — never edit an applied entry.

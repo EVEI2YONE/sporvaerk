@@ -19,17 +19,15 @@
       hooks = {
         treefmt.enable = true;
 
+        # Rust: the flake formats via treefmt; no second tool here.
         statix.enable = true;
         deadnix.enable = true;
 
-        # The hook is `mixed-line-endings`; its binary is `mixed-line-ending`. A wrong name
-        # fails as "accessed but has no value defined" rather than as a typo.
         mixed-line-endings = {
           enable = true;
           args = [ "--fix=lf" ];
         };
-        # A unified diff legitimately contains lines that are a single space (empty context);
-        # trimming them would make the patch wrong, so patches/ is exempt from this hook.
+        # A unified diff legitimately contains single-space empty context lines.
         trim-trailing-whitespace = {
           enable = true;
           excludes = [ "^patches/" ];

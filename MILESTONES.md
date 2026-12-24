@@ -1087,3 +1087,18 @@ M0 ──▶ M1 ──▶ M2 ──▶ M4
 - Not in this milestone: the foam path (`outline2foam` / `tray2foam` still read the tool SVG
   and a flat `tool_depth_mm`), depth zones drawn for a tool with no side photo, a revolved
   cradle.
+
+## R1 — Rust backend foundation
+
+**Goal:** a Rust backend with its own flake, SQLite storage and a dev shell cached by
+nix-direnv, on a branch of its own, with the gate proving the shipped binary.
+**Deliverables:** `backend/` cargo workspace (`sporvaerk-core`, `sporvaerk-store`,
+`sporvaerk-api`); `nix/rust.nix`, `nix/backend.nix`, `nix/checks.nix`, `nix/devshell.nix`,
+`nix/treefmt.nix` (rustfmt), `nix/hooks.nix`, `flake.nix` (crane input);
+`backend/README.md`, `backend/docs/design.md`; `.envrc`; change `r1-rust-foundation`.
+**Acceptance:** `nix flake check --keep-going -L` prints `all checks passed!`;
+`cargo test --locked` runs 16 tests; `checks.backend-smoke` prints its PASS line;
+`direnv exec . rustc --version` answers from `.direnv/`; a source edit leaves
+`cargoArtifacts.drvPath` unchanged.
+**Size:** M. **Depends:** nothing (started from a clean branch; the legacy tree stays on `main`).
+**Landing:** `main` is untouched. The branch is local; nothing is pushed or deployed.
