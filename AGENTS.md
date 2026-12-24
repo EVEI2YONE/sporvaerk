@@ -10,8 +10,8 @@ nix flake check --keep-going   # the gate: every check, and the printed count
 nix fmt                        # formatting (nixfmt + rustfmt)
 nix develop                    # rustc 1.99.0, cargo, clippy, rustfmt, cargo-nextest,
                                # openspec, statix, deadnix (or: direnv allow, once)
-cargo test --locked            # the backend suite (94 tests)
-cd ui && pnpm test             # the UI unit tests (6 tests)
+cargo test --locked            # the backend suite (96 tests)
+cd ui && pnpm test             # the UI unit tests (13 tests)
 ```
 
 **The devshell or a flake app is the only environment for local work.** `nix develop -c <cmd>`
@@ -73,6 +73,9 @@ three crates; a rule belongs in `sporvaerk-core`, persistence in `sporvaerk-stor
 | placement rules (auto-size, centring, fractions) | `backend/crates/core/src/lib.rs` |
 | the tool→bin bridge | `backend/crates/geom/src/bridge.rs` |
 | `POST /api/bins/generate` | `backend/crates/api/src/lib.rs` `generate_bin` |
+| outline attach (`POST /api/tools/{id}/outline`) | `backend/crates/api/src/lib.rs` `set_outline`, `store::set_outline` |
+| outline parsing + bin info (UI) | `ui/src/lib/outline.ts` |
+| the bin panel and 3D view | `ui/src/components/BinPanel.svelte`, `BinViewer.svelte` |
 | serving the UI: SPA fallback, JSON 404 for `/api/*`, traversal refusal | `backend/crates/api/src/lib.rs` `router_with_ui`, `serve_ui` |
 | the only API client; stations parsing | `ui/src/lib/api.ts`, `ui/src/lib/stations.ts` |
 

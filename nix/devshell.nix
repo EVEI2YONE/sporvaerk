@@ -35,6 +35,8 @@ in
       pkgs.rustfmt
       pkgs.cargo-nextest
       pkgs.openspec
+      pkgs.nodejs_24
+      pkgs.pnpm_10
       pkgs.statix
       pkgs.deadnix
       pkgs.jq

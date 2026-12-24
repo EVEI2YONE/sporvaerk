@@ -43,6 +43,7 @@ own `docs/`. The root holds the flake, the specs and the plans — no source.
 | `MILESTONES.md` | M0–M7, each with deliverables and the command that proves it |
 | `RESEARCH.md` | The research reports in `docs/research/` and what changed the design |
 | `docs/workflow.md` | The physical and digital procedure: capture, measure, trace, verify, cut |
+| `docs/manual-testing.md` | How to run against a throwaway db, seed real outlines, generate a bin, and what a defect is |
 | `docs/research/` | Six research reports, kept as the evidence base |
 
 ## Layout
@@ -70,7 +71,7 @@ nix/
   openspec.nix            `nix run .#openspec`
 .envrc                    `use flake` — nix-direnv caches the shell under .direnv/
 openspec/                 changes/ and specs/
-docs/                     workflow, research, usage
+docs/                     workflow, manual-testing, research, usage
 ```
 
 ## Non-goals

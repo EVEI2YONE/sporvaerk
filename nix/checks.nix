@@ -316,7 +316,22 @@ in
           curl -sS -D chw.headers -o chw.stl -X POST "$base/api/bins/generate" -H 'content-type: application/json' -d "$chwall"
           grep -qi '^x-sporvaerk-watertight: true' chw.headers
 
-          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77806.2671 mm3 (shell minus the exact pocket), watertight, binary STL 84+50n bytes; stored tool auto-sized to a 2x1 bin, clearance-grown pocket, volume 76437.6416 mm3 (lip+magnets shell minus the exact pocket); two tools nested into a 3x1 bin at rotation 0 each; a stored finger hole (cylinder r3) cut a 563.04 mm3 scoop and the bin stayed watertight; a 2 mm top-edge chamfer removed 266.67 mm3 and stayed watertight; a bin-level finger channel cut the bin to 92239.6017 mm3 and a wall-margin channel stayed watertight (clipped)" > $out
+          # An outline attached to a bare tool makes it bin-able: the UI's path to a solid.
+          # The outline is 40 x 20 in the tool's own frame; the bin auto-sizes to 2x1.
+          bare=$(curl -sS -X POST "$base/api/tools" -H 'content-type: application/json' \
+            -d '{"name":"bare","thickness_mm":20}' | jq -r .id)
+          test -n "$bare" -a "$bare" != null || { echo "no bare tool id" >&2; exit 1; }
+          curl -sS -X POST "$base/api/tools/$bare/outline" -H 'content-type: application/json' \
+            -d '{"outline":[{"x":-20,"y":10},{"x":20,"y":10},{"x":20,"y":-10},{"x":-20,"y":-10}]}' \
+            | jq -e '.outline | length == 4' > /dev/null || {
+            echo "outline was not stored" >&2
+            exit 1
+          }
+          curl -sS -D ob.headers -o ob.stl -X POST "$base/api/tools/$bare/bin"
+          grep -qi '^x-sporvaerk-grid: 2x1' ob.headers
+          grep -qi '^x-sporvaerk-watertight: true' ob.headers
+
+          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77806.2671 mm3 (shell minus the exact pocket), watertight, binary STL 84+50n bytes; stored tool auto-sized to a 2x1 bin, clearance-grown pocket, volume 76437.6416 mm3 (lip+magnets shell minus the exact pocket); two tools nested into a 3x1 bin at rotation 0 each; a stored finger hole (cylinder r3) cut a 563.04 mm3 scoop and the bin stayed watertight; a 2 mm top-edge chamfer removed 266.67 mm3 and stayed watertight; a bin-level finger channel cut the bin to 92239.6017 mm3 and a wall-margin channel stayed watertight (clipped); an outline attached to a bare tool made it bin-able (2x1, watertight)" > $out
         '';
   };
 }

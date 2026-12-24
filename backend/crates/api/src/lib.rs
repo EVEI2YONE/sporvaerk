@@ -247,6 +247,32 @@ async fn set_profile(
     }))
 }
 
+/// Attach or replace a tool's traced outline: the points are millimetres in the tool's own
+/// frame (centred on its origin). This is what makes the tool bin-able from the UI.
+#[derive(Deserialize)]
+pub struct SetOutline {
+    #[serde(default)]
+    pub outline: Vec<sporvaerk_core::Point>,
+}
+
+async fn set_outline(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(body): Json<SetOutline>,
+) -> Result<Json<sporvaerk_store::Tool>, ApiError> {
+    if !body.outline.is_empty() && body.outline.len() < 3 {
+        return Err(ApiError::Conflict(
+            "an outline needs at least three points, or none to clear it".into(),
+        ));
+    }
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
+    store.set_outline(id, &body.outline)?;
+    Ok(Json(store.get_tool(id)?))
+}
+
 /// Build a bin for one stored tool: auto-size the grid from the tool's outline and fit
 /// clearance, centre the tool in it, grow the pocket by the clearance, carry the tool's
 /// depth and thickness profile, and return the binary STL with what was proven about it.
@@ -614,6 +640,7 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/tools", get(list_tools).post(create_tool))
         .route("/api/tools/{id}", get(get_tool).delete(delete_tool))
         .route("/api/tools/{id}/thickness-profile", post(set_profile))
+        .route("/api/tools/{id}/outline", post(set_outline))
         .route("/api/bins/generate", post(generate_bin))
         .route("/api/tools/{id}/bin", post(bin_for_tool))
         .route("/api/bins/nest", post(nest_bin))
@@ -1499,5 +1526,82 @@ mod tests {
             "the centre channel cut {}, expected {prism}",
             bare_volume - centre
         );
+    }
+
+    #[tokio::test]
+    async fn an_outline_attached_to_a_bare_tool_makes_it_bin_able() {
+        let app = app();
+        let (_, created) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({ "name": "bare", "thickness_mm": 20.0 })),
+        )
+        .await;
+        let id = created["id"].as_i64().unwrap();
+        // a bare tool cannot become a bin
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post(format!("/api/tools/{id}/bin"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+
+        // attach a 40 x 20 outline in the tool's own frame
+        let outline = serde_json::json!([
+            {"x": -20.0, "y": -10.0}, {"x": 20.0, "y": -10.0},
+            {"x": 20.0, "y": 10.0}, {"x": -20.0, "y": 10.0}
+        ]);
+        let (status, updated) = send(
+            &app,
+            "POST",
+            &format!("/api/tools/{id}/outline"),
+            Some(serde_json::json!({ "outline": outline })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(updated["outline"].as_array().unwrap().len(), 4);
+
+        // now the bin is buildable, watertight and auto-sized to 2x1
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post(format!("/api/tools/{id}/bin"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-grid")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "2x1"
+        );
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-watertight")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "true"
+        );
+
+        // and an outline of one or two points is refused
+        let (status, _) = send(
+            &app,
+            "POST",
+            &format!("/api/tools/{id}/outline"),
+            Some(serde_json::json!({ "outline": [{"x": 0.0, "y": 0.0}, {"x": 1.0, "y": 0.0}] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
     }
 }

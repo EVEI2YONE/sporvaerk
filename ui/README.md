@@ -10,6 +10,10 @@ The front end: Svelte 5 + TypeScript + Vite, built to static assets and served b
 | `src/components/ToolDetail.svelte` | show a tool, edit its thickness profile, show the depths the API computed |
 | `src/lib/api.ts` | the only place that knows the backend's URLs and JSON shapes |
 | `src/lib/stations.ts` | pure helpers for the profile form (parse stations, format depths) |
+| `src/lib/outline.ts` | pure helpers for the outline box and the bin info line |
+| `src/lib/samples.json` | three real traced outlines (the legacy install's, scaled), the sample picker and the demo seed |
+| `src/components/BinPanel.svelte` | the outline box and the bin form: generate, info line, download |
+| `src/components/BinViewer.svelte` | the 3D view of a generated STL (Threlte + three's STLLoader) |
 | `docs/design.md` | what the UI owns, the rules, and how it is built |
 
 ## Develop

@@ -1,5 +1,9 @@
 <script lang="ts">
-  import { createTool, type Tool } from '../lib/api';
+  import { createTool, type Point, type Tool } from '../lib/api';
+  import samples from '../lib/samples.json';
+
+  /** The real traced outlines shipped as fixtures (legacy traces, mm in the tool's frame). */
+  const sampleOutlines = samples as { name: string; bbox_mm: [number, number]; points: Point[] }[];
 
   let { tools, selectedId, onselect, oncreated }: {
     tools: Tool[];
@@ -10,6 +14,8 @@
 
   let name = $state('');
   let thickness = $state('');
+  let sample = $state<string>('');
+  let useSample = $state(false);
   let error = $state<string | null>(null);
   let busy = $state(false);
 
@@ -27,7 +33,9 @@
     }
     busy = true;
     try {
-      const tool = await createTool(trimmed, thicknessMm);
+      const chosen = sampleOutlines.find((s) => s.name === sample);
+      const outline = useSample && chosen ? chosen.points : [];
+      const tool = await createTool(trimmed, thicknessMm, outline);
       name = '';
       thickness = '';
       error = null;
@@ -64,6 +72,16 @@
     <input id="tool-name" bind:value={name} placeholder="Bahco 2101G-160" />
     <label for="tool-thickness">Thickness (mm, optional)</label>
     <input id="tool-thickness" bind:value={thickness} placeholder="20" inputmode="decimal" />
+    <label class="check"><input type="checkbox" bind:checked={useSample} data-testid="use-sample" /> use a sample outline</label>
+    {#if useSample}
+      <label for="sample">Sample outline</label>
+      <select id="sample" bind:value={sample} data-testid="sample-select">
+        <option value="">— pick one —</option>
+        {#each sampleOutlines as s (s.name)}
+          <option value={s.name}>{s.name} ({s.bbox_mm[0]} × {s.bbox_mm[1]} mm)</option>
+        {/each}
+      </select>
+    {/if}
     <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Add tool'}</button>
     {#if error}
       <p class="error" role="alert">{error}</p>
@@ -109,5 +127,22 @@
   .error {
     color: var(--danger);
     margin: 0;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--text);
+  }
+  .check input {
+    width: auto;
+  }
+  select {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 0.35rem 0.5rem;
+    font: inherit;
   }
 </style>

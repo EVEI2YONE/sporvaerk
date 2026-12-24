@@ -3,6 +3,7 @@
   import { listTools, type Tool } from './lib/api';
   import ToolLibrary from './components/ToolLibrary.svelte';
   import ToolDetail from './components/ToolDetail.svelte';
+  import BinPanel from './components/BinPanel.svelte';
 
   let tools = $state<Tool[]>([]);
   let selectedId = $state<number | null>(null);
@@ -40,7 +41,12 @@
 <main>
   <ToolLibrary {tools} {selectedId} onselect={(id) => (selectedId = id)} oncreated={(t) => { upsert(t); selectedId = t.id; }} />
   {#if selected}
-    <ToolDetail tool={selected} onupdated={upsert} />
+    <div class="stack">
+      <ToolDetail tool={selected} onupdated={upsert} />
+      {#key selected.id}
+        <BinPanel tool={selected} onupdated={upsert} />
+      {/key}
+    </div>
   {:else}
     <section class="detail muted">Select a tool, or add one.</section>
   {/if}
@@ -71,6 +77,12 @@
     gap: 1rem;
     padding: 1rem;
     align-items: start;
+  }
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
   }
   .detail {
     padding: 1rem;

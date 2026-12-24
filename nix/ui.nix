@@ -3,7 +3,7 @@
 # Its own derivation so a UI edit rebuilds the assets and not the Rust binary. The pnpm
 # dependencies are a separate fixed-output derivation (`fetchPnpmDeps`) hashed from the
 # lockfile, so a source edit re-installs nothing.
-{ pkgs, ... }:
+{ pkgs, config, ... }:
 let
   version = "0.1.0";
 
@@ -28,7 +28,7 @@ let
     inherit version src;
     pnpm = pkgs.pnpm_10;
     fetcherVersion = 4;
-    hash = "sha256-h94uC+PfRGc4t/0vIAEiDOZK3tEaIX3CGA3ZXs0qSBA=";
+    hash = "sha256-T+jA5gnp6LiczkVHNa6LNnnRSvF464XMAzcfxPwds4k=";
   };
 
   ui = pkgs.stdenv.mkDerivation {
@@ -68,6 +68,47 @@ in
   packages = {
     inherit ui;
     ui-pnpm-deps = pnpmDeps;
+
+    # Seed a demo database through the API: three tools carrying the real traced outlines
+    # shipped as fixtures (their points are millimetres in the tool's own frame).
+    demo-seed = pkgs.writeShellApplication {
+      name = "sporvaerk-demo-seed";
+      runtimeInputs = [
+        pkgs.curl
+        pkgs.jq
+      ];
+      text = ''
+        base="''${1:-http://127.0.0.1:8787}"
+        for name in legacy-104x17 legacy-120x20 legacy-98x66; do
+          pts=$(jq -c --arg n "$name" '[.[] | select(.name == $n)][0].points' ${../ui/src/lib/samples.json})
+          if [ "$pts" = "null" ]; then echo "fixture $name missing" >&2; exit 1; fi
+          curl -fsS -X POST "$base/api/tools" -H 'content-type: application/json' \
+            -d "$(jq -nc --arg n "$name" --argjson p "$pts" '{name: $n, thickness_mm: 20, outline: $p}')" > /dev/null
+          echo "seeded $name"
+        done
+        echo "done: $base has $(curl -fsS "$base/api/tools" | jq length) tools"
+      '';
+    };
+  };
+
+  apps.serve = {
+    type = "app";
+    program = toString (
+      pkgs.writeShellScript "sporvaerk-serve" ''
+        # Flags passed after `--` reach the binary; without them it listens on 8787 with a
+        # database in the working directory. --ui-dir is always ours: this app is the UI.
+        has_ui=0
+        for a in "$@"; do
+          [ "$a" = "--ui-dir" ] && has_ui=1
+        done
+        if [ "$has_ui" = 1 ]; then
+          exec ${config.packages.backend}/bin/sporvaerk "$@"
+        else
+          exec ${config.packages.backend}/bin/sporvaerk "$@" --ui-dir ${ui}
+        fi
+      ''
+    );
+    meta.description = "sporvaerk with its UI: the binary, the built SPA and a SQLite file";
   };
 
   checks = {
@@ -97,7 +138,7 @@ in
 
       installPhase = ''
         mkdir -p $out
-        echo "PASS vitest: parseStations and formatDepths" > $out/result
+        echo "PASS vitest: parseStations, formatDepths, parseOutline, outlineBox, formatBinInfo" > $out/result
       '';
     };
 
@@ -109,7 +150,9 @@ in
           grep -rq "sporvaerk" ${ui}/assets/*.js
       grep -q "<title>sporvaerk</title>" ${ui}/index.html
           grep -rq "/api/tools" ${ui}/assets/*.js
-          echo "PASS ui bundle carries the app shell and the API URLs" > $out
+          grep -rq "Generate bin" ${ui}/assets/*.js
+          grep -rq "/outline" ${ui}/assets/*.js
+          echo "PASS ui bundle carries the app shell, the API URLs and the bin panel" > $out
     '';
   };
 }

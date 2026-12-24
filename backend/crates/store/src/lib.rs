@@ -206,6 +206,19 @@ impl Store {
     }
 
     /// Replace a tool's finger holes.
+    /// Replace a tool's traced outline (its own frame, millimetres).
+    pub fn set_outline(&mut self, tool_id: i64, outline: &[Point]) -> Result<(), StoreError> {
+        let json = serde_json::to_string(outline).unwrap_or_else(|_| "[]".to_string());
+        let n = self.conn.execute(
+            "UPDATE tools SET outline = ?1 WHERE id = ?2",
+            rusqlite::params![json, tool_id],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(tool_id));
+        }
+        Ok(())
+    }
+
     pub fn set_finger_holes(&mut self, tool_id: i64, holes: &[Cut]) -> Result<(), StoreError> {
         let json = serde_json::to_string(holes).unwrap_or_else(|_| "[]".to_string());
         let n = self.conn.execute(
@@ -588,5 +601,23 @@ mod tests {
         );
         assert_eq!(tool.finger_holes[0].radius, 3.0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_outline_is_set_on_a_stored_tool() {
+        let mut store = Store::open_in_memory().unwrap();
+        let tool = store.create_tool("bare", None, &[], &[]).unwrap();
+        let outline = vec![
+            Point { x: -10.0, y: -5.0 },
+            Point { x: 10.0, y: -5.0 },
+            Point { x: 10.0, y: 5.0 },
+            Point { x: -10.0, y: 5.0 },
+        ];
+        store.set_outline(tool.id, &outline).unwrap();
+        assert_eq!(store.get_tool(tool.id).unwrap().outline, outline);
+        assert!(matches!(
+            store.set_outline(99, &outline),
+            Err(StoreError::NotFound(99))
+        ));
     }
 }
