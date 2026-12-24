@@ -48,6 +48,18 @@ turns, contact positions plus a 2 mm lattice, a 0.1 mm polish, no overlap via th
 grown by `padding / 2`, the layout centred in the grid. Two 40×20 tools give the legacy
 3×1 grid at rotation 0 each, with pockets at 63.005..105.005 and 20.995..62.995 × 10..32.
 
+## Finger holes
+
+Seven shapes, cut beside the pockets: a `circle` is a ball dish (a sphere of the hole's
+radius lowered so its bottom sits on the pocket floor, depth capped at `2r − min(0.5, r)`),
+`cylinder` is the drill, and square / rectangle / filleted rectangle / stadium / rounded
+square are extruded outlines (the filleted rectangle is a profile extrude along its length,
+`r = min(w/3, depth/2)`). The depth resolves hole override → placement override → bin cutout
+depth, clamped to `[5, wall_top_z − GF_BASE_HEIGHT − 2]`. Each shape matches the legacy
+generator's cut volume to 1e-3 mm³: circle r10 4175.2661, cylinder r5 1570.1656, square half
+5 2000.5, rectangle 12×8 1920.48, stadium 24×10 4352.9143, rounded square 12 2774.1655,
+filleted rectangle 12×20 4658.1326.
+
 ## Geometry parity
 
 The legacy Python generator's volumes are the oracle. Rust must reproduce them for the same

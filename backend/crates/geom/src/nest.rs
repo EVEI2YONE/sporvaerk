@@ -422,6 +422,7 @@ pub fn nest_placed_tools(
                 holes,
                 depth_override: tool.depth_override,
                 profile,
+                finger_holes: Vec::new(),
             },
         });
     }

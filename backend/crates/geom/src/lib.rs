@@ -8,6 +8,7 @@ use sporvaerk_core::Point;
 use stl::Watertight;
 
 pub mod bridge;
+pub mod holes;
 pub mod nest;
 pub mod pocket;
 pub mod shell;
@@ -16,9 +17,10 @@ pub mod spec;
 pub mod stl;
 
 pub use bridge::{ToolPocket, ToolProfile, pocket_for_tool};
+pub use holes::{finger_hole_cutter, make_finger_holes, resolve_depth, sphere_dish_depth};
 pub use nest::{NestLayout, NestResult, NestTool, nest_placed_tools};
 pub use smooth::{prepare_outline, simplify_outline, smooth_ring};
-pub use spec::{BinSpec, DepthProfile, Pocket, ProfileStation};
+pub use spec::{BinSpec, DepthProfile, FingerHole, FingerHoleShape, Pocket, ProfileStation};
 pub use stl::StlError;
 
 /// A built bin: the manifold plus what the caller needs to report it.
@@ -96,6 +98,29 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
         }
     }
 
+    // finger holes: the legacy cuts them on the polygon that carries them, at the hole's own
+    // depth else the placement's else the bin's cutout depth. They share the pocket's frame:
+    // a hole at (x, y) of a pocket outline is at the same layout (x, y).
+    let to_solid = |p: Point| layout_to_solid(p, outer_w, outer_h);
+    let _ = &to_solid;
+    for p in pockets {
+        if p.finger_holes.is_empty() {
+            continue;
+        }
+        // the hole coordinates are relative to the pocket's own placement: the pocket outline
+        // is already in the layout frame, and so are the holes
+        if let Some(c) = holes::make_finger_holes(
+            &p.finger_holes,
+            wall_top_z,
+            max_depth,
+            spec.cutout_depth,
+            p.depth_override,
+            &|pt| layout_to_solid(pt, outer_w, outer_h),
+        ) {
+            cutters.push(c);
+        }
+    }
+
     if !cutters.is_empty() {
         let all = Manifold::batch_boolean(&cutters, manifold_rust::types::OpType::Add);
         body = body.difference(&all);
@@ -147,6 +172,7 @@ mod tests {
             holes: vec![],
             depth_override: None,
             profile: None,
+            finger_holes: vec![],
         }
     }
 
@@ -339,6 +365,7 @@ mod bridge_tests {
             clearance: 1.0,
             depth_override: None,
             profile: None,
+            finger_holes: &[],
             smoothed: false,
             smooth_level: 0.5,
         };
@@ -371,6 +398,7 @@ mod bridge_tests {
             clearance: 1.0,
             depth_override: None,
             profile: None,
+            finger_holes: &[],
             smoothed: false,
             smooth_level: 0.5,
         };
@@ -411,6 +439,7 @@ mod bridge_tests {
             clearance: 1.0,
             depth_override: None,
             profile: None,
+            finger_holes: &[],
             smoothed: false,
             smooth_level: 0.5,
         };
@@ -460,6 +489,7 @@ mod bridge_tests {
             clearance: 1.0,
             depth_override: None,
             profile: None,
+            finger_holes: &[],
             smoothed: true,
             smooth_level: 0.5,
         };
@@ -521,6 +551,7 @@ mod bridge_tests {
             holes: &[],
             clearance: 1.0,
             depth_override: Some(20.0),
+            finger_holes: &[],
             smoothed: false,
             smooth_level: 0.5,
             profile: Some(ToolProfile {
@@ -537,5 +568,212 @@ mod bridge_tests {
         assert_eq!(prof.stations[0].f, 0.0);
         assert_eq!(prof.stations[1].f, 1.0);
         assert_eq!(prof.axis_deg, 0.0);
+    }
+}
+
+/// Finger-hole parity: the legacy generator on a 2x1x4 carrier (magnets off, lip off,
+/// cutout depth 20) delivered these cut volumes against the 93826.250598 shell:
+/// circle r10 4175.2661, cylinder r5 1570.1656, square half 5 2000.5, rectangle 12x8 1920.48,
+/// stadium 24x10 4352.9143, rounded square 12 2774.1655, filleted rectangle 12x20 4658.1326.
+#[cfg(test)]
+mod hole_tests {
+    use super::*;
+    use crate::holes::resolve_depth;
+    use crate::holes::{finger_hole_cutter, sphere_dish_depth, sphere_rim_radius};
+    use crate::shell::{GF_BASE_HEIGHT, build_shell};
+    use manifold_rust::manifold::Manifold;
+    use sporvaerk_core::Point;
+
+    fn spec() -> BinSpec {
+        BinSpec {
+            grid_x: 2.0,
+            grid_y: 1.0,
+            height_units: 4.0,
+            magnets: false,
+            stacking_lip: false,
+            cutout_depth: 20.0,
+            ..BinSpec::default()
+        }
+    }
+
+    /// The shell plus one finger hole cut, in the solid frame. The legacy oracle cut these on
+    /// a carrier at the bin's centre (layout (42, 21) of an 84 x 42 bin).
+    fn cut(hole: FingerHole) -> f64 {
+        let sp = spec();
+        let outer_w = sp.grid_x * shell::GF_GRID - 0.5;
+        let outer_h = sp.grid_y * shell::GF_GRID - 0.5;
+        let wall_top_z = sp.height_units * shell::GF_HEIGHT_UNIT;
+        let max_depth = wall_top_z - GF_BASE_HEIGHT - 2.0;
+        let body = build_shell(&sp);
+        let depth = resolve_depth(hole.depth_override, None, sp.cutout_depth, max_depth);
+        let to_solid = |p: Point| layout_to_solid(p, outer_w, outer_h);
+        let cutter = finger_hole_cutter(&hole, depth, wall_top_z, &to_solid).unwrap();
+        let cut = body.difference(&cutter);
+        body.volume() - cut.volume()
+    }
+
+    fn at_centre(shape: FingerHoleShape, radius: f64) -> FingerHole {
+        FingerHole {
+            x: 42.0,
+            y: 21.0,
+            radius,
+            shape,
+            width: None,
+            height: None,
+            rotation: 0.0,
+            corner_radius: None,
+            depth_override: None,
+        }
+    }
+
+    #[test]
+    fn a_ball_dish_is_capped_at_the_ball_diameter_less_the_rim_margin() {
+        assert!((sphere_dish_depth(10.0, 20.0) - 19.5).abs() < 1e-12);
+        // a shallow pocket uses the pocket depth itself
+        assert!((sphere_dish_depth(10.0, 8.0) - 8.0).abs() < 1e-12);
+        // a radius below the margin caps at 2r - r = r
+        assert!((sphere_dish_depth(0.2, 20.0) - 0.2).abs() < 1e-12);
+        // the rim radius is the opening at the surface
+        let r = sphere_rim_radius(10.0, 19.5);
+        assert!((r - 3.1225).abs() < 1e-3, "rim {r}");
+    }
+
+    #[test]
+    fn the_ball_dish_matches_the_legacy_generator() {
+        // the legacy generator's cut on the 2x1x4 carrier: a 10 mm ball dish reaches 19.5 mm
+        // (capped at 2r - 0.5) and cuts exactly this volume, tessellation included
+        let c = cut(at_centre(FingerHoleShape::Circle, 10.0));
+        assert!((c - 4175.2661).abs() < 1e-3, "ball dish cut {c}");
+    }
+
+    #[test]
+    fn a_cylinder_square_and_rectangle_match_the_legacy_generator() {
+        let cyl = cut(at_centre(FingerHoleShape::Cylinder, 5.0));
+        assert!((cyl - 1570.1656).abs() < 1e-3, "cylinder cut {cyl}");
+
+        let sq = cut(at_centre(FingerHoleShape::Square, 5.0));
+        // the cutter is depth + 0.01 tall, so a 10 x 10 x 20.01 cube cuts 2000.5
+        assert!((sq - 2000.5).abs() < 1e-3, "square cut {sq}");
+
+        let mut rect = at_centre(FingerHoleShape::Rectangle, 1.0);
+        rect.width = Some(12.0);
+        rect.height = Some(8.0);
+        let r = cut(rect);
+        // 12 x 8 x 20.01 = 1920.48
+        assert!((r - 1920.48).abs() < 1e-3, "rectangle cut {r}");
+    }
+
+    #[test]
+    fn a_stadium_and_a_rounded_square_match_the_legacy_generator() {
+        let mut st = at_centre(FingerHoleShape::Stadium, 1.0);
+        st.width = Some(24.0);
+        st.height = Some(10.0);
+        let s = cut(st);
+        assert!((s - 4352.9143).abs() < 1e-3, "stadium cut {s}");
+
+        let mut rs = at_centre(FingerHoleShape::RoundedSquare, 1.0);
+        rs.width = Some(12.0);
+        rs.height = Some(12.0);
+        let q = cut(rs);
+        assert!((q - 2774.1655).abs() < 1e-3, "rounded square cut {q}");
+    }
+
+    #[test]
+    fn a_filleted_rectangle_matches_the_legacy_generator() {
+        let mut fr = at_centre(FingerHoleShape::FilletedRectangle, 1.0);
+        fr.width = Some(12.0);
+        fr.height = Some(20.0);
+        let f = cut(fr);
+        assert!((f - 4658.1326).abs() < 1e-3, "filleted rectangle cut {f}");
+    }
+
+    #[test]
+    fn a_hole_depth_override_wins_over_the_placement_and_the_bin() {
+        let max_depth = 28.0 - GF_BASE_HEIGHT - 2.0;
+        assert_eq!(resolve_depth(Some(12.0), Some(9.0), 20.0, max_depth), 12.0);
+        assert_eq!(resolve_depth(None, Some(9.0), 20.0, max_depth), 9.0);
+        assert_eq!(resolve_depth(None, None, 20.0, max_depth), 20.0);
+        // the 5 mm floor and the physical cap
+        assert_eq!(resolve_depth(Some(1.0), None, 20.0, max_depth), 5.0);
+        assert_eq!(resolve_depth(Some(99.0), None, 20.0, 10.0), 10.0);
+    }
+
+    #[test]
+    fn a_hole_cuts_the_shell_through_its_own_pocket() {
+        // a pocket with a finger hole riding on it: the hole is cut too
+        let mut pocket = Pocket {
+            points: vec![
+                Point { x: 22.0, y: 11.0 },
+                Point { x: 62.0, y: 11.0 },
+                Point { x: 62.0, y: 31.0 },
+                Point { x: 22.0, y: 31.0 },
+            ],
+            holes: Vec::new(),
+            depth_override: None,
+            profile: None,
+            // beside the pocket, not inside it: a hole in already-removed space cuts nothing
+            finger_holes: vec![FingerHole {
+                x: 42.0,
+                y: 4.0,
+                radius: 6.0,
+                shape: FingerHoleShape::Circle,
+                width: None,
+                height: None,
+                rotation: 0.0,
+                corner_radius: None,
+                depth_override: None,
+            }],
+        };
+        let sp = spec();
+        let with = build_bin(&sp, &[pocket.clone()]).unwrap();
+        pocket.finger_holes.clear();
+        let without = build_bin(&sp, &[pocket]).unwrap();
+        assert!(
+            with.volume() < without.volume(),
+            "the finger hole cut nothing: {} vs {}",
+            with.volume(),
+            without.volume()
+        );
+        assert!(with.is_watertight());
+    }
+
+    #[test]
+    fn all_seven_shapes_build_a_valid_manifold() {
+        for (shape, radius) in [
+            (FingerHoleShape::Circle, 10.0),
+            (FingerHoleShape::Cylinder, 5.0),
+            (FingerHoleShape::Square, 5.0),
+            (FingerHoleShape::Rectangle, 1.0),
+            (FingerHoleShape::FilletedRectangle, 1.0),
+            (FingerHoleShape::Stadium, 1.0),
+            (FingerHoleShape::RoundedSquare, 1.0),
+        ] {
+            let mut h = at_centre(shape, radius);
+            if matches!(
+                shape,
+                FingerHoleShape::Rectangle
+                    | FingerHoleShape::FilletedRectangle
+                    | FingerHoleShape::Stadium
+                    | FingerHoleShape::RoundedSquare
+            ) {
+                h.width = Some(12.0);
+                h.height = Some(12.0);
+            }
+            let sp = spec();
+            let outer_w = sp.grid_x * shell::GF_GRID - 0.5;
+            let outer_h = sp.grid_y * shell::GF_GRID - 0.5;
+            let wall_top_z = sp.height_units * shell::GF_HEIGHT_UNIT;
+            let max_depth = wall_top_z - GF_BASE_HEIGHT - 2.0;
+            let depth = resolve_depth(None, None, sp.cutout_depth, max_depth);
+            let cutter = finger_hole_cutter(&h, depth, wall_top_z, &|p: Point| {
+                layout_to_solid(p, outer_w, outer_h)
+            });
+            let cutter: Manifold = cutter.unwrap_or_else(|| panic!("no cutter for {shape:?}"));
+            assert!(!cutter.is_empty(), "{shape:?} cutter is empty");
+            assert!(
+                format!("{:?}", cutter.status()) == "NoError",
+                "{shape:?} is not a manifold"
+            );
+        }
     }
 }

@@ -13,8 +13,8 @@ use sporvaerk_core::{
     Point, auto_size, bin_interior_inset, effective_depth_override, grid_fits, station_depth,
 };
 use sporvaerk_geom::{
-    BinSpec, NestTool, Pocket, ToolPocket, ToolProfile, build_bin, nest_placed_tools,
-    pocket_for_tool,
+    BinSpec, FingerHole, FingerHoleShape, NestTool, Pocket, ToolPocket, ToolProfile, build_bin,
+    nest_placed_tools, pocket_for_tool,
 };
 use sporvaerk_store::{Station, Store, StoreError};
 use std::path::{Component, PathBuf};
@@ -94,6 +94,9 @@ pub struct CreateTool {
     /// Smoothing level in 0..1: the Douglas-Peucker tolerance is 0.3 + level * 1.2 mm.
     #[serde(default = "default_smooth_level")]
     smooth_level: f64,
+    /// The tool's finger holes (its own frame, mm).
+    #[serde(default)]
+    finger_holes: Vec<sporvaerk_store::StoredFingerHole>,
 }
 
 fn default_smoothed() -> bool {
@@ -115,7 +118,12 @@ async fn create_tool(
         .store
         .lock()
         .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
-    let mut tool = store.create_tool(body.name.trim(), body.thickness_mm, &body.outline)?;
+    let mut tool = store.create_tool(
+        body.name.trim(),
+        body.thickness_mm,
+        &body.outline,
+        &body.finger_holes,
+    )?;
     if !body.smoothed || body.smooth_level != 0.5 {
         store.set_smoothing(tool.id, body.smoothed, body.smooth_level)?;
         tool.smoothed = body.smoothed;
@@ -308,12 +316,14 @@ async fn bin_for_tool(
             rotation_deg: 0.0,
         })
     };
+    let holes = spec_holes(&tool.finger_holes);
     let tp = ToolPocket {
         outline: &tool.outline,
         holes: &[],
         clearance,
         depth_override,
         profile,
+        finger_holes: &holes,
         smoothed: tool.smoothed,
         smooth_level: tool.smooth_level,
     };
@@ -524,6 +534,33 @@ async fn nest_bin(
         }
     }
     Ok(res)
+}
+
+/// Stored finger holes as the geometry crate wants them (the shape enum parsed from the
+/// stored name, an unknown name falling back to a ball dish).
+fn spec_holes(holes: &[sporvaerk_store::StoredFingerHole]) -> Vec<FingerHole> {
+    holes
+        .iter()
+        .map(|h| FingerHole {
+            x: h.x,
+            y: h.y,
+            radius: h.radius,
+            shape: match h.shape.as_str() {
+                "cylinder" => FingerHoleShape::Cylinder,
+                "square" => FingerHoleShape::Square,
+                "rectangle" => FingerHoleShape::Rectangle,
+                "filleted_rectangle" => FingerHoleShape::FilletedRectangle,
+                "stadium" => FingerHoleShape::Stadium,
+                "rounded_square" => FingerHoleShape::RoundedSquare,
+                _ => FingerHoleShape::Circle,
+            },
+            width: h.width,
+            height: h.height,
+            rotation: h.rotation,
+            corner_radius: h.corner_radius,
+            depth_override: h.depth_override,
+        })
+        .collect()
 }
 
 /// A bin to generate: the spec plus the pockets to cut.
@@ -1200,5 +1237,78 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn a_stored_finger_hole_is_cut_into_the_bin() {
+        let app = app();
+        // a 40 x 8 outline: its pocket is 42 x 10 centred at layout (42, 21), i.e. y 16..26,
+        // leaving room below for a hole at layout y = 8 that no pocket has removed
+        let outline = serde_json::json!([
+            {"x": -20.0, "y": -4.0}, {"x": 20.0, "y": -4.0},
+            {"x": 20.0, "y": 4.0}, {"x": -20.0, "y": 4.0}
+        ]);
+        let holes = serde_json::json!([
+            {"x": 0.0, "y": -13.0, "radius": 3.0, "shape": "cylinder"}
+        ]);
+        let (_, plain) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({
+                "name": "plain", "thickness_mm": 20.0, "outline": outline, "smoothed": false
+            })),
+        )
+        .await;
+        let (_, scooped) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({
+                "name": "scooped", "thickness_mm": 20.0, "outline": outline,
+                "smoothed": false, "finger_holes": holes
+            })),
+        )
+        .await;
+        assert_eq!(scooped["finger_holes"].as_array().unwrap().len(), 1);
+        assert_eq!(scooped["finger_holes"][0]["shape"], "cylinder");
+
+        let volume = |app: axum::Router, id: i64| async move {
+            let res = app
+                .oneshot(
+                    Request::post(format!("/api/tools/{id}/bin"))
+                        .header("content-type", "application/json")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            assert_eq!(
+                res.headers()
+                    .get("x-sporvaerk-watertight")
+                    .unwrap()
+                    .to_str()
+                    .unwrap(),
+                "true"
+            );
+            res.headers()
+                .get("x-sporvaerk-volume-mm3")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .parse::<f64>()
+                .unwrap()
+        };
+        let vp = volume(app.clone(), plain["id"].as_i64().unwrap()).await;
+        let vs = volume(app.clone(), scooped["id"].as_i64().unwrap()).await;
+        // the drilled hole is a 128-gon prism of radius 3, 20.01 mm tall
+        let area = 0.5 * 128.0 * 9.0 * (2.0 * std::f64::consts::PI / 128.0).sin();
+        let expected = area * 20.01;
+        let cut = vp - vs;
+        assert!(
+            (cut - expected).abs() < 1.0,
+            "the finger hole cut {cut} mm3, expected {expected}"
+        );
     }
 }

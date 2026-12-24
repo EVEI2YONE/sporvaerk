@@ -85,4 +85,52 @@ pub struct Pocket {
     pub depth_override: Option<f64>,
     #[serde(default)]
     pub profile: Option<DepthProfile>,
+    /// The finger holes that ride on this pocket's tool (same frame as the outline).
+    #[serde(default)]
+    pub finger_holes: Vec<FingerHole>,
+}
+
+/// The shape of a finger hole: a ball dish, a drill, or one of the flat outlines extruded
+/// through the pocket depth.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FingerHoleShape {
+    #[default]
+    Circle,
+    Cylinder,
+    Square,
+    Rectangle,
+    FilletedRectangle,
+    Stadium,
+    RoundedSquare,
+}
+
+/// A finger hole: the scoop that lets a finger lift a tool out of its pocket.
+///
+/// `x` and `y` are in the same frame as the pocket outline it belongs to (the bin layout
+/// frame, mm from the bin's top-left, y down). The remaining measurements are millimetres:
+/// `radius` is the radius for the round shapes and half the side for squares; `width` and
+/// `height` apply to the rectangular family (defaulting to `2 * radius`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FingerHole {
+    pub x: f64,
+    pub y: f64,
+    #[serde(default = "default_radius")]
+    pub radius: f64,
+    #[serde(default)]
+    pub shape: FingerHoleShape,
+    #[serde(default)]
+    pub width: Option<f64>,
+    #[serde(default)]
+    pub height: Option<f64>,
+    #[serde(default)]
+    pub rotation: f64,
+    #[serde(default)]
+    pub corner_radius: Option<f64>,
+    #[serde(default)]
+    pub depth_override: Option<f64>,
+}
+
+fn default_radius() -> f64 {
+    15.0
 }

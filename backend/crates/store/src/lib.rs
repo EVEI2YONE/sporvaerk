@@ -6,6 +6,31 @@
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use sporvaerk_core::Point;
+
+/// One finger hole as the store keeps it (the tool's own frame, mm).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StoredFingerHole {
+    pub x: f64,
+    pub y: f64,
+    #[serde(default = "default_hole_radius")]
+    pub radius: f64,
+    #[serde(default)]
+    pub shape: String,
+    #[serde(default)]
+    pub width: Option<f64>,
+    #[serde(default)]
+    pub height: Option<f64>,
+    #[serde(default)]
+    pub rotation: f64,
+    #[serde(default)]
+    pub corner_radius: Option<f64>,
+    #[serde(default)]
+    pub depth_override: Option<f64>,
+}
+
+fn default_hole_radius() -> f64 {
+    15.0
+}
 use std::path::Path;
 
 /// A stored tool: its name, its measured thickness, its stations and its traced outline.
@@ -30,6 +55,9 @@ pub struct Tool {
     /// The smoothing level in 0..1: the Douglas-Peucker tolerance is 0.3 + level * 1.2 mm.
     #[serde(default = "default_smooth_level")]
     pub smooth_level: f64,
+    /// The tool's finger holes (its own frame, mm): the scoops that lift it out of a pocket.
+    #[serde(default)]
+    pub finger_holes: Vec<StoredFingerHole>,
 }
 
 fn default_smoothed() -> bool {
@@ -89,6 +117,10 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE tools ADD COLUMN smoothed INTEGER NOT NULL DEFAULT 1;
     ALTER TABLE tools ADD COLUMN smooth_level REAL NOT NULL DEFAULT 0.5;
     ",
+    // 3 -> 4: the tool's finger holes, a JSON array in the tool's own frame.
+    "
+    ALTER TABLE tools ADD COLUMN finger_holes TEXT;
+    ",
 ];
 
 impl Store {
@@ -138,13 +170,14 @@ impl Store {
         name: &str,
         thickness_mm: Option<f64>,
         outline: &[Point],
+        finger_holes: &[StoredFingerHole],
     ) -> Result<Tool, StoreError> {
         let outline_json = serde_json::to_string(outline).unwrap_or_else(|_| "[]".to_string());
-        let _ = outline_json.clone();
+        let holes_json = serde_json::to_string(finger_holes).unwrap_or_else(|_| "[]".to_string());
         let tx = self.conn.transaction()?;
         tx.execute(
-            "INSERT INTO tools (name, thickness_mm, outline) VALUES (?1, ?2, ?3)",
-            rusqlite::params![name, thickness_mm, outline_json],
+            "INSERT INTO tools (name, thickness_mm, outline, finger_holes) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![name, thickness_mm, outline_json, holes_json],
         )?;
         let id = tx.last_insert_rowid();
         tx.commit()?;
@@ -158,6 +191,7 @@ impl Store {
             profile_step_mm: None,
             smoothed: true,
             smooth_level: 0.5,
+            finger_holes: finger_holes.to_vec(),
         })
     }
 
@@ -195,12 +229,29 @@ impl Store {
         Ok(())
     }
 
+    /// Replace a tool's finger holes.
+    pub fn set_finger_holes(
+        &mut self,
+        tool_id: i64,
+        holes: &[StoredFingerHole],
+    ) -> Result<(), StoreError> {
+        let json = serde_json::to_string(holes).unwrap_or_else(|_| "[]".to_string());
+        let n = self.conn.execute(
+            "UPDATE tools SET finger_holes = ?1 WHERE id = ?2",
+            rusqlite::params![json, tool_id],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(tool_id));
+        }
+        Ok(())
+    }
+
     /// Read one tool and its stations, ordered along the profile axis.
     pub fn get_tool(&self, id: i64) -> Result<Tool, StoreError> {
         let mut tool = self
             .conn
             .query_row(
-                "SELECT id, name, thickness_mm, outline, profile_axis_deg, profile_step_mm, smoothed, smooth_level FROM tools WHERE id = ?1",
+                "SELECT id, name, thickness_mm, outline, profile_axis_deg, profile_step_mm, smoothed, smooth_level, finger_holes FROM tools WHERE id = ?1",
                 [id],
                 |row| {
                     let outline_json: Option<String> = row.get(3)?;
@@ -217,6 +268,10 @@ impl Store {
                         profile_step_mm: row.get(5)?,
                         smoothed: row.get::<_, i64>(6)? != 0,
                         smooth_level: row.get(7)?,
+                        finger_holes: row
+                            .get::<_, Option<String>>(8)?
+                            .and_then(|j| serde_json::from_str(&j).ok())
+                            .unwrap_or_default(),
                     })
                 },
             )
@@ -296,7 +351,7 @@ mod tests {
     fn a_tool_round_trips_through_sqlite() {
         let mut store = Store::open_in_memory().unwrap();
         let created = store
-            .create_tool("Bahco 2101G-160", Some(20.0), &[])
+            .create_tool("Bahco 2101G-160", Some(20.0), &[], &[])
             .unwrap();
         let read = store.get_tool(created.id).unwrap();
         assert_eq!(read.name, "Bahco 2101G-160");
@@ -306,7 +361,7 @@ mod tests {
     #[test]
     fn stations_replace_and_stay_ordered() {
         let mut store = Store::open_in_memory().unwrap();
-        let tool = store.create_tool("driver", None, &[]).unwrap();
+        let tool = store.create_tool("driver", None, &[], &[]).unwrap();
         store
             .replace_stations(
                 tool.id,
@@ -345,7 +400,7 @@ mod tests {
     #[test]
     fn deleting_a_tool_removes_its_stations() {
         let mut store = Store::open_in_memory().unwrap();
-        let tool = store.create_tool("x", None, &[]).unwrap();
+        let tool = store.create_tool("x", None, &[], &[]).unwrap();
         store
             .replace_stations(
                 tool.id,
@@ -381,7 +436,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         {
             let mut store = Store::open(&path).unwrap();
-            store.create_tool("kept", Some(1.5), &[]).unwrap();
+            store.create_tool("kept", Some(1.5), &[], &[]).unwrap();
         }
         let store = Store::open(&path).unwrap();
         assert_eq!(store.version().unwrap(), MIGRATIONS.len() as i64);
@@ -398,7 +453,9 @@ mod tests {
             Point { x: 20.0, y: 10.0 },
             Point { x: -20.0, y: 10.0 },
         ];
-        let tool = store.create_tool("outlined", Some(20.0), &outline).unwrap();
+        let tool = store
+            .create_tool("outlined", Some(20.0), &outline, &[])
+            .unwrap();
         assert_eq!(tool.outline, outline);
         store
             .set_profile_meta(tool.id, Some(15.0), Some(0.1))
@@ -447,7 +504,7 @@ mod tests {
     #[test]
     fn the_smoothing_flags_default_on_and_round_trip() {
         let mut store = Store::open_in_memory().unwrap();
-        let tool = store.create_tool("traced", None, &[]).unwrap();
+        let tool = store.create_tool("traced", None, &[], &[]).unwrap();
         assert!(tool.smoothed, "legacy default: smoothed");
         assert_eq!(tool.smooth_level, 0.5);
         store.set_smoothing(tool.id, false, 0.25).unwrap();
@@ -480,6 +537,55 @@ mod tests {
         assert_eq!(store.version().unwrap(), MIGRATIONS.len() as i64);
         let tools = store.list_tools().unwrap();
         assert!(tools.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn finger_holes_round_trip_through_the_store() {
+        let mut store = Store::open_in_memory().unwrap();
+        let holes = vec![StoredFingerHole {
+            x: 4.0,
+            y: -6.0,
+            radius: 8.0,
+            shape: "circle".into(),
+            width: None,
+            height: None,
+            rotation: 0.0,
+            corner_radius: None,
+            depth_override: Some(12.0),
+        }];
+        let tool = store
+            .create_tool("scooped", Some(20.0), &[], &holes)
+            .unwrap();
+        assert_eq!(tool.finger_holes, holes);
+        let read = store.get_tool(tool.id).unwrap();
+        assert_eq!(read.finger_holes, holes);
+        store.set_finger_holes(tool.id, &[]).unwrap();
+        assert!(store.get_tool(tool.id).unwrap().finger_holes.is_empty());
+        assert!(matches!(
+            store.set_finger_holes(99, &holes),
+            Err(StoreError::NotFound(99))
+        ));
+    }
+
+    #[test]
+    fn a_version_three_store_migrates_to_finger_holes() {
+        let dir = std::env::temp_dir().join(format!("sporvaerk-store-mig3-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("v3.db");
+        let _ = std::fs::remove_file(&path);
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE tools (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, thickness_mm REAL, outline TEXT, profile_axis_deg REAL, profile_step_mm REAL, smoothed INTEGER NOT NULL DEFAULT 1, smooth_level REAL NOT NULL DEFAULT 0.5);
+                 CREATE TABLE thickness_stations (tool_id INTEGER NOT NULL REFERENCES tools(id) ON DELETE CASCADE, ordinal INTEGER NOT NULL, u REAL NOT NULL, thickness_mm REAL NOT NULL, PRIMARY KEY (tool_id, ordinal));
+                 PRAGMA user_version = 3;",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.version().unwrap(), MIGRATIONS.len() as i64);
+        assert!(store.list_tools().unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

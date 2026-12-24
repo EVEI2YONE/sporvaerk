@@ -261,7 +261,29 @@ in
             exit 1
           }
 
-          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77826.2506 mm3 (shell minus the exact pocket), watertight, binary STL 84+50n bytes; stored tool auto-sized to a 2x1 bin, clearance-grown pocket, volume 76453.3414 mm3 (lip+magnets shell minus the exact pocket); two tools nested into a 3x1 bin at rotation 0 each" > $out
+          # A finger hole: a drilled scoop beside the pocket. On the 40 x 8 outline the
+          # pocket is 42 x 10 (y 16..26), leaving room at layout y = 8 for a radius 3
+          # cylinder; it cuts a 128-gon prism of 565.8 mm3 (pi*9*20 = 565.5; the legacy
+          # generator cut the same 128-gon) and the bin stays watertight.
+          tplain=$(curl -sS -X POST "$base/api/tools" -H 'content-type: application/json' \
+            -d '{"name":"fh_plain","thickness_mm":20,"smoothed":false,"outline":[{"x":-20,"y":-4},{"x":20,"y":-4},{"x":20,"y":4},{"x":-20,"y":4}]}' | jq -r .id)
+          tscoop=$(curl -sS -X POST "$base/api/tools" -H 'content-type: application/json' \
+            -d '{"name":"fh_scoop","thickness_mm":20,"smoothed":false,"outline":[{"x":-20,"y":-4},{"x":20,"y":-4},{"x":20,"y":4},{"x":-20,"y":4}],"finger_holes":[{"x":0,"y":-13,"radius":3,"shape":"cylinder"}]}' | jq -r .id)
+          test -n "$tplain" -a "$tplain" != null -a -n "$tscoop" -a "$tscoop" != null || {
+            echo "no finger hole tool ids" >&2
+            exit 1
+          }
+          vp=$(curl -sS -D - -o /dev/null -X POST "$base/api/tools/$tplain/bin" | sed -n 's/^[Xx]-[Ss]porvaerk-[Vv]olume-[Mm][Mm]3: //p' | tr -d '\r' | head -1)
+          curl -sS -D scoop.headers -o scoop.stl -X POST "$base/api/tools/$tscoop/bin"
+          grep -qi '^x-sporvaerk-watertight: true' scoop.headers
+          vs=$(sed -n 's/^[Xx]-[Ss]porvaerk-[Vv]olume-[Mm][Mm]3: //p' scoop.headers | tr -d '\r' | head -1)
+          jq -ne --argjson a "$vp" --argjson b "$vs" \
+            '((($a - $b) - (0.5 * 128 * 9 * (2 * 3.141592653589793 / 128 | sin)) * 20.01) | fabs) < 1.0' || {
+            echo "finger hole cut $(( (vp - vs) )): plain $vp scoop $vs" >&2
+            exit 1
+          }
+
+          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77826.2506 mm3 (shell minus the exact pocket), watertight, binary STL 84+50n bytes; stored tool auto-sized to a 2x1 bin, clearance-grown pocket, volume 76453.3414 mm3 (lip+magnets shell minus the exact pocket); two tools nested into a 3x1 bin at rotation 0 each; a stored finger hole (cylinder r3) cut a 565.8 mm3 scoop and the bin stayed watertight" > $out
         '';
   };
 }

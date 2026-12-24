@@ -1172,3 +1172,17 @@ legacy positions); padding kept; 63 workspace tests; clippy clean; gate green.
 **Out of scope:** the legacy container-size optimiser, finger-hole footprints in the packer.
 **Size:** L. **Depends:** R6.
 **Landing:** branch `rust-foundation` only; `main` untouched; nothing pushed.
+
+## R8 — Finger holes
+
+**Goal:** the scoop that lets a finger lift a tool, in all seven legacy shapes.
+**Deliverables:** `geom/src/holes.rs` (the seven cutters, `sphere_dish_depth`,
+`resolve_depth`, `make_finger_holes`); `spec.rs` `FingerHole`/`FingerHoleShape` and
+`Pocket.finger_holes`; `build_bin` cuts them; `bridge.rs` shifts them with the outline;
+store migration 4 (`finger_holes` JSON); API accepts them on create.
+**Acceptance:** all seven shapes cut the legacy volumes to 1e-3; 74 workspace tests;
+clippy clean; gate green; smoke cuts a radius-3 scoop and the bin stays watertight.
+**Out of scope:** finger channels, finger-hole chamfers, hole footprints in the packer.
+**Size:** M. **Depends:** R5, R6.
+
+**Landing:** branch `rust-foundation` only; `main` untouched; nothing pushed.
