@@ -12,7 +12,7 @@ become bins, foam cut sheets and CAD parts.
 
 | Path | Holds | Docs |
 | --- | --- | --- |
-| `backend/` | Rust workspace: `core` (rules), `store` (SQLite), `api` (axum + binary) | `backend/README.md`, `backend/docs/design.md` |
+| `backend/` | Rust workspace: `core` (rules), `geom` (bin solids), `store` (SQLite), `api` (axum + binary) | `backend/README.md`, `backend/docs/design.md` |
 | `ui/` | Svelte 5 + Vite SPA, built static and served by the backend | `ui/README.md`, `ui/docs/design.md` |
 | `nix/` | per-system flake modules | `ARCHITECTURE.md` |
 | `openspec/` | changes and live specs | `AGENTS.md` |
@@ -52,6 +52,7 @@ flake.nix                 inputs (nixpkgs, flake-parts, crane, git-hooks, treefm
 backend/                  cargo workspace
   Cargo.toml  Cargo.lock
   crates/core/            sporvaerk-core: pure rules, f64 + serde, no I/O
+  crates/geom/            sporvaerk-geom: Gridfinity shell, lip, magnets, pockets → STL
   crates/store/           sporvaerk-store: sqlite, schema, migrations
   crates/api/             sporvaerk-api: axum router + the `sporvaerk` binary
   docs/design.md          boundaries, schema, cache model

@@ -3,17 +3,19 @@
 ## Boundaries
 
 ```
-            ┌──────────────────────────────────────────┐
-            │ sporvaerk-api  (axum, HTTP, errors)      │
-            └───────────────┬─────────────┬────────────┘
-                            │             │
-              rules         │             │  rows
-                            ▼             ▼
-            ┌────────────────────┐   ┌────────────────────┐
-            │ sporvaerk-core     │   │ sporvaerk-store    │
-            │ f64 + serde only   │   │ sqlite + migrations│
-            └────────────────────┘   └────────────────────┘
+            ┌───────────────────────────────────────────────┐
+            │ sporvaerk-api  (axum, HTTP, errors)           │
+            └───────┬───────────────┬───────────────┬───────┘
+                    │ rules         │ solids        │ rows
+                    ▼               ▼               ▼
+            ┌──────────────┐ ┌──────────────┐ ┌──────────────────┐
+            │ sporvaerk-core│◄│ sporvaerk-geom│ │ sporvaerk-store  │
+            │ f64 + serde   │ │ manifold-rust │ │ sqlite + migr.   │
+            └──────────────┘ └──────────────┘ └──────────────────┘
 ```
+
+`geom` depends on `core` for the band/depth rules and on `manifold-rust` (pure Rust, no
+native build step) for the solids; `core` depends on neither.
 
 `core` does not know a database exists. `store` does not know a depth exists. `api` is the
 only crate that knows both, and it holds no rule of its own: a number in a response comes
@@ -27,6 +29,24 @@ from calling `core`.
 | depth step | `core::quantise_depth_up` | `depths_round_up_to_the_step` |
 | floor + clamp | `core::clamp_pocket_depth` | `the_pocket_floor_is_five_millimetres_and_the_bin_maximum_clamps` |
 | precedence | `core::resolve_pocket_depth` | `an_override_wins_over_the_measured_thickness_and_the_bin_default` |
+| depth bands | `core::depth_bands`, `merge_bands`, `cap_bands` | `a_profile_becomes_bands_between_the_station_midpoints` |
+| Gridfinity shell / lip / magnets | `geom::shell` | `the_shell_matches_the_legacy_generator`, `the_lip_and_magnets_match_the_legacy_generator` |
+| pocket winding after the y-mirror | `geom::pocket::pocket_section` | `a_flat_pocket_matches_the_legacy_generator` (+ red proof) |
+| depth-banded pocket | `geom::pocket::profile_bands`, `pocket_cutter` | `a_profiled_pocket_matches_the_legacy_generator` |
+| binary STL | `geom::stl::binary_stl` | `the_binary_stl_is_well_formed_and_closed` |
+
+## Geometry parity
+
+The legacy Python generator's volumes are the oracle. Rust must reproduce them for the same
+spec (2×1×4 bin, 40×20 mm pocket at layout (42, 21)):
+
+| Case | Legacy volume (mm³) | Rust test |
+| --- | --- | --- |
+| shell, no lip, no magnets | 93826.2506 | `the_shell_matches_the_legacy_generator` |
+| lip + magnets | 94933.3414 | `the_lip_and_magnets_match_the_legacy_generator` |
+| flat pocket, depth 20 | 77826.2938 | `a_flat_pocket_matches_the_legacy_generator` |
+| depth override 10 | 85826.2722 | `a_depth_override_matches_the_legacy_generator` |
+| profile 20→8 mm, step 0.1 | 80226.2873 | `a_profiled_pocket_matches_the_legacy_generator` |
 
 ## Errors
 

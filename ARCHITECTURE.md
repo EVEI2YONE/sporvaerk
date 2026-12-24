@@ -112,7 +112,8 @@ a slicing UI (existing slicers), photo processing beyond what the tracers do.
 
 ```
 backend/crates/
-  core/    pure rules: depth_at, quantise_depth_up, clamp_pocket_depth, resolve_pocket_depth
+  core/    pure rules: depth_at, quantise_depth_up, clamp_pocket_depth, depth_bands, cap_bands
+  geom/    Gridfinity shell, lip, magnets, pockets (flat and depth-banded), binary STL
   store/   sqlite: Store, StoreError, MIGRATIONS (PRAGMA user_version)
   api/     axum: router(state), router_with_ui(state, dir), ApiError, the `sporvaerk` binary
 ui/        Svelte 5 + Vite SPA: builds to dist/, served by the binary with --ui-dir
@@ -140,5 +141,5 @@ lockfile, then the workspace), so a source edit never recomputes a dependency.
 | `packages.ui-pnpm-deps` | the pnpm dependency tree (`fetchPnpmDeps`, pinned by the lockfile) |
 | `checks.ui-tests` | vitest over `ui/src/lib` |
 | `checks.ui-build` | the built bundle carries the app shell and the API URLs |
-| `checks.backend-smoke` | the packaged binary over a real SQLite file, API only then with `--ui-dir`: health, create, profile, read-back, delete, 404; UI served with SPA fallback |
+| `checks.backend-smoke` | the packaged binary over a real SQLite file, API only then with `--ui-dir`: health, create, profile, read-back, delete, 404; UI served with SPA fallback; `POST /api/bins/generate` returns a watertight binary STL whose volume matches the legacy generator (77826.2938 mm³) |
 | `checks.pre-commit`, `checks.treefmt` | formatters and hooks |

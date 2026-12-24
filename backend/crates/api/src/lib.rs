@@ -10,6 +10,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use sporvaerk_core::station_depth;
+use sporvaerk_geom::{BinSpec, Pocket, build_bin};
 use sporvaerk_store::{Station, Store, StoreError};
 use std::path::{Component, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -205,6 +206,43 @@ async fn set_profile(
     }))
 }
 
+/// A bin to generate: the spec plus the pockets to cut.
+#[derive(Deserialize)]
+pub struct GenerateBin {
+    #[serde(flatten)]
+    pub spec: BinSpec,
+    #[serde(default)]
+    pub pockets: Vec<Pocket>,
+}
+
+/// Generate a Gridfinity bin and return it as a binary STL. The headers carry what was
+/// proven about the solid: its volume, its triangle count and whether the mesh is closed.
+async fn generate_bin(Json(body): Json<GenerateBin>) -> Result<Response, ApiError> {
+    if body.spec.grid_x <= 0.0 || body.spec.grid_y <= 0.0 || body.spec.height_units <= 0.0 {
+        return Err(ApiError::Conflict(
+            "grid_x, grid_y and height_units must be positive".into(),
+        ));
+    }
+    let bin =
+        build_bin(&body.spec, &body.pockets).map_err(|e| ApiError::Internal(e.to_string()))?;
+    let stl = bin.stl().map_err(|e| ApiError::Internal(e.to_string()))?;
+    let headers = [
+        ("content-type", "model/stl".to_string()),
+        ("x-sporvaerk-volume-mm3", format!("{:.4}", bin.volume())),
+        ("x-sporvaerk-triangles", bin.num_tri().to_string()),
+        ("x-sporvaerk-watertight", bin.is_watertight().to_string()),
+    ];
+    let mut res = stl.into_response();
+    for (k, v) in headers {
+        if let Ok(name) = axum::http::HeaderName::from_bytes(k.as_bytes())
+            && let Ok(value) = axum::http::HeaderValue::from_str(&v)
+        {
+            res.headers_mut().insert(name, value);
+        }
+    }
+    Ok(res)
+}
+
 /// The API routes. Split out so the server can add a UI on top of them.
 pub fn api_router(state: AppState) -> Router {
     Router::new()
@@ -212,6 +250,7 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/tools", get(list_tools).post(create_tool))
         .route("/api/tools/{id}", get(get_tool).delete(delete_tool))
         .route("/api/tools/{id}/thickness-profile", post(set_profile))
+        .route("/api/bins/generate", post(generate_bin))
         .with_state(state)
 }
 
@@ -520,5 +559,81 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn a_generated_bin_is_an_stl_with_its_volume_and_watertightness_reported() {
+        let app = app();
+        let body = serde_json::json!({
+            "grid_x": 2.0, "grid_y": 1.0, "height_units": 4.0,
+            "magnets": false, "stacking_lip": false,
+            "pockets": [{
+                "points": [
+                    {"x": 22.0, "y": 11.0}, {"x": 62.0, "y": 11.0},
+                    {"x": 62.0, "y": 31.0}, {"x": 22.0, "y": 31.0}
+                ]
+            }]
+        });
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/generate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers().get("content-type").unwrap().to_str().unwrap(),
+            "model/stl"
+        );
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-watertight")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "true"
+        );
+        let volume: f64 = res
+            .headers()
+            .get("x-sporvaerk-volume-mm3")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        // the legacy generator's volume for this bin and pocket (40 x 20 mm, 20 mm deep)
+        assert!((volume - 77826.2938).abs() < 0.05, "volume {volume}");
+        let tri_header = res
+            .headers()
+            .get("x-sporvaerk-triangles")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        assert!(bytes.len() > 84);
+        let tri_count = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]);
+        assert_eq!(tri_count.to_string(), tri_header);
+        assert_eq!(bytes.len(), 84 + tri_count as usize * 50);
+    }
+
+    #[tokio::test]
+    async fn a_bin_with_a_non_positive_grid_is_refused() {
+        let app = app();
+        let body = serde_json::json!({"grid_x": 0.0, "grid_y": 1.0, "height_units": 4.0});
+        let res = app
+            .oneshot(
+                Request::post("/api/bins/generate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
     }
 }

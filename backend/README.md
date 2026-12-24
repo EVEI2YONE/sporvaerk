@@ -5,6 +5,7 @@ The Rust backend: a cargo workspace of three crates. Domain docs live here, besi
 | Crate | Path | Owns |
 | --- | --- | --- |
 | `sporvaerk-core` | `crates/core` | domain types and the pure rules (pocket depth, step, clamps) |
+| `sporvaerk-geom` | `crates/geom` | Gridfinity bin solids: shell, lip, magnets, pockets, binary STL |
 | `sporvaerk-store` | `crates/store` | SQLite, the schema and its migrations |
 | `sporvaerk-api` | `crates/api` | the HTTP surface and the `sporvaerk` binary |
 
@@ -14,11 +15,14 @@ See `docs/design.md` for the boundaries, the schema and the cache model.
 
 ```bash
 nix develop              # or: direnv allow, once
-cargo test --locked      # 16 tests across the three crates
+cargo test --locked      # 28 tests across the four crates
 cargo clippy --all-targets
 cargo fmt --all
 cargo run -- --port 8787 --db sporvaerk.db
 curl http://127.0.0.1:8787/health
+curl -sS -D - -o bin.stl -X POST http://127.0.0.1:8787/api/bins/generate \
+  -H 'content-type: application/json' \
+  -d '{"grid_x":2,"grid_y":1,"height_units":4,"magnets":false,"stacking_lip":false}'
 ```
 
 The binary takes `--port` (`0` asks the kernel for a free port and prints the bound one),

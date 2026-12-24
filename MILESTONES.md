@@ -1117,3 +1117,18 @@ gains the UI-served stage; change `r3-ui-foundation`.
 0 errors and 0 warnings; disabling the SPA fallback fails the api test.
 **Size:** M. **Depends:** R1 (the API routes it calls).
 **Landing:** branch `rust-foundation` only; `main` untouched; nothing pushed or deployed.
+
+## R4 — Bin geometry (sporvaerk-core + sporvaerk-geom)
+
+**Goal:** a Rust bin generator: Gridfinity shell, stacking lip, magnet holes, flat pockets and
+depth-banded pockets, as a pure-Rust solid that matches the legacy Python generator's volumes.
+**Deliverables:** `backend/crates/core` (`Band`, `depth_bands`, `merge_bands`, `cap_bands`);
+`backend/crates/geom` (`shell.rs`, `pocket.rs`, `stl.rs`, `spec.rs`, `lib.rs`);
+`POST /api/bins/generate`; `checks.backend-smoke` geometry stage; change `r4-geometry`;
+`openspec/specs/geometry/spec.md` (4 requirements).
+**Acceptance:** `cargo test -p sporvaerk-geom` 6 parity tests pass; `cargo test --workspace`
+28 passed; `nix flake check --keep-going -L` prints `all checks passed!`; the smoke line names
+the bin STL (volume 77826.2938, watertight, 84+50n bytes); removing the winding normalisation
+fails 3 pocket tests.
+**Size:** M. **Depends:** R1 (crates), R3 (workspace layout).
+**Landing:** branch `rust-foundation` only; `main` untouched; nothing pushed.

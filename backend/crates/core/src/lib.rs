@@ -59,6 +59,92 @@ pub fn resolve_pocket_depth(
     clamp_pocket_depth(base, max_depth)
 }
 
+/// The default depth step: 0.1 mm for a printer; raise it to the foam knife's pass.
+pub const DEPTH_BAND_STEP_MM: f64 = 0.1;
+
+/// Stations thinner than this measured nothing: they carry no band.
+pub const MIN_STATION_THICKNESS_MM: f64 = 0.1;
+
+/// One cuttable depth band: between `u0` and `u1` along the profile axis the pocket is cut
+/// to `depth_mm`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Band {
+    pub u0: f64,
+    pub u1: f64,
+    pub depth_mm: f64,
+}
+
+/// The pocket depth every station asks for, as bands between neighbouring stations.
+///
+/// `depth(u) = (t_max + t(u)) / 2` rounded up to `step`; the band edges are the midpoints
+/// between stations, and the first and last band are open by half a station gap so the
+/// outline is covered whole. Adjacent bands of equal depth merge into one level. No depth
+/// exceeds `t_max`.
+pub fn depth_bands(stations: &[ThicknessStation], t_max: f64, step: f64) -> Vec<Band> {
+    if stations.is_empty() {
+        return Vec::new();
+    }
+    let values: Vec<f64> = stations.iter().map(|s| s.thickness_mm.min(t_max)).collect();
+    let us: Vec<f64> = stations.iter().map(|s| s.u).collect();
+    let (first_gap, last_gap) = if us.len() > 1 {
+        (us[1] - us[0], us[us.len() - 1] - us[us.len() - 2])
+    } else {
+        (1.0, 1.0)
+    };
+    let mut edges = vec![us[0] - first_gap / 2.0];
+    for i in 0..us.len().saturating_sub(1) {
+        edges.push((us[i] + us[i + 1]) / 2.0);
+    }
+    edges.push(us[us.len() - 1] + last_gap / 2.0);
+
+    let mut bands: Vec<Band> = Vec::new();
+    for (i, v) in values.iter().enumerate() {
+        let depth = quantise_depth_up((t_max + v) / 2.0, step);
+        let (u0, u1) = (edges[i], edges[i + 1]);
+        if let Some(last) = bands.last_mut()
+            && (last.depth_mm - depth).abs() < 1e-9
+        {
+            last.u1 = u1;
+            continue;
+        }
+        bands.push(Band {
+            u0,
+            u1,
+            depth_mm: depth,
+        });
+    }
+    bands
+}
+
+/// Merge adjacent bands that ended up at the same depth (after clamping).
+pub fn merge_bands(bands: &[Band]) -> Vec<Band> {
+    let mut merged: Vec<Band> = Vec::new();
+    for b in bands {
+        if let Some(last) = merged.last_mut()
+            && (last.depth_mm - b.depth_mm).abs() < 1e-9
+        {
+            last.u1 = b.u1;
+            continue;
+        }
+        merged.push(*b);
+    }
+    merged
+}
+
+/// Cap every band at the pocket ceiling, keeping the 5 mm floor: the flat pocket's own rules.
+pub fn cap_bands(bands: &[Band], ceiling: f64, step: f64) -> Vec<Band> {
+    merge_bands(
+        &bands
+            .iter()
+            .map(|b| Band {
+                u0: b.u0,
+                u1: b.u1,
+                depth_mm: ceiling.min(5.0_f64.max(quantise_depth_up(b.depth_mm, step))),
+            })
+            .collect::<Vec<_>>(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,5 +201,96 @@ mod tests {
         );
         assert_eq!(resolve_pocket_depth(None, Some(9.5), 20.0, 21.0), 9.5);
         assert_eq!(resolve_pocket_depth(None, None, 20.0, 21.0), 20.0);
+    }
+
+    #[test]
+    fn a_profile_becomes_bands_between_the_station_midpoints() {
+        // 0 mm: 33 thick, 50 mm: 13 thick, 100 mm: 13 thick, step 2 mm.
+        let stations = vec![
+            ThicknessStation {
+                u: 0.0,
+                thickness_mm: 33.0,
+            },
+            ThicknessStation {
+                u: 50.0,
+                thickness_mm: 13.0,
+            },
+            ThicknessStation {
+                u: 100.0,
+                thickness_mm: 13.0,
+            },
+        ];
+        let bands = depth_bands(&stations, 33.0, 2.0);
+        // (33+33)/2 = 33 -> 34; (33+13)/2 = 23 -> 24; the last two stations merge.
+        assert_eq!(bands.len(), 2);
+        assert_eq!(bands[0].depth_mm, 34.0);
+        assert_eq!(bands[0].u0, -25.0);
+        assert_eq!(bands[0].u1, 25.0);
+        assert_eq!(bands[1].depth_mm, 24.0);
+        assert_eq!(bands[1].u1, 125.0);
+    }
+
+    #[test]
+    fn one_station_is_one_band_a_millimetre_wide() {
+        let stations = vec![ThicknessStation {
+            u: 10.0,
+            thickness_mm: 20.0,
+        }];
+        let bands = depth_bands(&stations, 20.0, 0.1);
+        assert_eq!(bands.len(), 1);
+        assert_eq!(bands[0].depth_mm, 20.0);
+        assert_eq!((bands[0].u0, bands[0].u1), (9.5, 10.5));
+    }
+
+    #[test]
+    fn bands_never_exceed_t_max_and_merge_when_equal() {
+        let stations = vec![
+            ThicknessStation {
+                u: 0.0,
+                thickness_mm: 40.0,
+            },
+            ThicknessStation {
+                u: 10.0,
+                thickness_mm: 20.0,
+            },
+        ];
+        let bands = depth_bands(&stations, 20.0, 0.1);
+        // both clamp to t_max: one band at 20 mm, never deeper
+        assert_eq!(bands.len(), 1);
+        assert_eq!(bands[0].depth_mm, 20.0);
+    }
+
+    #[test]
+    fn an_override_caps_every_band_and_a_shallow_band_keeps_the_five_millimetre_floor() {
+        let stations = vec![
+            ThicknessStation {
+                u: 0.0,
+                thickness_mm: 33.0,
+            },
+            ThicknessStation {
+                u: 50.0,
+                thickness_mm: 13.0,
+            },
+        ];
+        let bands = depth_bands(&stations, 33.0, 0.1);
+        let capped = cap_bands(&bands, 12.0, 0.1);
+        assert!(capped.iter().all(|b| b.depth_mm <= 12.0));
+        // the ceiling is the physical maximum: it wins even below the 5 mm floor, and
+        // equal capped bands merge into one level
+        let capped_low = cap_bands(&bands, 3.0, 0.1);
+        assert!(capped_low.iter().all(|b| b.depth_mm == 3.0));
+        assert_eq!(capped_low.len(), 1);
+        // a generous ceiling leaves the 5 mm floor in charge of a shallow band
+        let shallow = depth_bands(
+            &[ThicknessStation {
+                u: 0.0,
+                thickness_mm: 1.0,
+            }],
+            1.0,
+            0.1,
+        );
+        let floored = cap_bands(&shallow, 100.0, 0.1);
+        assert_eq!(floored.len(), 1);
+        assert_eq!(floored[0].depth_mm, 5.0);
     }
 }

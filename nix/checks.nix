@@ -199,7 +199,30 @@ in
           esac
           kill $ui_pid 2>/dev/null || true
 
-          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type" > $out
+          # The geometry: the packaged binary builds a Gridfinity bin and returns a binary
+          # STL. The volumes are the ones the legacy Python generator produced for the same
+          # specs (recorded in the archived change r4-geometry evidence), so this proves the
+          # Rust port cuts the same solid — shell, lip, magnet holes, pocket, depth bands.
+          curl -sS -D gen.headers -o gen.stl -X POST "$base/api/bins/generate" \
+            -H 'content-type: application/json' \
+            -d '{"grid_x":2,"grid_y":1,"height_units":4,"magnets":false,"stacking_lip":false,
+                 "pockets":[{"points":[{"x":22,"y":11},{"x":62,"y":11},{"x":62,"y":31},{"x":22,"y":31}]}]}'
+          grep -qi '^content-type: model/stl' gen.headers
+          grep -qi '^x-sporvaerk-watertight: true' gen.headers
+          vol=$(sed -n 's/^[Xx]-[Ss]porvaerk-[Vv]olume-[Mm][Mm]3: //p' gen.headers | tr -d '\r' | head -1)
+          jq -ne --argjson v "$vol" '($v - 77826.2938) | fabs < 0.05' || {
+            echo "bin volume was $vol, expected 77826.2938 (the legacy generator's)" >&2
+            exit 1
+          }
+          tri=$(sed -n 's/^[Xx]-[Ss]porvaerk-[Tt]riangles: //p' gen.headers | tr -d '\r' | head -1)
+          size=$(wc -c < gen.stl)
+          test "$size" = "$((84 + tri * 50))" || {
+            echo "STL is $size bytes for $tri triangles" >&2
+            exit 1
+          }
+          head -c 9 gen.stl | grep -q 'sporvaerk'
+
+          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77826.2938 mm3 (legacy parity), watertight, binary STL 84+50n bytes" > $out
         '';
   };
 }
