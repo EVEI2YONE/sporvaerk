@@ -53,3 +53,9 @@ it later as a pinned input.
 - crane's `buildDepsOnly` needs `pname` and `version` (or a root `Cargo.toml` carrying
   `package.name`), otherwise it warns about inferring the crate name — a warning `nix flake check`
   still passes but the build prints. Set both in the shared args.
+- `shellHook` is eval'd by nix-direnv (`.direnv/flake-profile-<hash>.rc`: `eval "${shellHook:-}"`)
+  in the shell that entered the directory, not in bash. A bash braced group `{ …; } >&2` is a
+  parse error in some fish versions on every `cd`. Keep the hook ONE command word — a
+  `writeShellApplication` path, optionally `|| true` — and let `checks.devshell-hook` enforce
+  it: fish 4.9 accepts what fish 3.7.1 rejects, so `fish --no-execute` on the installed fish
+  alone is not proof.
