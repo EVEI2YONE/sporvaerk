@@ -46,3 +46,11 @@
 | Live, refusals | `POST /smooth {"level":1.5}` and `-0.1` | both HTTP 409 |
 | Live, to-tool | `/smooth 0.75` then `/to-tool` | `smoothed=false`, `smooth_level=0.75`, `outline_pts=123` (the level-0.75 ring exactly) |
 | Gate | `nix flake check --keep-going` | `all checks passed!` (6 flake checks: treefmt, pre-commit, openspec, backend-smoke, ui-build, ui-tests) |
+
+| Rule in core | `cargo test -p sporvaerk-core -p sporvaerk-geom` | core 28, geom 17 passed |
+| Trace contours + smoothing levels | `cargo test -p sporvaerk-trace` | 41 passed |
+| Store level column | `cargo test -p sporvaerk-store` | 22 passed |
+| API trace/smooth/to-tool | `cargo test -p sporvaerk-api` | 27 passed |
+| UI slider + tests | `pnpm test` / `pnpm check` | 51 passed / 0 errors, 0 warnings |
+| Gate | `nix flake check --keep-going` | all checks passed |
+| Live, owner photo | trace level .5 → 189 pts 56.9 × 198.5 mm; `/smooth` 0 → 382 pts 57.4 × 198.7 mm; `/smooth` 1.0 → 87 pts 56.3 × 198.3 mm; stored outline = 87 pts, level 1.0 | measured |
