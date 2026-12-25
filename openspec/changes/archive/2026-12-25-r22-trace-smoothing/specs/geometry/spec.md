@@ -5,9 +5,8 @@
 An outline MAY be smoothed: the ring reduced by Douglas-Peucker at `0.3 + level * 1.2` mm,
 Chaikin-subdivided three times with corner influence bounded to 2 mm, then cleaned at
 0.05 mm; the fit clearance MUST be grown after that, never before. The smoothing MUST be
-selectable (default smoothed, level 0.5), and a ring of 8 points or fewer MUST be left alone.
-An outline with smoothing off MUST keep its vertices exactly. The smoothing rule lives in
-`sporvaerk-core` so the tracer and the pocket share it.
+selectable (default smoothed, level 0.5), a ring of 8 points or fewer MUST be left alone, and
+an outline with smoothing off MUST keep its vertices exactly.
 
 #### Scenario: Smoothing a rectangle gives a rounded sixteen-point ring
 

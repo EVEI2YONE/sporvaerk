@@ -5,11 +5,9 @@
 The tracing crate MUST decode a jpeg or png photo, find the sheet, scale it from the sheet's
 known size (a perspective warp to a top-down 10 px/mm image) or from a two-point reference
 length in millimetres, run the ONNX saliency model over the corrected photo, trace the mask's
-borders, and return outlines in millimetres centred on each outline's bounding box, with
-interior holes kept. It MUST drop regions under the minimum area (150 mm², capped at 5000 px)
-and smooth each ring at the caller's level (0..1, default 0.5) with the pocket's own smoothing
-rule — Douglas-Peucker at `0.3 + level * 1.2` mm, Chaikin with corner influence bounded to
-2 mm, three iterations, a 0.05 mm clean.
+borders, and return outlines in millimetres centred on each outline's bounding box, interior
+holes kept. It MUST drop regions under the minimum area (150 mm², capped at 5000 px) and
+smooth each ring at the caller's level.
 
 #### Scenario: A sheet's four corners give the scale
 
@@ -32,9 +30,16 @@ rule — Douglas-Peucker at `0.3 + level * 1.2` mm, Chaikin with corner influenc
 - **WHEN** a 20×200 px dark tool lies on a bright sheet in the photo
 - **THEN** the detected sheet still spans the whole sheet, not the larger half
 
+### Requirement: A mask ring is smoothed at a caller's level
+
+The tracing crate MUST smooth each traced ring in millimetres with the pocket's own rule at a
+level in 0..1 (default 0.5): Douglas-Peucker at `0.3 + level * 1.2` mm, Chaikin support points
+2 mm in from each corner, three Chaikin iterations, and a 0.05 mm clean. A finer level keeps
+more points; the smoothed ring MUST stay centred on its bounding box.
+
 #### Scenario: The smoothing level sets how many corners the ring keeps
 
-- **WHEN** a mask ring with 1 px sawtooth steps is traced at level 0 and at level 1
+- **WHEN** a mask ring with sawtooth steps is traced at level 0 and at level 1
 - **THEN** the level-1 outline has fewer points than the level-0 outline, and both stay centred
 
 ### Requirement: A scaled trace runs the model and stores an outline
