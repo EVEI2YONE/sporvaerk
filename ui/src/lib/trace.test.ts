@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   clampPoint,
+  formatSeconds,
+  largestOutline,
   cornersFromPairs,
   cornersToPairs,
   fitDistance,
@@ -139,5 +141,26 @@ describe('the 3D view numbers', () => {
     expect(gridFor(100)).toEqual({ size: 400, divisions: 40, step: 10 });
     expect(gridFor(1000).size).toBeGreaterThanOrEqual(4000);
     expect(gridFor(1000).divisions).toBe(gridFor(1000).size / 10);
+  });
+});
+
+describe('choosing a candidate and timing a trace', () => {
+  it('picks the largest candidate, not the first', () => {
+    const o = (w: number, h: number): TracedOutline => ({
+      points: [],
+      holes: [],
+      origin_mm: [0, 0],
+      width_mm: w,
+      height_mm: h,
+    });
+    expect(largestOutline([o(7.7, 7.7), o(96.1, 138.2), o(20, 20)])).toBe(1);
+    expect(largestOutline([o(10, 10)])).toBe(0);
+    expect(largestOutline([])).toBe(null);
+  });
+
+  it('formats a duration in seconds to one decimal', () => {
+    expect(formatSeconds(24300)).toBe('24.3 s');
+    expect(formatSeconds(0)).toBe('0.0 s');
+    expect(formatSeconds(-5)).toBe('0.0 s');
   });
 });

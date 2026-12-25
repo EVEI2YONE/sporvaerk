@@ -6,6 +6,8 @@
     cornersToPairs,
     insetQuad,
     orderCorners,
+    formatSeconds,
+    largestOutline,
     outlinePaths,
     polygonPoints,
   } from '../lib/trace';
@@ -81,6 +83,41 @@
   let wrapEl = $state<HTMLElement | undefined>();
   let panning = $state(false);
   let wrapWidth = $state(0);
+  let listEl = $state<HTMLElement | undefined>();
+  // The pane shows the photo being scaled, or the rectified result once a trace has landed.
+  let view = $state<'photo' | 'result'>('photo');
+
+  // How long the last trace took, as the UI saw it (the API does not report it).
+  let traceMs = $state<number | null>(null);
+  let traceStamp = $state(0);
+
+  let traceStartedAt: number | null = null;
+  // The previous `traced` object identity: a new one means a new trace landed.
+  let seenTraced: Traced | null = null;
+
+  // A successful trace brings the candidate list into view and records its duration.
+  $effect(() => {
+    const t = traced;
+    if (!t) {
+      traceMs = null;
+      traceStamp = 0;
+      seenTraced = null;
+      return;
+    }
+    if (t === seenTraced) return;
+    seenTraced = t;
+    view = 'result';
+    if (traceStartedAt !== null) {
+      traceMs = performance.now() - traceStartedAt;
+      traceStartedAt = null;
+      traceStamp += 1;
+    }
+  });
+
+  function runTrace(modelId: string) {
+    traceStartedAt = performance.now();
+    ontrace(modelId);
+  }
 
   // A new upload seeds the handles from what the backend detected and resets the view.
   $effect(() => {
@@ -282,6 +319,7 @@
     if (corners.length !== 4) return;
     const ordered = orderCorners(corners);
     corners = ordered;
+    view = 'photo';
     onsheet(cornersToPairs(ordered), paper);
   }
 
@@ -289,6 +327,7 @@
     if (!refStart || !refEnd) return;
     const mm = Number(refLength);
     if (!Number.isFinite(mm) || mm <= 0) return;
+    view = 'photo';
     onreference([refStart.x, refStart.y], [refEnd.x, refEnd.y], mm);
   }
 
@@ -315,6 +354,7 @@
   function ringOf(o: TracedOutline): string[] {
     return outlinePaths(o);
   }
+
 </script>
 
 <section class="step">
@@ -337,7 +377,7 @@
               Caliper measure
             </button>
           </div>
-          <div class="zoom">
+          <div class="zoom" hidden={view === 'result' && !!traced && !!correctedUrl}>
             <button onclick={zoomOut} disabled={zoom.scale <= 1} title="Zoom out" data-testid="zoom-out">−</button>
             <span class="zoom-level" data-testid="zoom-level">{zoomPercent}%</span>
             <button onclick={zoomIn} disabled={zoom.scale >= 8} title="Zoom in" data-testid="zoom-in">+</button>
@@ -347,86 +387,126 @@
           </div>
         </div>
 
+        {#if traced && correctedUrl}
+          <div class="result-tabs">
+            <button class={view === 'result' ? 'active' : ''} onclick={() => (view = 'result')} data-testid="tab-result">
+              Result
+            </button>
+            <button class={view === 'photo' ? 'active' : ''} onclick={() => (view = 'photo')} data-testid="tab-photo">
+              Adjust the scale
+            </button>
+          </div>
+        {/if}
+        {#if traced && correctedUrl && view === 'result'}
+          <div class="result-here">
+            <div class="wrap corrected" data-testid="corrected-wrap">
+              <img src={correctedUrl} alt="" data-testid="corrected-img" />
+              <svg
+                viewBox="0 0 {traced.photo_mm[0]} {traced.photo_mm[1]}"
+                preserveAspectRatio="none"
+                class="overlay"
+              >
+                {#each traced.outlines as o, i (i)}
+                  {#each ringOf(o) as d, k (k)}
+                    <path
+                      d={d}
+                      class={picked === i ? 'chosen' : ''}
+                      stroke={picked === i ? '#7ab8ff' : '#ffb74d'}
+                      stroke-width={picked === i ? 1.2 : 0.6}
+                      fill={picked === i ? 'rgba(122,184,255,0.18)' : 'none'}
+                      data-testid="result-ring-{i}-{k}"
+                    />
+                  {/each}
+                {/each}
+              </svg>
+            </div>
+            <p class="muted small note">
+              The sheet, rectified — {traced.photo_mm[0].toFixed(0)} × {traced.photo_mm[1].toFixed(0)} mm.
+              The blue ring is the candidate you picked.
+            </p>
+          </div>
+        {:else}
         <div
-          class="wrap {panning ? 'panning' : ''}"
-          bind:this={wrapEl}
-          data-testid="photo-wrap"
-          style="aspect-ratio: {uploaded.trace.width} / {uploaded.trace.height}"
-        >
-          <div class="stage" style="transform: {stageTransform(zoom)}">
-            <img src={photoUrl} alt="" draggable="false" />
-            <svg
-              viewBox="0 0 {uploaded.trace.width} {uploaded.trace.height}"
-              preserveAspectRatio="none"
-              class="overlay"
-            >
-              {#if mode === 'sheet' && sheetPolygon}
-                <polygon
-                  points={sheetPolygon}
-                  fill="rgba(122,184,255,0.12)"
-                  stroke="#7ab8ff"
-                  stroke-width={stroke}
-                />
-                {#each corners as c, i (i)}
+            class="wrap {panning ? 'panning' : ''}"
+            bind:this={wrapEl}
+            data-testid="photo-wrap"
+            style="aspect-ratio: {uploaded.trace.width} / {uploaded.trace.height}"
+          >
+            <div class="stage" style="transform: {stageTransform(zoom)}">
+              <img src={photoUrl} alt="" draggable="false" />
+              <svg
+                viewBox="0 0 {uploaded.trace.width} {uploaded.trace.height}"
+                preserveAspectRatio="none"
+                class="overlay"
+              >
+                {#if mode === 'sheet' && sheetPolygon}
+                  <polygon
+                    points={sheetPolygon}
+                    fill="rgba(122,184,255,0.12)"
+                    stroke="#7ab8ff"
+                    stroke-width={stroke}
+                  />
+                  {#each corners as c, i (i)}
+                    <circle
+                      cx={c.x}
+                      cy={c.y}
+                      r={hr}
+                      class="handle"
+                      role="slider"
+                      tabindex="0"
+                      aria-label="sheet corner {i + 1}"
+                      aria-valuenow={Math.round(c.x)}
+                      aria-valuemin={0}
+                      aria-valuemax={uploaded.trace.width}
+                      aria-valuetext="{Math.round(c.x)}, {Math.round(c.y)} px"
+                      stroke-width={handleStroke}
+                      onpointerdown={(e) => startDrag(e, { kind: 'corner', index: i })}
+                      onkeydown={(e) => nudge(e, { kind: 'corner', index: i })}
+                      data-testid="corner-{i}"
+                    />
+                  {/each}
+                {/if}
+                {#if mode === 'reference' && refStart && refEnd}
+                  <path d={caliperPath} stroke="#ffb74d" stroke-width={stroke * 1.3} fill="none" />
                   <circle
-                    cx={c.x}
-                    cy={c.y}
+                    cx={refStart.x}
+                    cy={refStart.y}
                     r={hr}
-                    class="handle"
+                    class="handle ref"
                     role="slider"
                     tabindex="0"
-                    aria-label="sheet corner {i + 1}"
-                    aria-valuenow={Math.round(c.x)}
+                    aria-label="caliper start"
+                    aria-valuenow={Math.round(refStart.x)}
                     aria-valuemin={0}
                     aria-valuemax={uploaded.trace.width}
-                    aria-valuetext="{Math.round(c.x)}, {Math.round(c.y)} px"
+                    aria-valuetext="{Math.round(refStart.x)}, {Math.round(refStart.y)} px"
                     stroke-width={handleStroke}
-                    onpointerdown={(e) => startDrag(e, { kind: 'corner', index: i })}
-                    onkeydown={(e) => nudge(e, { kind: 'corner', index: i })}
-                    data-testid="corner-{i}"
+                    onpointerdown={(e) => startDrag(e, { kind: 'ref', which: 'start' })}
+                    onkeydown={(e) => nudge(e, { kind: 'ref', which: 'start' })}
+                    data-testid="ref-start"
                   />
-                {/each}
-              {/if}
-              {#if mode === 'reference' && refStart && refEnd}
-                <path d={caliperPath} stroke="#ffb74d" stroke-width={stroke * 1.3} fill="none" />
-                <circle
-                  cx={refStart.x}
-                  cy={refStart.y}
-                  r={hr}
-                  class="handle ref"
-                  role="slider"
-                  tabindex="0"
-                  aria-label="caliper start"
-                  aria-valuenow={Math.round(refStart.x)}
-                  aria-valuemin={0}
-                  aria-valuemax={uploaded.trace.width}
-                  aria-valuetext="{Math.round(refStart.x)}, {Math.round(refStart.y)} px"
-                  stroke-width={handleStroke}
-                  onpointerdown={(e) => startDrag(e, { kind: 'ref', which: 'start' })}
-                  onkeydown={(e) => nudge(e, { kind: 'ref', which: 'start' })}
-                  data-testid="ref-start"
-                />
-                <circle
-                  cx={refEnd.x}
-                  cy={refEnd.y}
-                  r={hr}
-                  class="handle ref"
-                  role="slider"
-                  tabindex="0"
-                  aria-label="caliper end"
-                  aria-valuenow={Math.round(refEnd.x)}
-                  aria-valuemin={0}
-                  aria-valuemax={uploaded.trace.width}
-                  aria-valuetext="{Math.round(refEnd.x)}, {Math.round(refEnd.y)} px"
-                  stroke-width={handleStroke}
-                  onpointerdown={(e) => startDrag(e, { kind: 'ref', which: 'end' })}
-                  onkeydown={(e) => nudge(e, { kind: 'ref', which: 'end' })}
-                  data-testid="ref-end"
-                />
-              {/if}
-            </svg>
+                  <circle
+                    cx={refEnd.x}
+                    cy={refEnd.y}
+                    r={hr}
+                    class="handle ref"
+                    role="slider"
+                    tabindex="0"
+                    aria-label="caliper end"
+                    aria-valuenow={Math.round(refEnd.x)}
+                    aria-valuemin={0}
+                    aria-valuemax={uploaded.trace.width}
+                    aria-valuetext="{Math.round(refEnd.x)}, {Math.round(refEnd.y)} px"
+                    stroke-width={handleStroke}
+                    onpointerdown={(e) => startDrag(e, { kind: 'ref', which: 'end' })}
+                    onkeydown={(e) => nudge(e, { kind: 'ref', which: 'end' })}
+                    data-testid="ref-end"
+                  />
+                {/if}
+              </svg>
+            </div>
           </div>
-        </div>
+        {/if}
         <p class="muted small note">
           Scroll to zoom about the cursor · drag the photo to pan · drag a handle to move it, or
           focus it and nudge with the arrow keys (Shift = 10 px).
@@ -482,9 +562,36 @@
             <option value={m.id}>{m.label}</option>
           {/each}
         </select>
-        <button class="primary" onclick={() => ontrace(model)} disabled={busy || tracing || !scaled} data-testid="run-trace">
+        <button class="primary" onclick={() => runTrace(model)} disabled={busy || tracing || !scaled} data-testid="run-trace">
           {tracing ? 'Tracing…' : 'Trace the tool'}
         </button>
+        {#if traced}
+          <p class="trace-status" data-testid="trace-status">
+            {traced.model} · {outlineCount} candidate{outlineCount === 1 ? '' : 's'}
+            {#if traceMs !== null}· {formatSeconds(traceMs)}{/if}
+          </p>
+          <div class="candidates" bind:this={listEl}>
+            <span class="group-label">Pick the tool outline</span>
+            <ul>
+              {#each traced.outlines as o, i (i)}
+                <li>
+                  <button
+                    class={picked === i ? 'active' : ''}
+                    onclick={() => onpick(i)}
+                    data-testid="candidate-{i}"
+                  >
+                    <span>{o.width_mm.toFixed(1)} × {o.height_mm.toFixed(1)} mm</span>
+                    <span class="muted">
+                      {o.points.length} pts{o.holes.length > 0 ? ` · ${o.holes.length} hole(s)` : ''}
+                    </span>
+                  </button>
+                </li>
+              {:else}
+                <li class="muted">The model found nothing — try the other model.</li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
         {#if !scaled}
           <p class="muted small">Set the scale first.</p>
         {/if}
@@ -494,51 +601,6 @@
       </div>
     </div>
 
-    {#if traced}
-      <div class="result">
-        <div class="pane">
-          <h3>Outline over the corrected photo</h3>
-          {#if correctedUrl}
-            <div class="wrap corrected" data-testid="corrected-wrap">
-              <img src={correctedUrl} alt="" />
-              <svg viewBox="0 0 {traced.photo_mm[0]} {traced.photo_mm[1]}" preserveAspectRatio="none" class="overlay">
-                {#each traced.outlines as o, i (i)}
-                  {#each ringOf(o) as d, k (k)}
-                    <path
-                      d={d}
-                      class={picked === i ? 'chosen' : ''}
-                      stroke={picked === i ? '#7ab8ff' : '#ffb74d'}
-                      stroke-width={picked === i ? 1.2 : 0.6}
-                      fill={picked === i ? 'rgba(122,184,255,0.18)' : 'none'}
-                    />
-                  {/each}
-                {/each}
-              </svg>
-            </div>
-          {/if}
-          <p class="muted small">
-            {traced.model} · {traced.photo_mm[0].toFixed(0)} × {traced.photo_mm[1].toFixed(0)} mm ·
-            {outlineCount} candidate(s)
-          </p>
-        </div>
-
-        <div class="candidates">
-          <h3>Pick the tool outline</h3>
-          <ul>
-            {#each traced.outlines as o, i (i)}
-              <li>
-                <button class={picked === i ? 'active' : ''} onclick={() => onpick(i)} data-testid="candidate-{i}">
-                  <span>{o.width_mm.toFixed(1)} × {o.height_mm.toFixed(1)} mm</span>
-                  <span class="muted">{o.points.length} pts{o.holes.length > 0 ? ` · ${o.holes.length} hole(s)` : ''}</span>
-                </button>
-              </li>
-            {:else}
-              <li class="muted">The model found nothing — try the other model.</li>
-            {/each}
-          </ul>
-        </div>
-      </div>
-    {/if}
   {/if}
 </section>
 
@@ -552,12 +614,6 @@
   h2 {
     margin: 0 0 0.5rem;
     font-size: 1.05rem;
-  }
-  h3 {
-    margin: 0.75rem 0 0.5rem;
-    font-size: 0.9rem;
-    color: var(--muted);
-    font-weight: 500;
   }
   .muted {
     color: var(--muted);
@@ -574,14 +630,6 @@
     grid-template-columns: minmax(0, 1.4fr) minmax(220px, 1fr);
     gap: 1rem;
     align-items: start;
-  }
-  .result {
-    display: grid;
-    grid-template-columns: minmax(0, 1.4fr) minmax(220px, 1fr);
-    gap: 1rem;
-    align-items: start;
-    margin-top: 1rem;
-    border-top: 1px solid var(--line);
   }
   .pane {
     min-width: 0;
@@ -654,6 +702,32 @@
   .overlay path.chosen {
     fill: rgba(122, 184, 255, 0.18);
   }
+  .trace-status {
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.82rem;
+    margin: 0.1rem 0 0;
+  }
+  .candidates {
+    margin-top: 0.25rem;
+  }
+  .group-label {
+    display: block;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+  .candidates ul {
+    margin-top: 0.25rem;
+  }
+  .result-tabs {
+    display: flex;
+    gap: 0.4rem;
+    margin-bottom: 0.5rem;
+  }
+  .result-tabs button.active {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
   .handle {
     fill: rgba(122, 184, 255, 0.55);
     stroke: #fff;
@@ -724,8 +798,7 @@
     border-color: var(--accent);
   }
   @media (max-width: 900px) {
-    .grid,
-    .result {
+    .grid {
       grid-template-columns: 1fr;
     }
   }

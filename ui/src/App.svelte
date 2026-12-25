@@ -17,6 +17,7 @@
     type Uploaded,
   } from './lib/api';
   import { canJump, nextStep, prevStep, type FlowState, type Step } from './lib/flow';
+  import { largestOutline } from './lib/trace';
   import StepBar from './components/StepBar.svelte';
   import PhotoStep from './components/PhotoStep.svelte';
   import TraceStep from './components/TraceStep.svelte';
@@ -156,7 +157,8 @@
     traceError = null;
     try {
       traced = await tracePhoto(session.id, model);
-      picked = traced.outlines.length > 0 ? 0 : null;
+      // The largest candidate is the tool, not the speck beside it.
+      picked = largestOutline(traced.outlines);
       correctedRev += 1;
     } catch (e) {
       traceError = e instanceof Error ? e.message : String(e);

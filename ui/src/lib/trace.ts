@@ -131,3 +131,26 @@ export function viewPosition(
     }
   }
 }
+
+/**
+ * The strongest candidate's index: the largest by bounding-box area, or null when there are none.
+ * Keeps a stray speck from being picked over the tool.
+ */
+export function largestOutline(outlines: TracedOutline[]): number | null {
+  if (outlines.length === 0) return null;
+  let best = 0;
+  let bestArea = -1;
+  outlines.forEach((o, i) => {
+    const area = o.width_mm * o.height_mm;
+    if (area > bestArea) {
+      bestArea = area;
+      best = i;
+    }
+  });
+  return best;
+}
+
+/** "24.3 s" for a duration in milliseconds. */
+export function formatSeconds(ms: number): string {
+  return `${(Math.max(ms, 0) / 1000).toFixed(1)} s`;
+}
