@@ -1,0 +1,5 @@
+schema: spec-driven
+created: 2026-12-25
+goal: "A trace run does not leave gigabytes resident: the session does not
+  retain the CPU arena across runs, so a second trace with the same model does
+  not OOM-kill the server"

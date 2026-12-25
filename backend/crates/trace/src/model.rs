@@ -9,6 +9,7 @@
 
 use image::{GrayImage, RgbImage};
 use ndarray::Array4;
+use ort::execution_providers::CPUExecutionProvider;
 use ort::session::Session;
 use ort::session::builder::GraphOptimizationLevel;
 use std::collections::HashMap;
@@ -88,9 +89,19 @@ impl ModelSlot {
             .lock()
             .map_err(|_| "model lock poisoned".to_string())?;
         if guard.is_none() {
+            // The CPU arena keeps every buffer a run allocated until the session is
+            // dropped, so a second trace allocates on top of the first and the process is
+            // killed at the OOM ceiling (measured: BiRefNet peak 6.7 GB, RSS held at 6.7 GB
+            // between runs). Disabling it frees the run's buffers when the run ends; the
+            // peak a single run needs is unchanged.
+            let cpu = CPUExecutionProvider::default()
+                .with_arena_allocator(false)
+                .build();
             let session = Session::builder()
                 .map_err(|e| e.to_string())?
                 .with_optimization_level(GraphOptimizationLevel::Level3)
+                .map_err(|e| e.to_string())?
+                .with_execution_providers([cpu])
                 .map_err(|e| e.to_string())?
                 .commit_from_file(&self.path)
                 .map_err(|e| format!("cannot load {}: {e}", self.path.display()))?;
