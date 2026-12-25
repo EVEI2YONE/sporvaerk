@@ -279,6 +279,14 @@ export function smoothTrace(
   });
 }
 
+/** Store a hand-edited outline ring: the same frame `TracedOutline.points` uses. */
+export function saveTraceOutline(id: number, points: Point[]): Promise<TraceSession> {
+  return request<TraceSession>(`/api/traces/${id}/outline`, {
+    method: 'POST',
+    body: JSON.stringify({ points }),
+  });
+}
+
 /** Turn the trace session's stored outline into a stored tool. */
 export function traceToTool(
   id: number,

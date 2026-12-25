@@ -510,6 +510,20 @@ impl Store {
         Ok(())
     }
 
+    /// Replace a trace session's outline only, keeping its level, model and symmetry flag:
+    /// this is a manual point edit on the ring the trace answered.
+    pub fn set_trace_points(&mut self, id: i64, outline: &[Point]) -> Result<(), StoreError> {
+        let json = serde_json::to_string(outline).unwrap_or_else(|_| "[]".to_string());
+        let n = self.conn.execute(
+            "UPDATE traces SET outline = ?1 WHERE id = ?2",
+            rusqlite::params![json, id],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(id));
+        }
+        Ok(())
+    }
+
     /// Store the traced mask (PNG, the corrected photo's size) on a trace session.
     pub fn set_trace_mask(&mut self, id: i64, png: &[u8]) -> Result<(), StoreError> {
         let n = self.conn.execute(
@@ -933,6 +947,34 @@ mod tests {
         assert_eq!(read.model.as_deref(), Some("birefnet-v2"));
         assert!(matches!(
             store.set_trace_outline(99, &outline, 0.5, "birefnet-v2", false),
+            Err(StoreError::NotFound(99))
+        ));
+    }
+
+    #[test]
+    fn a_manual_point_edit_replaces_only_the_outline() {
+        let mut store = Store::open_in_memory().unwrap();
+        let trace = store.create_trace(&[1u8], 10, 10).unwrap();
+        let traced = vec![
+            Point { x: -10.0, y: -5.0 },
+            Point { x: 10.0, y: -5.0 },
+            Point { x: 10.0, y: 5.0 },
+            Point { x: -10.0, y: 5.0 },
+        ];
+        store
+            .set_trace_outline(trace.id, &traced, 0.75, "birefnet-v2", true)
+            .unwrap();
+        // move one vertex: a notch pulled in 2 mm
+        let mut edited = traced.clone();
+        edited[1] = Point { x: 8.0, y: -5.0 };
+        store.set_trace_points(trace.id, &edited).unwrap();
+        let read = store.get_trace(trace.id).unwrap();
+        assert_eq!(read.outline, edited);
+        assert_eq!(read.level, 0.75, "the level survives an edit");
+        assert_eq!(read.model.as_deref(), Some("birefnet-v2"));
+        assert!(read.symmetrize, "the symmetry flag survives an edit");
+        assert!(matches!(
+            store.set_trace_points(99, &edited),
             Err(StoreError::NotFound(99))
         ));
     }

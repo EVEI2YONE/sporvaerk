@@ -6,12 +6,14 @@
     generateBinForTool,
     listTools,
     maskPreviewUrl,
+    saveTraceOutline,
     setTraceReference,
     setTraceSheet,
     smoothTrace,
     tracePhoto,
     uploadTrace,
     type BinResult,
+    type Point,
     type Tool,
     type TraceSession,
     type Traced,
@@ -20,6 +22,7 @@
   } from './lib/api';
   import { canJump, nextStep, prevStep, type FlowState, type Step } from './lib/flow';
   import { largestOutline } from './lib/trace';
+  import { outlineBox } from './lib/outline';
   import StepBar from './components/StepBar.svelte';
   import PhotoStep from './components/PhotoStep.svelte';
   import TraceStep from './components/TraceStep.svelte';
@@ -223,6 +226,30 @@
     await onsmooth(smoothLevel, on);
   }
 
+  // A hand-edited ring from the trace step: store it on the session and show it as the picked
+  // candidate, so the tool created next cuts exactly this ring.
+  async function onoutline(points: Point[]): Promise<boolean> {
+    if (!session || !traced) return false;
+    const at = picked;
+    if (at === null) return false;
+    traceError = null;
+    try {
+      const saved = await saveTraceOutline(session.id, points);
+      const box = outlineBox(points);
+      traced = {
+        ...traced,
+        outlines: traced.outlines.map((o, i) =>
+          i === at ? { ...o, points, width_mm: box.width, height_mm: box.height } : o,
+        ),
+      };
+      session = { ...session, outline: saved.outline };
+      return true;
+    } catch (e) {
+      traceError = e instanceof Error ? e.message : String(e);
+      return false;
+    }
+  }
+
   async function createFromOutline(name: string, thicknessMm: number | null, outline: TracedOutline) {
     busy = true;
     photoError = null;
@@ -294,6 +321,7 @@
         onmodel={(m) => (model = m)}
         onsmooth={onsmooth}
         onsymmetry={onsymmetry}
+        {onoutline}
       />
     {:else}
       <BinStep

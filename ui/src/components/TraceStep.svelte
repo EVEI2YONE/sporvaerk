@@ -10,9 +10,11 @@
     largestOutline,
     outlinePaths,
     polygonPoints,
+    ringPath,
     smoothLevelLabel,
     symmetryPercent,
   } from '../lib/trace';
+  import { deletePoint, insertPointOnEdge, movePoint, nearestEdge } from '../lib/edit';
   import {
     IDENTITY,
     ZOOM_STEP,
@@ -50,6 +52,7 @@
     onmodel,
     onsmooth,
     onsymmetry,
+    onoutline,
   }: {
     uploaded: Uploaded | null;
     session: TraceSession | null;
@@ -75,6 +78,8 @@
     onmodel: (model: string) => void;
     onsmooth: (level: number, symmetrize?: boolean) => void;
     onsymmetry: (on: boolean) => void;
+    /** Save a hand-edited ring (the frame TracedOutline.points uses); true on success. */
+    onoutline: (points: Point[]) => Promise<boolean>;
   } = $props();
 
   type Mode = 'sheet' | 'reference';
@@ -121,6 +126,16 @@
   let sliderLevel = $state(0.5);
   let sliderBusy = $state(false);
 
+  // Manual outline point editing on the picked candidate: the ring a trace answered, moved,
+  // added to and cut back by hand. `editedPoints` is null until the first edit.
+  let editing = $state(false);
+  let editMode = $state<'move' | 'add' | 'remove'>('move');
+  let editedPoints = $state<Point[] | null>(null);
+  let editUndo = $state<Point[][]>([]);
+  let editError = $state<string | null>(null);
+  let editBusy = $state(false);
+  let panMoved = $state(false);
+
   // A trace landing shows the result and resets its zoom (the geometry is new).
   let seenTraced: Traced | null = null;
   let lastTraced: Traced | null = null;
@@ -144,6 +159,22 @@
     if (!samePhoto) zoomResult = { ...IDENTITY };
     if (!sliderBusy && typeof t.level === 'number') sliderLevel = t.level;
     if (!samePhoto && listEl) listEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    // A new answer (trace, re-smooth, symmetry flip, saved edit) is derived geometry: the
+    // hand edits belonged to the ring it replaces.
+    editedPoints = null;
+    editUndo = [];
+    editError = null;
+  });
+
+  // Picking another candidate starts its ring clean.
+  let lastPicked: number | null = null;
+  $effect(() => {
+    const p = picked;
+    if (p === lastPicked) return;
+    lastPicked = p;
+    editedPoints = null;
+    editUndo = [];
+    editError = null;
   });
 
   async function commitSmooth(value: number) {
@@ -266,11 +297,13 @@
       let lx = event.clientX;
       let ly = event.clientY;
       panning = true;
+      panMoved = false;
       const move = (e: PointerEvent) => {
         const dx = e.clientX - lx;
         const dy = e.clientY - ly;
         lx = e.clientX;
         ly = e.clientY;
+        if (dx !== 0 || dy !== 0) panMoved = true;
         setZoom(panBy(zoom, dx, dy, r.width, r.height));
       };
       const up = () => {
@@ -404,6 +437,150 @@
   function ringOf(o: TracedOutline): string[] {
     return outlinePaths(o);
   }
+
+  // ---- outline point editor ---------------------------------------------------------------
+  const pickedOutline = $derived(traced && picked !== null ? (traced.outlines[picked] ?? null) : null);
+  const editOrigin = $derived(
+    pickedOutline ? { x: pickedOutline.origin_mm[0], y: pickedOutline.origin_mm[1] } : { x: 0, y: 0 },
+  );
+  // The ring on screen: the hand edits while there are any, else the traced candidate's ring.
+  const shownPoints = $derived(editedPoints ?? pickedOutline?.points ?? []);
+  const shownPath = $derived(ringPath(shownPoints, editOrigin));
+  const editDirty = $derived(editedPoints !== null);
+  // Handle sizes in the result view's units (photo millimetres), constant on screen. The
+  // visible dot is small (a 166-point ring would otherwise be a wall of discs) and the stroke
+  // is in the same units as the circle it outlines.
+  const editHr = $derived(imageLength(4.5, photoMmW, wrapWidth, zoom.scale));
+  const editStroke = $derived(imageLength(1.2, photoMmW, wrapWidth, zoom.scale));
+  const editHitMm = $derived(imageLength(12, photoMmW, wrapWidth, zoom.scale));
+  const editHint = $derived(
+    editMode === 'move'
+      ? 'Drag a point to move it · arrow keys nudge 0.5 mm (Shift 2 mm) · Delete removes it.'
+      : editMode === 'add'
+        ? 'Click the outline to add a point on the nearest edge.'
+        : 'Click a point to remove it (an outline keeps at least three).',
+  );
+
+  /** A pointer position in the result view's own units: photo millimetres. */
+  function toResultMm(event: { clientX: number; clientY: number }): Point | null {
+    const el = wrapEl;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return null;
+    return toImagePoint(
+      zoom,
+      event.clientX - r.left,
+      event.clientY - r.top,
+      r.width,
+      r.height,
+      photoMmW,
+      photoMmH,
+    );
+  }
+
+  function applyEdit(next: Point[]) {
+    editUndo = [...editUndo.slice(-49), shownPoints];
+    editedPoints = next;
+    editError = null;
+  }
+
+  function samePoints(a: Point[], b: Point[]): boolean {
+    return a.length === b.length && a.every((p, i) => p.x === b[i].x && p.y === b[i].y);
+  }
+
+  function undoEdit() {
+    const prev = editUndo[editUndo.length - 1];
+    if (!prev) return;
+    editUndo = editUndo.slice(0, -1);
+    editedPoints = pickedOutline && samePoints(prev, pickedOutline.points) ? null : prev;
+    editError = null;
+  }
+
+  function resetEdit() {
+    editedPoints = null;
+    editUndo = [];
+    editError = null;
+  }
+
+  function toggleEditing() {
+    editing = !editing;
+    editMode = 'move';
+    editError = null;
+  }
+
+  function removeAt(index: number) {
+    const next = deletePoint(shownPoints, index);
+    if (next) applyEdit(next);
+    else editError = 'an outline needs at least three points';
+  }
+
+  /** Drag a vertex (move mode) or remove it (remove mode); the pan handler skips `.handle`. */
+  function startEditDrag(event: PointerEvent, index: number) {
+    event.preventDefault();
+    if (editMode === 'remove') {
+      removeAt(index);
+      return;
+    }
+    if (editMode !== 'move') return;
+    const base = shownPoints;
+    const move = (e: PointerEvent) => {
+      const at = toResultMm(e);
+      if (!at) return;
+      editedPoints = movePoint(base, index, { x: at.x - editOrigin.x, y: at.y - editOrigin.y });
+    };
+    const up = () => {
+      if (editedPoints !== null) editUndo = [...editUndo.slice(-49), base];
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+
+  /** Arrow keys nudge a focused point 0.5 mm (Shift 2 mm); Delete/Backspace removes it. */
+  function editKey(event: KeyboardEvent, index: number) {
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      removeAt(index);
+      return;
+    }
+    const d = nudgeDelta(event.key, event.shiftKey ? 2 : 0.5);
+    if (!d) return;
+    event.preventDefault();
+    const p = shownPoints[index];
+    if (!p) return;
+    applyEdit(movePoint(shownPoints, index, { x: p.x + d.dx, y: p.y + d.dy }));
+  }
+
+  // Add mode: a click on (or near) the outline inserts a point on its nearest edge.
+  $effect(() => {
+    const el = wrapEl;
+    if (!el) return;
+    const onclick = (event: MouseEvent) => {
+      if (!editing || editMode !== 'add' || !showResult || panMoved) return;
+      const target = event.target as Element | null;
+      if (target && target.closest('.handle')) return;
+      const at = toResultMm(event);
+      if (!at) return;
+      const hit = nearestEdge(shownPoints, { x: at.x - editOrigin.x, y: at.y - editOrigin.y });
+      if (!hit || hit.distance > editHitMm) return;
+      applyEdit(insertPointOnEdge(shownPoints, hit.edge, hit.point));
+    };
+    el.addEventListener('click', onclick);
+    return () => el.removeEventListener('click', onclick);
+  });
+
+  async function saveEdit() {
+    if (!editedPoints || editBusy) return;
+    editBusy = true;
+    editError = null;
+    try {
+      const ok = await onoutline(editedPoints);
+      if (!ok) editError = 'the outline could not be saved';
+    } finally {
+      editBusy = false;
+    }
+  }
 </script>
 
 <section class="step">
@@ -443,6 +620,66 @@
           </div>
         </div>
 
+        {#if traced && correctedUrl && view === 'result' && pickedOutline}
+          <div class="edit-bar">
+            <button
+              class={editing ? 'active' : ''}
+              onclick={toggleEditing}
+              data-testid="outline-edit-toggle"
+            >
+              {editing ? 'Done' : 'Edit outline points'}
+            </button>
+            {#if editing}
+              <button
+                class={editMode === 'move' ? 'active' : ''}
+                onclick={() => (editMode = 'move')}
+                data-testid="edit-mode-move"
+              >
+                Move
+              </button>
+              <button
+                class={editMode === 'add' ? 'active' : ''}
+                onclick={() => (editMode = 'add')}
+                data-testid="edit-mode-add"
+              >
+                Add point
+              </button>
+              <button
+                class={editMode === 'remove' ? 'active' : ''}
+                onclick={() => (editMode = 'remove')}
+                data-testid="edit-mode-remove"
+              >
+                Remove point
+              </button>
+              <button onclick={undoEdit} disabled={editUndo.length === 0} data-testid="edit-undo">
+                Undo
+              </button>
+              <button onclick={resetEdit} disabled={!editDirty && editUndo.length === 0} data-testid="edit-reset">
+                Reset
+              </button>
+              <button class="primary" onclick={saveEdit} disabled={editBusy || !editDirty} data-testid="edit-save">
+                {editBusy ? 'Saving…' : 'Save outline'}
+              </button>
+            {:else if editDirty}
+              <span class="muted small">unsaved point edits</span>
+              <button onclick={resetEdit} data-testid="edit-reset">Reset</button>
+              <button class="primary" onclick={saveEdit} disabled={editBusy} data-testid="edit-save">
+                {editBusy ? 'Saving…' : 'Save outline'}
+              </button>
+            {/if}
+          </div>
+          {#if editing}
+            <p class="muted small edit-hint">
+              {shownPoints.length} points · {editHint}
+              {#if editDirty}· a smoothing change or a retrace discards unsaved edits{/if}
+              {#if pickedOutline.holes.length > 0}· {pickedOutline.holes.length} hole(s) are not edited here{/if}
+            </p>
+          {/if}
+          {#if editError}
+            <p class="error" role="alert" data-testid="edit-error">{editError}</p>
+          {/if}
+        {/if}
+
         {#if traced && correctedUrl && view === 'result'}
           <div
             class="wrap {panning ? 'panning' : ''}"
@@ -463,7 +700,7 @@
                 {#each traced.outlines as o, i (i)}
                   {#each ringOf(o) as d, k (k)}
                     <path
-                      d={d}
+                      d={picked === i && k === 0 && editedPoints ? shownPath : d}
                       class={picked === i ? 'chosen' : ''}
                       stroke={picked === i ? '#7ab8ff' : '#ffb74d'}
                       stroke-width={ringStroke * (picked === i ? 1.2 : 0.8)}
@@ -471,6 +708,31 @@
                       data-testid="result-ring-{i}-{k}"
                     />
                   {/each}
+                  {#if editing && picked === i && shownPoints.length > 0}
+                    {#each shownPoints as p, k (k)}
+                      <circle
+                        cx={editOrigin.x + p.x}
+                        cy={editOrigin.y + p.y}
+                        r={editHr}
+                        class="handle edit-point {editMode === 'remove'
+                          ? 'remove'
+                          : editMode === 'add'
+                            ? 'add'
+                            : ''}"
+                        role="slider"
+                        tabindex="0"
+                        aria-label="outline point {k + 1}"
+                        aria-valuenow={Math.round(editOrigin.x + p.x)}
+                        aria-valuemin={0}
+                        aria-valuemax={Math.round(Math.max(photoMmW, photoMmH))}
+                        aria-valuetext="{(editOrigin.x + p.x).toFixed(1)}, {(editOrigin.y + p.y).toFixed(1)} mm"
+                        stroke-width={editStroke}
+                        onpointerdown={(e) => startEditDrag(e, k)}
+                        onkeydown={(e) => editKey(e, k)}
+                        data-testid="outline-point-{k}"
+                      />
+                    {/each}
+                  {/if}
                 {/each}
               </svg>
             </div>
@@ -867,6 +1129,30 @@
   .handle:focus {
     outline: none;
     stroke: var(--accent);
+  }
+  .edit-point {
+    fill: rgba(255, 183, 77, 0.8);
+  }
+  .edit-point.remove {
+    fill: rgba(239, 68, 68, 0.85);
+  }
+  /* Add mode reads the click on the ring, not on a handle: let the pointer reach the wrap. */
+  .edit-point.add {
+    pointer-events: none;
+  }
+  .edit-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.4rem;
+  }
+  .edit-bar button.active {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .edit-hint {
+    margin-bottom: 0.4rem;
   }
   .controls {
     display: flex;

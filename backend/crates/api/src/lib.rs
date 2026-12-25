@@ -683,6 +683,7 @@ pub fn api_router(state: AppState) -> Router {
         )
         .route("/api/traces/{id}/trace", post(trace_api::trace))
         .route("/api/traces/{id}/mask", get(trace_api::mask_preview))
+        .route("/api/traces/{id}/outline", post(trace_api::set_outline))
         .route("/api/traces/{id}/smooth", post(trace_api::smooth))
         .route("/api/traces/{id}/to-tool", post(trace_api::to_tool))
         .with_state(state)
@@ -2360,5 +2361,90 @@ mod tests {
         );
         let score = info["score"].as_f64().unwrap();
         assert!(score < 1.0 && score > 0.0, "score {score}");
+    }
+
+    #[tokio::test]
+    async fn a_manual_point_edit_is_stored_and_handed_to_tool() {
+        let app = app_with_asymmetric_masker((1000, 1400, 1200, 1800));
+        let (id, traced) = traced_session(&app).await;
+        let original = traced["outlines"][0]["points"].as_array().unwrap().clone();
+        let n = original.len();
+        assert!(n >= 4, "a trace answers a ring: {n}");
+
+        // pull the middle vertex of the ring inward: the hand edit a notch needs
+        let mut edited = original.clone();
+        let mid = n / 2;
+        let mut p = edited[mid].clone();
+        p["x"] = serde_json::json!(p["x"].as_f64().unwrap() * 0.5);
+        edited[mid] = p;
+
+        let (status, sess) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/outline"),
+            Some(serde_json::json!({ "points": edited })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "edit: {sess}");
+        assert_eq!(
+            sess["outline"].as_array().unwrap().len(),
+            n,
+            "the session stores the edited ring"
+        );
+        assert_eq!(sess["outline"][mid]["x"], edited[mid]["x"]);
+        // the level, model and symmetry choice survive the edit
+        assert_eq!(sess["level"], 0.5);
+        assert_eq!(sess["model"], "birefnet-v2");
+
+        // the tool the trace becomes carries the edited ring
+        let (status, tool) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/to-tool"),
+            Some(serde_json::json!({ "name": "edited tool" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "to-tool: {tool}");
+        let pts = tool["outline"].as_array().unwrap();
+        assert_eq!(pts.len(), n, "the tool cuts the edited ring");
+        assert_eq!(pts[mid]["x"], edited[mid]["x"]);
+    }
+
+    #[tokio::test]
+    async fn an_edit_needs_three_finite_points() {
+        let app = app_with_masker((1000, 1400, 1100, 1460));
+        let (id, _) = traced_session(&app).await;
+        let (status, _) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/outline"),
+            Some(serde_json::json!({ "points": [{ "x": 0.0, "y": 0.0 }, { "x": 1.0, "y": 0.0 }] })),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "two points cannot be an outline"
+        );
+        let (status, _) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/outline"),
+            Some(serde_json::json!({ "points": [
+                { "x": 0.0, "y": 0.0 }, { "x": 1.0, "y": 0.0 }, { "x": 0.0, "y": 1.0 }
+            ] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "a triangle is the smallest outline");
+        let (status, _) = send(
+            &app,
+            "POST",
+            "/api/traces/999/outline",
+            Some(serde_json::json!({ "points": [
+                { "x": 0.0, "y": 0.0 }, { "x": 1.0, "y": 0.0 }, { "x": 0.0, "y": 1.0 }
+            ] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "an unknown session is a 404");
     }
 }

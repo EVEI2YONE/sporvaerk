@@ -370,6 +370,49 @@ fn store_traced(
 }
 
 #[derive(Deserialize)]
+pub struct OutlineBody {
+    /// The ring in millimetres in the trace's own frame: what TracedOutline.points carries.
+    pub points: Vec<Point>,
+}
+
+/// The most vertices a hand edit may store: a traced ring is a few hundred at most.
+const MAX_EDITED_POINTS: usize = 20_000;
+
+/// Replace the session's stored outline with a hand-edited ring: the same frame the trace
+/// answered (`TracedOutline.points`), stored so `/to-tool` and a reload see the edit.
+pub async fn set_outline(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(body): Json<OutlineBody>,
+) -> Result<Json<Trace>, ApiError> {
+    if body.points.len() < 3 {
+        return Err(ApiError::Conflict(
+            "an outline needs at least three points".into(),
+        ));
+    }
+    if body.points.len() > MAX_EDITED_POINTS {
+        return Err(ApiError::Conflict(format!(
+            "an outline of {} points is more than the {} a manual edit may store",
+            body.points.len(),
+            MAX_EDITED_POINTS
+        )));
+    }
+    if let Some(bad) = body
+        .points
+        .iter()
+        .find(|p| !p.x.is_finite() || !p.y.is_finite())
+    {
+        return Err(ApiError::Conflict(format!(
+            "the outline has a point that is not a finite number: ({}, {})",
+            bad.x, bad.y
+        )));
+    }
+    let mut store = state.lock_store()?;
+    store.set_trace_points(id, &body.points)?;
+    Ok(Json(store.get_trace(id)?))
+}
+
+#[derive(Deserialize)]
 pub struct SmoothBody {
     /// The smoothing level in 0..1; when absent the session's stored level is kept.
     #[serde(default)]
