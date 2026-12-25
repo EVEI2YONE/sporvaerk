@@ -158,7 +158,9 @@ known size (a perspective warp to a top-down 10 px/mm image) or from a two-point
 length in millimetres, run the ONNX saliency model over the corrected photo, trace the mask's
 borders, and return outlines in millimetres centred on each outline's bounding box, with
 interior holes kept. It MUST drop regions under the minimum area (150 mm², capped at 5000 px)
-and simplify each ring at 1.0 mm.
+and smooth each ring at the caller's level (0..1, default 0.5) with the pocket's own smoothing
+rule — Douglas-Peucker at `0.3 + level * 1.2` mm, Chaikin with corner influence bounded to
+2 mm, three iterations, a 0.05 mm clean.
 
 #### Scenario: A sheet's four corners give the scale
 
@@ -180,6 +182,11 @@ and simplify each ring at 1.0 mm.
 
 - **WHEN** a 20×200 px dark tool lies on a bright sheet in the photo
 - **THEN** the detected sheet still spans the whole sheet, not the larger half
+
+#### Scenario: The smoothing level sets how many corners the ring keeps
+
+- **WHEN** a mask ring with 1 px sawtooth steps is traced at level 0 and at level 1
+- **THEN** the level-1 outline has fewer points than the level-0 outline, and both stay centred
 
 ### Requirement: Paper is neutral-bright, and the tool is not paper
 
@@ -264,11 +271,12 @@ missing models directory MUST answer 503.
 
 ### Requirement: A scaled trace runs the model and stores an outline
 
-`POST /api/traces/{id}/trace` MUST run the saliency model (default `birefnet-general-lite`,
-`isnet` optional), return the candidate outlines in millimetres with their bounding boxes,
-store the largest outline on the session, and `POST /api/traces/{id}/to-tool` MUST create a
-stored tool from it. `GET /api/traces/{id}/corrected` MUST answer the corrected photo as a
-PNG.
+`POST /api/traces/{id}/trace` MUST run the saliency model (default `birefnet-v2`,
+`birefnet-v2-lite` optional, as specified under the model requirement), return the candidate
+outlines in millimetres with their bounding boxes, store the largest outline on the session,
+and `POST /api/traces/{id}/to-tool` MUST create a stored tool from it with smoothing off (the
+outline is already the smoothed shape the user saw). `GET /api/traces/{id}/corrected` MUST
+answer the corrected photo as a PNG.
 
 #### Scenario: A stub mask becomes an outline and a tool
 
@@ -394,3 +402,32 @@ md5, and both run with the same `[1, 3, 1024, 1024]` input at 10 px/mm.
 
 - **WHEN** a trace names `isnet` or `birefnet-general-lite`
 - **THEN** the answer is 409
+
+### Requirement: A trace's outline is re-smoothed from its stored mask
+
+`POST /api/traces/{id}/smooth` MUST take a `level` in 0..1, re-derive the outlines from the
+session's stored mask without running the model, store the largest outline with its level and
+answer the `Traced` shape carrying that level. `POST /api/traces/{id}/trace` MUST accept an
+optional `level` (default 0.5) and echo it back. A level outside 0..1, a session with no
+stored mask, or a mask that traces to nothing MUST be refused with 409.
+
+#### Scenario: A higher level re-smooths the stored mask without the model
+
+- **WHEN** a traced session is smoothed at level 1.0
+- **THEN** the answer's `level` is 1.0, its outline is the level-1.0 smoothing of the stored
+  mask, and the session's stored outline is the new one
+
+#### Scenario: The trace accepts a level and echoes it
+
+- **WHEN** a trace is asked with `{"level": 0.25}`
+- **THEN** the answer's `level` is 0.25 and its outline is the level-0.25 smoothing
+
+#### Scenario: A level outside 0..1 is refused
+
+- **WHEN** `/smooth` or `/trace` is given a level of 1.5 or −0.1
+- **THEN** the status is 409
+
+#### Scenario: A smooth before any trace is refused
+
+- **WHEN** `/smooth` is asked of a session that has no stored mask
+- **THEN** the status is 409
