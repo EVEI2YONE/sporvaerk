@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { canJump, canNext, nextStep, prevStep, stepHint, stepStates, STEPS, type FlowState } from './flow';
 
-const fresh: FlowState = { step: 'photo', uploaded: false, scaled: false, traced: false, hasTool: false };
+const fresh: FlowState = { step: 'home', uploaded: false, scaled: false, traced: false, hasTool: false };
 
 describe('the three-step flow', () => {
-  it('has exactly three steps', () => {
-    expect(STEPS.map((s) => s.id)).toEqual(['photo', 'trace', 'bin']);
+  it('has exactly three steps, starting at home', () => {
+    expect(STEPS.map((s) => s.id)).toEqual(['home', 'trace', 'bin']);
+    expect(STEPS[0].label).toBe('Home');
   });
 
-  it('starts on step one with only Photo reachable and Next disabled', () => {
+  it('starts on step one with only Home reachable and Next disabled', () => {
     const st = stepStates(fresh);
     expect(st.map((c) => c.state)).toEqual(['current', 'upcoming', 'upcoming']);
     expect(st.map((c) => c.reachable)).toEqual([true, false, false]);
@@ -18,7 +19,7 @@ describe('the three-step flow', () => {
     expect(prevStep(fresh)).toBe(null);
     expect(canJump(fresh, 'trace')).toBe(false);
     expect(canJump(fresh, 'bin')).toBe(false);
-    expect(canJump(fresh, 'photo')).toBe(true);
+    expect(canJump(fresh, 'home')).toBe(true);
   });
 
   it('advances to the trace step after an upload, and asks for the scale', () => {
@@ -29,7 +30,7 @@ describe('the three-step flow', () => {
     expect(stepHint(s)).toMatch(/Step 2 of 3 — set the scale/);
     expect(canNext(s)).toBe(false);
     expect(canJump(s, 'bin')).toBe(false);
-    expect(prevStep(s)).toBe('photo');
+    expect(prevStep(s)).toBe('home');
   });
 
   it('asks for the trace once the scale is set', () => {
@@ -57,7 +58,7 @@ describe('the three-step flow', () => {
     expect(stepStates(s).map((c) => c.reachable)).toEqual([true, false, true]);
     expect(stepStates(s).map((c) => c.state)).toEqual(['upcoming', 'upcoming', 'current']);
     expect(stepHint(s)).toMatch(/tune the bin options/);
-    expect(prevStep(s)).toBe(null);
+    expect(prevStep(s)).toBe('home');
   });
 
   it('says what the last step does when the tool is built', () => {

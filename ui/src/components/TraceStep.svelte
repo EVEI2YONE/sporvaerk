@@ -219,7 +219,9 @@
     mode = up.trace.mode === 'reference' ? 'reference' : 'sheet';
     zoomPhoto = { ...IDENTITY };
     zoomResult = { ...IDENTITY };
-    view = 'photo';
+    // The auto path traces before this step mounts: keep the result view it arrived in.
+    // `seenTraced` is a plain variable, so reading it does not re-run this effect.
+    view = seenTraced !== null ? 'result' : 'photo';
   });
 
   // What the backend said the scale is: shown, never recomputed locally.

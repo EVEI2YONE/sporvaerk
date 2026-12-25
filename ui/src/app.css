@@ -1,52 +1,101 @@
+/* sporvaerk design tokens — the app's one palette and type scale.
+ *
+ * Values follow the dark theme the owner liked in the reference app: an ink base, a raised
+ * panel, a glass edge, one blue accent. Components read the variables below and never a
+ * literal colour, so a theme change edits this block only. */
 :root {
-  --bg: #17181a;
-  --panel: #202226;
-  --line: #30343a;
-  --text: #e6e8eb;
-  --muted: #9aa1ab;
-  --accent: #7ab8ff;
+  --bg: #0c0e12;
+  --panel: #161a22;
+  --elevated: #1c2230;
+  --inset: #0f1218;
+  --line: #1e2530;
+  --line-2: #2a3344;
+  --text: #e8eaed;
+  --muted: #8b95a5;
+  --dim: #5a6577;
+  --accent: #3b9ece;
+  --accent-hover: #2d8bbd;
+  --accent-muted: #0d2a3a;
   --danger: #ff8a80;
+  --glass: rgba(255, 255, 255, 0.035);
+  --glass-b: rgba(255, 255, 255, 0.07);
+  --glass-hover: rgba(255, 255, 255, 0.055);
+  --radius: 10px;
+  --radius-sm: 7px;
   color-scheme: dark;
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-  font-size: 15px;
+  font-family:
+    Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 * {
   box-sizing: border-box;
 }
 
+html,
 body {
   margin: 0;
+  height: 100%;
   background: var(--bg);
   color: var(--text);
+}
+
+#app {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 
 button {
-  background: var(--panel);
+  background: var(--elevated);
   color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  padding: 0.4rem 0.75rem;
+  font: inherit;
   cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease;
 }
 
-button:hover {
+button:hover:not(:disabled) {
   border-color: var(--accent);
 }
 
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 input,
-textarea {
-  background: var(--bg);
+textarea,
+select {
+  background: var(--inset);
   color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  padding: 0.4rem 0.55rem;
   font: inherit;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 label {
   display: block;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   margin-bottom: 0.25rem;
+}
+
+a {
+  color: var(--accent);
 }

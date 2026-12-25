@@ -50,6 +50,8 @@
   const candidate = $derived(traced && picked !== null ? (traced.outlines[picked] ?? null) : null);
 
   // A different tool shows its own outline; a freshly created one arrives with its bin.
+  // A stored tool opened from a card has no bin yet: it is built straight away, so the step
+  // never shows an empty viewer waiting for a click.
   let shownId: number | null | undefined = undefined;
   $effect(() => {
     const id = tool?.id ?? null;
@@ -59,6 +61,12 @@
     binResult = initialBin;
     error = null;
     outlineError = null;
+    if (id !== null && initialBin === null && tool && tool.outline.length >= 3) {
+      const pending = tool;
+      queueMicrotask(() => {
+        if (shownId === pending.id) void generate();
+      });
+    }
   });
 
   // A fresh candidate seeds the name field so the common case is one click.

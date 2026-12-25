@@ -140,7 +140,7 @@ in
 
       installPhase = ''
         mkdir -p $out
-        echo "PASS vitest: parseStations, formatDepths, parseOutline, outlineBox, formatBinInfo, stepStates, nextStep, orderCorners, outlinePaths, viewPosition, fitDistance, orbitLimits, gridFor; svelte-check clean" > $out/result
+        echo "PASS vitest: parseStations, formatDepths, parseOutline, outlineBox, formatBinInfo, stepStates, nextStep, orderCorners, outlinePaths, viewPosition, fitDistance, orbitLimits, gridFor, stageIndex, uploadPath, traceSummary, sizeLabel, toolCardMeta, whenLabel, filterTools; svelte-check clean" > $out/result
       '';
     };
 
@@ -150,6 +150,11 @@ in
       test -f ${ui}/index.html
       test -d ${ui}/assets
       grep -q "<title>sporvaerk</title>" ${ui}/index.html
+      grep -Fq "Drop a photo of your tools" ${ui}/assets/*.js
+      grep -Fq "Add a tool by hand" ${ui}/assets/*.js
+      grep -Fq "Upload photo" ${ui}/assets/*.js
+      grep -Fq "No tools yet" ${ui}/assets/*.js
+      grep -rq -- "--accent: #3b9ece" ${ui}/assets/*.css
       grep -rq "/api/tools" ${ui}/assets/*.js
       grep -rq "/outline" ${ui}/assets/*.js
       grep -rq "/api/traces" ${ui}/assets/*.js
