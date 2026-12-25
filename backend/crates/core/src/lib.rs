@@ -4,6 +4,7 @@
 //! must have exactly one implementation: the pocket depth, its floor and its clamps.
 
 pub mod cut;
+pub mod smooth;
 
 pub use cut::{
     CURVE_TOLERANCE_MM, Cut, CutShape, MAX_CURVE_SEGMENTS, MIN_CURVE_SEGMENTS, PlanOutline,

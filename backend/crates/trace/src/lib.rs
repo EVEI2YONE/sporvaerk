@@ -8,8 +8,9 @@
 //! 3. **mask** — the ONNX saliency model (`birefnet-v2` default, `birefnet-v2-lite` fast)
 //!    returns a soft mask, normalised and resized back to the photo;
 //! 4. **contours** — close/open the mask, trace its outer rings and holes, drop regions under
-//!    the minimum area, simplify at 1 mm, and return outlines in millimetres, centred on each
-//!    outline's bounding box.
+//!    the minimum area, smooth each ring at the caller's level (`0.3 + 1.2 * level` mm
+//!    Douglas-Peucker, Chaikin with a 2 mm corner span, a 0.05 mm clean), and return outlines
+//!    in millimetres, centred on each outline's bounding box.
 
 use image::{GrayImage, ImageReader, RgbImage};
 use sporvaerk_core::Point;
@@ -21,7 +22,7 @@ pub mod paper;
 pub mod shadow;
 pub mod warp;
 
-pub use contours::{Outline, SIMPLIFY_TOLERANCE_MM, trace_mask};
+pub use contours::{Outline, trace_mask};
 pub use model::{MODELS_ENV, Masker, ModelChoice, ModelMasker, ModelSlot, model_path};
 pub use paper::{PaperSize, Quad, detect_corners, order_corners, suggest_sheet};
 pub use shadow::{Trimmed, trim_shadow};
@@ -178,21 +179,39 @@ pub fn min_tool_area_px(mm_per_px: f64) -> f64 {
 }
 
 /// Trace outlines from a corrected photo and its mask: trim the cast shadow, then
-/// mask -> rings -> mm, centred on each outline's bounding box. Returns the trimmed mask
-/// too, so the overlay the user sees is the geometry the outline was taken from.
-pub fn trace_corrected_mask(corrected: &Corrected, mask: &GrayImage) -> (Vec<Outline>, GrayImage) {
+/// mask -> rings -> mm (smoothed at `level`), centred on each outline's bounding box. Returns
+/// the trimmed mask too, so the overlay the user sees is the geometry the outline was taken
+/// from.
+pub fn trace_corrected_mask(
+    corrected: &Corrected,
+    mask: &GrayImage,
+    level: f64,
+) -> (Vec<Outline>, GrayImage) {
     let trimmed = trim_shadow(&corrected.photo, mask, corrected.mm_per_px);
-    let outlines = trace_mask(
-        &trimmed.mask,
-        corrected.mm_per_px,
-        min_tool_area_px(corrected.mm_per_px),
-    );
+    let outlines = trace_trimmed_mask(&trimmed.mask, corrected.mm_per_px, level);
     (outlines, trimmed.mask)
 }
 
+/// Trace outlines from a mask that has already been trimmed: rings -> mm, smoothed at `level`.
+/// This is also what re-smooths a stored mask without running the model again.
+pub fn trace_trimmed_mask(mask: &GrayImage, mm_per_px: f64, level: f64) -> Vec<Outline> {
+    trace_mask(mask, mm_per_px, min_tool_area_px(mm_per_px), level)
+}
+
 /// Trace outlines from a corrected photo and its mask (the trimmed mask is dropped).
-pub fn trace_corrected(corrected: &Corrected, mask: &GrayImage) -> Vec<Outline> {
-    trace_corrected_mask(corrected, mask).0
+pub fn trace_corrected(corrected: &Corrected, mask: &GrayImage, level: f64) -> Vec<Outline> {
+    trace_corrected_mask(corrected, mask, level).0
+}
+
+/// The mask inside a stored `mask_png` (the RGBA overlay PNG the trace step serves): the
+/// alpha channel is the mask.
+pub fn mask_from_png(png: &[u8]) -> Result<GrayImage, TraceError> {
+    let img = image::load_from_memory(png)?.to_rgba8();
+    let mut mask = GrayImage::new(img.width(), img.height());
+    for (x, y, p) in img.enumerate_pixels() {
+        mask.put_pixel(x, y, image::Luma([p.0[3]]));
+    }
+    Ok(mask)
 }
 
 /// A traced outline's bounding box in millimetres.
@@ -220,11 +239,12 @@ pub fn mask_and_trace(
     corrected: &Corrected,
     masker: &dyn Masker,
     choice: ModelChoice,
+    level: f64,
 ) -> Result<Vec<Outline>, TraceError> {
     let mask = masker
         .mask(&corrected.photo, choice)
         .map_err(TraceError::Model)?;
-    Ok(trace_corrected(corrected, &mask))
+    Ok(trace_corrected(corrected, &mask, level))
 }
 
 /// The colour the UI tints the mask overlay with (`--accent` in `ui/src/app.css`): the mask is
@@ -288,5 +308,11 @@ mod tests {
         assert_eq!(decoded.get_pixel(0, 0).0, [0x7a, 0xb8, 0xff, 0]);
         assert_eq!(decoded.get_pixel(1, 2).0, [0x7a, 0xb8, 0xff, 255]);
         assert_eq!(decoded.get_pixel(3, 0).0, [0x7a, 0xb8, 0xff, 128]);
+        // and the mask reads back from that PNG for a re-smooth
+        let back = mask_from_png(&png).unwrap();
+        assert_eq!((back.width(), back.height()), (4, 3));
+        assert_eq!(back.get_pixel(0, 0).0[0], 0);
+        assert_eq!(back.get_pixel(1, 2).0[0], 255);
+        assert_eq!(back.get_pixel(3, 0).0[0], 128);
     }
 }

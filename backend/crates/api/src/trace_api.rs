@@ -213,6 +213,21 @@ pub struct TraceBody {
     /// "birefnet-v2" (default) or "birefnet-v2-lite".
     #[serde(default)]
     pub model: Option<String>,
+    /// Outline smoothing level in 0..1; 0.5 when absent.
+    #[serde(default)]
+    pub level: Option<f64>,
+}
+
+/// The smoothing level from a request: absent means the shared default, and anything outside
+/// 0..1 is a 409 (never silently clamped, so a typo cannot pass for a calibration).
+fn level_or_default(level: Option<f64>) -> Result<f64, ApiError> {
+    match level {
+        None => Ok(sporvaerk_core::smooth::DEFAULT_SMOOTH_LEVEL),
+        Some(l) if (0.0..=1.0).contains(&l) => Ok(l),
+        Some(l) => Err(ApiError::Conflict(format!(
+            "the smoothing level must be between 0 and 1, got {l}"
+        ))),
+    }
 }
 
 /// One traced outline and its bounding box, millimetres in the tool's own frame.
@@ -237,6 +252,8 @@ pub struct Traced {
     /// The URL of this trace's mask as a PNG the size of the corrected photo (the overlay).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mask_url: Option<String>,
+    /// The outline smoothing level this answer was derived at.
+    pub level: f64,
 }
 
 /// The default model: `$SPORVAERK_MODEL`, else `birefnet-v2` (the strongest local model).
@@ -255,6 +272,7 @@ pub async fn trace(
     body: Option<Json<TraceBody>>,
 ) -> Result<Json<Traced>, ApiError> {
     let body = body.map(|Json(b)| b).unwrap_or_default();
+    let level = level_or_default(body.level)?;
     let choice = match body.model.as_deref() {
         Some(name) => ModelChoice::from_name(name)
             .ok_or_else(|| ApiError::Conflict(format!("unknown model '{name}'")))?,
@@ -279,13 +297,37 @@ pub async fn trace(
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?
         .map_err(|e| ApiError::Internal(e.to_string()))?;
-    let (outlines, mask) = sporvaerk_trace::trace_corrected_mask(&corrected, &mask);
+    let (outlines, mask) = sporvaerk_trace::trace_corrected_mask(&corrected, &mask, level);
     let png = sporvaerk_trace::mask_png(&mask).map_err(|e| ApiError::Internal(e.to_string()))?;
     let mut store = state.lock_store()?;
-    if let Some(first) = outlines.first() {
-        store.set_trace_outline(id, &first.points)?;
-    }
     store.set_trace_mask(id, &png)?;
+    let traced = store_traced(
+        &mut store,
+        id,
+        choice.name(),
+        outlines,
+        mm_per_px,
+        [corrected.photo.width(), corrected.photo.height()],
+        level,
+    )?;
+    Ok(Json(traced))
+}
+
+/// Store the largest outline with its level and build the answer: shared by the trace and by
+/// the re-smooth, which differ only in where the outlines came from.
+#[allow(clippy::too_many_arguments)]
+fn store_traced(
+    store: &mut sporvaerk_store::Store,
+    id: i64,
+    model: &str,
+    outlines: Vec<sporvaerk_trace::Outline>,
+    mm_per_px: f64,
+    photo_px: [u32; 2],
+    level: f64,
+) -> Result<Traced, ApiError> {
+    if let Some(first) = outlines.first() {
+        store.set_trace_outline(id, &first.points, level, model)?;
+    }
     let traced = outlines
         .into_iter()
         .map(|o| {
@@ -299,17 +341,60 @@ pub async fn trace(
             }
         })
         .collect();
-    let photo_mm = [
-        corrected.photo.width() as f64 * mm_per_px,
-        corrected.photo.height() as f64 * mm_per_px,
-    ];
-    Ok(Json(Traced {
-        model: choice.name().to_string(),
+    Ok(Traced {
+        model: model.to_string(),
         mm_per_px,
-        photo_mm,
+        photo_mm: [
+            photo_px[0] as f64 * mm_per_px,
+            photo_px[1] as f64 * mm_per_px,
+        ],
         outlines: traced,
         mask_url: Some(format!("/api/traces/{id}/mask")),
-    }))
+        level,
+    })
+}
+
+#[derive(Deserialize)]
+pub struct SmoothBody {
+    /// The smoothing level in 0..1.
+    pub level: f64,
+}
+
+/// Re-derive the outlines from the session's stored mask at a new smoothing level, without
+/// running the model: the mask is the model's output, the level only shapes its contour.
+pub async fn smooth(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(body): Json<SmoothBody>,
+) -> Result<Json<Traced>, ApiError> {
+    let level = level_or_default(Some(body.level))?;
+    let mut store = state.lock_store()?;
+    let trace = store.get_trace(id)?;
+    let png = trace.mask_png.ok_or_else(|| {
+        ApiError::Conflict("this trace has no mask yet: POST /api/traces/{id}/trace first".into())
+    })?;
+    let mm_per_px = trace.mm_per_px.ok_or_else(|| {
+        ApiError::Conflict("this trace has no scale yet: set a sheet or a reference".into())
+    })?;
+    let mask = sporvaerk_trace::mask_from_png(&png)
+        .map_err(|e| ApiError::Internal(format!("the stored mask cannot be decoded: {e}")))?;
+    let outlines = sporvaerk_trace::trace_trimmed_mask(&mask, mm_per_px, level);
+    if outlines.is_empty() {
+        return Err(ApiError::Conflict(
+            "the stored mask traces to no outline at this level".into(),
+        ));
+    }
+    let model = trace.model.unwrap_or_default();
+    let traced = store_traced(
+        &mut store,
+        id,
+        &model,
+        outlines,
+        mm_per_px,
+        [mask.width(), mask.height()],
+        level,
+    )?;
+    Ok(Json(traced))
 }
 
 #[derive(Deserialize)]
@@ -337,6 +422,11 @@ pub async fn to_tool(
         .name
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| format!("traced-{}", trace.id));
-    let tool = store.create_tool(&name, body.thickness_mm, &trace.outline, &[])?;
+    let mut tool = store.create_tool(&name, body.thickness_mm, &trace.outline, &[])?;
+    // The traced outline is already the smoothed ring the user saw and calibrated: the pocket
+    // must cut that shape, not smooth it a second time.
+    store.set_smoothing(tool.id, false, trace.level)?;
+    tool.smoothed = false;
+    tool.smooth_level = trace.level;
     Ok((StatusCode::CREATED, Json(tool)))
 }

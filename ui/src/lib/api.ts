@@ -107,6 +107,8 @@ export interface Traced {
   outlines: TracedOutline[];
   /** The URL of this trace's mask as a PNG the corrected photo's size (the overlay). */
   mask_url?: string;
+  /** The outline smoothing level (0..1) this answer was derived at. */
+  level?: number;
 }
 
 async function failure(res: Response): Promise<string> {
@@ -245,10 +247,21 @@ export function setTraceReference(
 }
 
 /** Run the saliency model on the scaled photo and trace its outlines. */
-export function tracePhoto(id: number, model?: string): Promise<Traced> {
+export function tracePhoto(id: number, model?: string, level?: number): Promise<Traced> {
+  const body: { model?: string; level?: number } = {};
+  if (model) body.model = model;
+  if (level !== undefined) body.level = level;
   return request<Traced>(`/api/traces/${id}/trace`, {
     method: 'POST',
-    body: JSON.stringify(model ? { model } : {}),
+    body: JSON.stringify(body),
+  });
+}
+
+/** Re-derive the outline from the stored mask at a smoothing level (0..1); no model run. */
+export function smoothTrace(id: number, level: number): Promise<Traced> {
+  return request<Traced>(`/api/traces/${id}/smooth`, {
+    method: 'POST',
+    body: JSON.stringify({ level }),
   });
 }
 

@@ -1,14 +1,16 @@
-//! Mask to outlines: the saliency mask's outer borders and holes, simplified, in millimetres.
+//! Mask to outlines: the saliency mask's outer borders and holes, smoothed, in millimetres.
 //!
 //! The mask is closed then opened (3×3), its borders are found with imageproc's Suzuki–Abe
 //! contour tracer (which labels each border an outer border or a hole), regions under the
-//! minimum area are dropped, and each surviving ring is simplified at 1 mm. The result is an
-//! outline in millimetres centred on its own bounding box — the tool's own frame.
+//! minimum area are dropped, and each surviving ring is smoothed at the caller's level with
+//! the pocket's own rule (`sporvaerk_core::smooth::smooth_ring`). The result is an outline in
+//! millimetres centred on its own bounding box — the tool's own frame.
 
 use image::GrayImage;
 use imageproc::contours::{BorderType, find_contours};
 use serde::{Deserialize, Serialize};
 use sporvaerk_core::Point;
+use sporvaerk_core::smooth::smooth_ring;
 
 /// One traced tool: its outer ring and any interior holes, in millimetres, centred on the
 /// outline's bounding box.
@@ -22,13 +24,10 @@ pub struct Outline {
     pub origin_mm: [f64; 2],
 }
 
-/// The simplification tolerance applied to a traced ring, mm (the legacy 1.0 mm).
-pub const SIMPLIFY_TOLERANCE_MM: f64 = 1.0;
-
 /// Trace outlines from a mask: rings in pixels, converted to millimetres by `mm_per_px`,
-/// simplified at `SIMPLIFY_TOLERANCE_MM`, and centred on each outline's bounding box.
-/// Regions whose area is below `min_area_px` are dropped.
-pub fn trace_mask(mask: &GrayImage, mm_per_px: f64, min_area_px: f64) -> Vec<Outline> {
+/// smoothed at `level` (0..1) with the pocket's own rule, and centred on each outline's
+/// bounding box. Regions whose area is below `min_area_px` are dropped.
+pub fn trace_mask(mask: &GrayImage, mm_per_px: f64, min_area_px: f64, level: f64) -> Vec<Outline> {
     let closed = morph_close(&morph_close(mask, 1), 1);
     let cleaned = morph_open(&closed);
     let contours = find_contours::<i32>(&cleaned);
@@ -49,39 +48,60 @@ pub fn trace_mask(mask: &GrayImage, mm_per_px: f64, min_area_px: f64) -> Vec<Out
         if ring_area(ring).abs() < min_area_px {
             continue;
         }
-        let simplified = simplify_ring(ring, SIMPLIFY_TOLERANCE_MM / mm_per_px);
-        if simplified.len() < 4 {
+        // Smooth in millimetres: the tolerance is absolute (0.3 + 1.2 * level mm), never
+        // scaled by the photo's resolution.
+        let mm: Vec<Point> = ring
+            .iter()
+            .map(|p| Point {
+                x: p[0] * mm_per_px,
+                y: p[1] * mm_per_px,
+            })
+            .collect();
+        let smoothed = smooth_ring(&closed_ring(mm), level);
+        if smoothed.len() < 4 {
             continue;
         }
-        let (min_x, max_x) = span(&simplified, 0);
-        let (min_y, max_y) = span(&simplified, 1);
+        let (min_x, max_x) = span_points(&smoothed, 0);
+        let (min_y, max_y) = span_points(&smoothed, 1);
         let cx = (min_x + max_x) / 2.0;
         let cy = (min_y + max_y) / 2.0;
-        let to_mm = |p: &[f64; 2]| Point {
-            x: (p[0] - cx) * mm_per_px,
-            y: (p[1] - cy) * mm_per_px,
-        };
-        let points: Vec<Point> = simplified.iter().map(to_mm).collect();
+        let points: Vec<Point> = smoothed
+            .iter()
+            .map(|p| Point {
+                x: p.x - cx,
+                y: p.y - cy,
+            })
+            .collect();
         let holes: Vec<Vec<Point>> = holes_of[i]
             .iter()
             .filter_map(|&h| contours.get(h))
-            .map(|c| {
-                c.points
-                    .iter()
-                    .map(|p| [p.x as f64, p.y as f64])
-                    .collect::<Vec<_>>()
+            .filter(|c| {
+                let r: Vec<[f64; 2]> = c.points.iter().map(|p| [p.x as f64, p.y as f64]).collect();
+                ring_area(&r).abs() >= min_area_px * 0.25
             })
-            .filter(|r| ring_area(r).abs() >= min_area_px * 0.25)
-            .map(|r| {
-                let s = simplify_ring(&r, SIMPLIFY_TOLERANCE_MM / mm_per_px);
-                s.iter().map(to_mm).collect::<Vec<Point>>()
+            .map(|c| {
+                let mm: Vec<Point> = c
+                    .points
+                    .iter()
+                    .map(|p| Point {
+                        x: p.x as f64 * mm_per_px,
+                        y: p.y as f64 * mm_per_px,
+                    })
+                    .collect();
+                smooth_ring(&closed_ring(mm), level)
+                    .into_iter()
+                    .map(|p| Point {
+                        x: p.x - cx,
+                        y: p.y - cy,
+                    })
+                    .collect::<Vec<Point>>()
             })
             .filter(|h| h.len() >= 4)
             .collect();
         out.push(Outline {
             points,
             holes,
-            origin_mm: [cx * mm_per_px, cy * mm_per_px],
+            origin_mm: [cx, cy],
         });
     }
     // Largest first: the caller keeps `outlines[0]` as the session's outline, and a model
@@ -99,16 +119,6 @@ pub fn trace_mask(mask: &GrayImage, mm_per_px: f64, min_area_px: f64) -> Vec<Out
 fn outline_area(o: &Outline) -> f64 {
     let ring: Vec<[f64; 2]> = o.points.iter().map(|p| [p.x, p.y]).collect();
     ring_area(&ring).abs()
-}
-
-fn span(pts: &[[f64; 2]], axis: usize) -> (f64, f64) {
-    let mut lo = f64::INFINITY;
-    let mut hi = f64::NEG_INFINITY;
-    for p in pts {
-        lo = lo.min(p[axis]);
-        hi = hi.max(p[axis]);
-    }
-    (lo, hi)
 }
 
 /// 3×3 binary dilation then erosion: close small gaps.
@@ -186,62 +196,31 @@ fn ring_area(ring: &[[f64; 2]]) -> f64 {
     s / 2.0
 }
 
-/// Douglas–Peucker on a closed ring: the ring is closed from index 0, simplified as one open
-/// polyline, and the duplicate last point dropped.
-fn simplify_ring(ring: &[[f64; 2]], tolerance: f64) -> Vec<[f64; 2]> {
-    if ring.len() <= 4 {
-        return ring.to_vec();
+/// A contour tracer can revisit the pixel it started on: drop consecutive duplicates and a
+/// repeated closing point, so the ring is a simple polygon for the smoother.
+fn closed_ring(ring: Vec<Point>) -> Vec<Point> {
+    let same = |a: &Point, b: &Point| (a.x - b.x).abs() < 1e-9 && (a.y - b.y).abs() < 1e-9;
+    let mut out: Vec<Point> = Vec::with_capacity(ring.len());
+    for p in ring {
+        if out.last().is_none_or(|q| !same(q, &p)) {
+            out.push(p);
+        }
     }
-    let mut open = ring.to_vec();
-    open.push(ring[0]);
-    let mut out = simplify_open(&open, tolerance);
-    out.pop();
-    if out.len() >= 3 { out } else { ring.to_vec() }
+    while out.len() > 1 && same(&out[0], &out[out.len() - 1]) {
+        out.pop();
+    }
+    out
 }
 
-fn simplify_open(points: &[[f64; 2]], tolerance: f64) -> Vec<[f64; 2]> {
-    if points.len() < 3 {
-        return points.to_vec();
+fn span_points(pts: &[Point], axis: usize) -> (f64, f64) {
+    let mut lo = f64::INFINITY;
+    let mut hi = f64::NEG_INFINITY;
+    for p in pts {
+        let v = if axis == 0 { p.x } else { p.y };
+        lo = lo.min(v);
+        hi = hi.max(v);
     }
-    let mut keep = vec![false; points.len()];
-    keep[0] = true;
-    keep[points.len() - 1] = true;
-    let mut stack = vec![(0usize, points.len() - 1)];
-    while let Some((i, j)) = stack.pop() {
-        if j <= i + 1 {
-            continue;
-        }
-        let (a, b) = (points[i], points[j]);
-        let mut best = -1.0;
-        let mut idx = 0usize;
-        for (k, &p) in points.iter().enumerate().take(j).skip(i + 1) {
-            let d = perp_distance(p, a, b);
-            if d > best {
-                best = d;
-                idx = k;
-            }
-        }
-        if best > tolerance {
-            keep[idx] = true;
-            stack.push((i, idx));
-            stack.push((idx, j));
-        }
-    }
-    points
-        .iter()
-        .zip(keep)
-        .filter_map(|(p, k)| k.then_some(*p))
-        .collect()
-}
-
-fn perp_distance(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
-    let dx = b[0] - a[0];
-    let dy = b[1] - a[1];
-    let len = (dx * dx + dy * dy).sqrt();
-    if len < 1e-12 {
-        return ((p[0] - a[0]).powi(2) + (p[1] - a[1]).powi(2)).sqrt();
-    }
-    ((dx * (a[1] - p[1]) - (a[0] - p[0]) * dy) / len).abs()
+    (lo, hi)
 }
 
 #[cfg(test)]
@@ -260,7 +239,7 @@ mod tests {
     #[test]
     fn a_rectangle_mask_traces_to_a_centred_outline_in_mm() {
         let m = mask_with_rect(300, 200, 100, 70, 200, 130);
-        let out = trace_mask(&m, 0.5, 100.0);
+        let out = trace_mask(&m, 0.5, 100.0, 0.5);
         assert_eq!(out.len(), 1, "one region");
         let o = &out[0];
         let (w, h) = {
@@ -282,7 +261,7 @@ mod tests {
     #[test]
     fn a_tiny_mask_region_is_dropped() {
         let m = mask_with_rect(300, 200, 100, 70, 104, 74);
-        let out = trace_mask(&m, 0.5, 500.0);
+        let out = trace_mask(&m, 0.5, 500.0, 0.5);
         assert!(out.is_empty(), "a 4x4 px region is below the minimum area");
     }
 
@@ -295,7 +274,7 @@ mod tests {
             let small = (300..330).contains(&x) && (80..110).contains(&y);
             *p = image::Luma([if big || small { 255 } else { 0 }]);
         }
-        let out = trace_mask(&m, 0.5, 100.0);
+        let out = trace_mask(&m, 0.5, 100.0, 0.5);
         assert_eq!(out.len(), 2, "two regions");
         assert!(
             !out[0].points.is_empty(),
@@ -313,6 +292,40 @@ mod tests {
     }
 
     #[test]
+    fn a_higher_level_returns_fewer_points_on_a_jagged_disc() {
+        // a disc 160 px across whose rim alternates 2 px in and out: a sawtooth edge like a
+        // mask's boundary at low contrast
+        let mut m = GrayImage::new(300, 300);
+        for (x, y, p) in m.enumerate_pixels_mut() {
+            let dx = x as f64 - 150.0;
+            let dy = y as f64 - 150.0;
+            let r = (dx * dx + dy * dy).sqrt();
+            let tooth = if (x + y) % 2 == 0 { 2.0 } else { 0.0 };
+            *p = image::Luma([if r <= 70.0 + tooth { 255 } else { 0 }]);
+        }
+        let low = trace_mask(&m, 0.5, 100.0, 0.0);
+        let high = trace_mask(&m, 0.5, 100.0, 1.0);
+        assert_eq!(low.len(), 1, "one region");
+        assert_eq!(high.len(), 1, "one region");
+        assert!(
+            high[0].points.len() < low[0].points.len(),
+            "level 1 keeps {} points, level 0 keeps {}",
+            high[0].points.len(),
+            low[0].points.len()
+        );
+        // both stay centred on their own bounding box
+        for o in [&low[0], &high[0]] {
+            let cx = (o.points.iter().map(|p| p.x).fold(f64::INFINITY, f64::min)
+                + o.points
+                    .iter()
+                    .map(|p| p.x)
+                    .fold(f64::NEG_INFINITY, f64::max))
+                / 2.0;
+            assert!(cx.abs() < 0.5, "centred: {cx}");
+        }
+    }
+
+    #[test]
     fn a_ring_with_a_hole_keeps_the_hole() {
         let mut m = GrayImage::new(300, 200);
         for (x, y, p) in m.enumerate_pixels_mut() {
@@ -320,7 +333,7 @@ mod tests {
             let inner = (100..200).contains(&x) && (70..130).contains(&y);
             *p = image::Luma([if outer && !inner { 255 } else { 0 }]);
         }
-        let out = trace_mask(&m, 0.5, 100.0);
+        let out = trace_mask(&m, 0.5, 100.0, 0.5);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].holes.len(), 1, "the hole is traced");
     }

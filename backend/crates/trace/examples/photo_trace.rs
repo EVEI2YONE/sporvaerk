@@ -46,7 +46,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let t = std::time::Instant::now();
-    let outlines = trace_corrected(&corrected, &mask);
+    let outlines = trace_corrected(
+        &corrected,
+        &mask,
+        sporvaerk_core::smooth::DEFAULT_SMOOTH_LEVEL,
+    );
     for (i, o) in outlines.iter().enumerate() {
         let (w, h) = outline_box(&o.points);
         println!(

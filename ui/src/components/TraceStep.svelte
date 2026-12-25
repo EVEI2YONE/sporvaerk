@@ -10,6 +10,7 @@
     largestOutline,
     outlinePaths,
     polygonPoints,
+    smoothLevelLabel,
   } from '../lib/trace';
   import {
     IDENTITY,
@@ -38,11 +39,14 @@
     tracing,
     traceMs,
     model,
+    level,
+    smoothing,
     onsheet,
     onreference,
     ontrace,
     onpick,
     onmodel,
+    onsmooth,
   }: {
     uploaded: Uploaded | null;
     session: TraceSession | null;
@@ -55,12 +59,16 @@
     tracing: boolean;
     traceMs: number | null;
     model: string;
+    /** The outline smoothing level the trace result was derived at. */
+    level: number;
+    smoothing: boolean;
     error: string | null;
     onsheet: (corners: [number, number][], paper: string) => void;
     onreference: (start: [number, number], end: [number, number], lengthMm: number) => void;
     ontrace: (model: string) => void;
     onpick: (index: number) => void;
     onmodel: (model: string) => void;
+    onsmooth: (level: number) => void;
   } = $props();
 
   type Mode = 'sheet' | 'reference';
@@ -103,9 +111,13 @@
   let wrapWidth = $state(0);
   let listEl = $state<HTMLElement | undefined>();
   let showMask = $state(true);
+  // The slider's local value while the pointer is down; `level` is what the trace used.
+  let sliderLevel = $state(0.5);
+  let sliderBusy = $state(false);
 
   // A trace landing shows the result and resets its zoom (the geometry is new).
   let seenTraced: Traced | null = null;
+  let lastTraced: Traced | null = null;
   $effect(() => {
     const t = traced;
     if (!t) {
@@ -114,10 +126,39 @@
     }
     if (t === seenTraced) return;
     seenTraced = t;
+    // A re-smooth answers the same photo (same model and photo_mm): only a fresh trace
+    // resets the view, so dragging the slider never bumps the zoom.
+    const samePhoto =
+      lastTraced !== null &&
+      lastTraced.model === t.model &&
+      lastTraced.photo_mm[0] === t.photo_mm[0] &&
+      lastTraced.photo_mm[1] === t.photo_mm[1];
+    lastTraced = t;
     view = 'result';
-    zoomResult = { ...IDENTITY };
-    if (listEl) listEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (!samePhoto) zoomResult = { ...IDENTITY };
+    if (!sliderBusy && typeof t.level === 'number') sliderLevel = t.level;
+    if (!samePhoto && listEl) listEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
+
+  async function commitSmooth(value: number) {
+    if (!traced || sliderBusy) return;
+    sliderBusy = true;
+    try {
+      await onsmooth(value);
+    } finally {
+      sliderBusy = false;
+    }
+  }
+
+  function onSliderInput(event: Event) {
+    const value = Number((event.currentTarget as HTMLInputElement).value);
+    sliderLevel = value;
+  }
+
+  function onSliderChange(event: Event) {
+    const value = Number((event.currentTarget as HTMLInputElement).value);
+    void commitSmooth(value);
+  }
 
   // A new upload seeds the handles from what the backend detected and resets the view.
   $effect(() => {
@@ -586,6 +627,28 @@
             {traced.model} · {outlineCount} candidate{outlineCount === 1 ? '' : 's'}
             {#if traceMs !== null}· {formatSeconds(traceMs)}{/if}
           </p>
+          <div class="smoothing">
+            <label for="smooth-level">
+              Outline smoothing
+              <span class="value" data-testid="smooth-level-value">{smoothLevelLabel(sliderLevel)}</span>
+            </label>
+            <input
+              id="smooth-level"
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={sliderLevel}
+              disabled={smoothing}
+              oninput={onSliderInput}
+              onchange={onSliderChange}
+              data-testid="smooth-level"
+            />
+            <p class="muted small">
+              0 keeps every corner the mask gave; 1 rounds the outline most. The cut follows this
+              outline, so calibrate it here.
+            </p>
+          </div>
           {#if maskUrl}
             <label class="check">
               <input type="checkbox" bind:checked={showMask} data-testid="mask-toggle" /> show the mask overlay
@@ -634,6 +697,28 @@
   }
   .muted {
     color: var(--muted);
+  }
+  .smoothing {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 0.5rem 0 0.25rem;
+  }
+  .smoothing label {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  .smoothing .value {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    font-family: ui-monospace, monospace;
+  }
+  .smoothing input[type='range'] {
+    width: 100%;
+    accent-color: var(--accent);
   }
   .small {
     font-size: 0.82rem;

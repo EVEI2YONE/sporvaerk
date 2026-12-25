@@ -13,6 +13,7 @@ import {
   outlinePaths,
   polygonPoints,
   ringPath,
+  smoothLevelLabel,
   viewPosition,
 } from './trace';
 import type { TracedOutline } from './api';
@@ -162,5 +163,16 @@ describe('choosing a candidate and timing a trace', () => {
     expect(formatSeconds(24300)).toBe('24.3 s');
     expect(formatSeconds(0)).toBe('0.0 s');
     expect(formatSeconds(-5)).toBe('0.0 s');
+  });
+});
+
+describe('smoothLevelLabel', () => {
+  it('formats the level to two decimals and clamps to the API range', () => {
+    expect(smoothLevelLabel(0.5)).toBe('0.50');
+    expect(smoothLevelLabel(0.8)).toBe('0.80');
+    expect(smoothLevelLabel(0)).toBe('0.00');
+    expect(smoothLevelLabel(1)).toBe('1.00');
+    expect(smoothLevelLabel(1.5)).toBe('1.00');
+    expect(smoothLevelLabel(-0.2)).toBe('0.00');
   });
 });

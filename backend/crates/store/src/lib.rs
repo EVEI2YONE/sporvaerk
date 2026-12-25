@@ -75,6 +75,12 @@ pub struct Trace {
     /// The traced outline (millimetres, the tool's frame) once the sheet or reference is set.
     #[serde(default)]
     pub outline: Vec<Point>,
+    /// The smoothing level in 0..1 the stored outline was derived at.
+    #[serde(default = "default_trace_level")]
+    pub level: f64,
+    /// The model that produced the stored mask, once a trace ran.
+    #[serde(default)]
+    pub model: Option<String>,
     /// The uploaded photo's bytes. Not serialized into an answer.
     #[serde(skip)]
     pub photo: Vec<u8>,
@@ -89,6 +95,10 @@ pub struct Reference {
     pub start: [f64; 2],
     pub end: [f64; 2],
     pub length_mm: f64,
+}
+
+fn default_trace_level() -> f64 {
+    0.5
 }
 
 /// A store created from a file path. `:memory:` works for tests.
@@ -155,6 +165,12 @@ const MIGRATIONS: &[&str] = &[
     // 5 -> 6: the traced mask (PNG, corrected-photo size) for the overlay.
     "
     ALTER TABLE traces ADD COLUMN mask BLOB;
+    ",
+    // 6 -> 7: the smoothing level the stored outline was derived at, and the model that
+    // produced its mask.
+    "
+    ALTER TABLE traces ADD COLUMN level REAL NOT NULL DEFAULT 0.5;
+    ALTER TABLE traces ADD COLUMN model TEXT;
     ",
 ];
 
@@ -401,6 +417,8 @@ impl Store {
             reference: None,
             mm_per_px: None,
             outline: Vec::new(),
+            level: default_trace_level(),
+            model: None,
             photo: Vec::new(),
             mask_png: None,
         })
@@ -462,12 +480,19 @@ impl Store {
         Ok(())
     }
 
-    /// Store the traced outline (millimetres, the tool's frame) on a trace session.
-    pub fn set_trace_outline(&mut self, id: i64, outline: &[Point]) -> Result<(), StoreError> {
+    /// Store the traced outline (millimetres, the tool's frame), the smoothing level it was
+    /// derived at and the model that produced the mask, on a trace session.
+    pub fn set_trace_outline(
+        &mut self,
+        id: i64,
+        outline: &[Point],
+        level: f64,
+        model: &str,
+    ) -> Result<(), StoreError> {
         let json = serde_json::to_string(outline).unwrap_or_else(|_| "[]".to_string());
         let n = self.conn.execute(
-            "UPDATE traces SET outline = ?1 WHERE id = ?2",
-            rusqlite::params![json, id],
+            "UPDATE traces SET outline = ?1, level = ?2, model = ?3 WHERE id = ?4",
+            rusqlite::params![json, level, model, id],
         )?;
         if n == 0 {
             return Err(StoreError::NotFound(id));
@@ -491,7 +516,7 @@ impl Store {
     pub fn get_trace(&self, id: i64) -> Result<Trace, StoreError> {
         self.conn
             .query_row(
-                "SELECT id, width, height, corners, sheet, mode, reference, mm_per_px, outline, photo, mask FROM traces WHERE id = ?1",
+                "SELECT id, width, height, corners, sheet, mode, reference, mm_per_px, outline, photo, mask, level, model FROM traces WHERE id = ?1",
                 [id],
                 |row| {
                     Ok(Trace {
@@ -513,6 +538,8 @@ impl Store {
                             .unwrap_or_default(),
                         photo: row.get(9)?,
                         mask_png: row.get(10)?,
+                        level: row.get(11)?,
+                        model: row.get(12)?,
                     })
                 },
             )
@@ -870,6 +897,31 @@ mod tests {
         ));
         assert!(matches!(
             store.set_trace_sheet(99, corners, "a4", 0.1),
+            Err(StoreError::NotFound(99))
+        ));
+    }
+
+    #[test]
+    fn a_trace_session_stores_its_outline_and_the_level_it_came_from() {
+        let mut store = Store::open_in_memory().unwrap();
+        let trace = store.create_trace(&[1u8], 10, 10).unwrap();
+        assert_eq!(trace.level, 0.5, "a new session sits at the default level");
+        let outline = vec![
+            Point { x: -10.0, y: -5.0 },
+            Point { x: 10.0, y: -5.0 },
+            Point { x: 10.0, y: 5.0 },
+            Point { x: -10.0, y: 5.0 },
+        ];
+        assert_eq!(trace.model, None, "no model before a trace");
+        store
+            .set_trace_outline(trace.id, &outline, 0.8, "birefnet-v2")
+            .unwrap();
+        let read = store.get_trace(trace.id).unwrap();
+        assert_eq!(read.outline, outline);
+        assert_eq!(read.level, 0.8);
+        assert_eq!(read.model.as_deref(), Some("birefnet-v2"));
+        assert!(matches!(
+            store.set_trace_outline(99, &outline, 0.5, "birefnet-v2"),
             Err(StoreError::NotFound(99))
         ));
     }

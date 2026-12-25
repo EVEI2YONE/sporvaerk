@@ -150,6 +150,12 @@ export function largestOutline(outlines: TracedOutline[]): number | null {
   return best;
 }
 
+/** /** "0.50" for a smoothing level in 0..1, clamped to the range the API accepts. */
+export function smoothLevelLabel(level: number): string {
+  const clamped = Math.min(Math.max(level, 0), 1);
+  return clamped.toFixed(2);
+}
+
 /** "24.3 s" for a duration in milliseconds. */
 export function formatSeconds(ms: number): string {
   return `${(Math.max(ms, 0) / 1000).toFixed(1)} s`;

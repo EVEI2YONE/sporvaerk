@@ -683,6 +683,7 @@ pub fn api_router(state: AppState) -> Router {
         )
         .route("/api/traces/{id}/trace", post(trace_api::trace))
         .route("/api/traces/{id}/mask", get(trace_api::mask_preview))
+        .route("/api/traces/{id}/smooth", post(trace_api::smooth))
         .route("/api/traces/{id}/to-tool", post(trace_api::to_tool))
         .with_state(state)
 }
@@ -783,12 +784,27 @@ mod tests {
     /// sheet), so the trace endpoints are exercised without the ONNX weights.
     struct StubMasker {
         rect: (u32, u32, u32, u32),
+        jagged: bool,
         fail: bool,
     }
 
     impl StubMasker {
         fn new(rect: (u32, u32, u32, u32)) -> Self {
-            Self { rect, fail: false }
+            Self {
+                rect,
+                jagged: false,
+                fail: false,
+            }
+        }
+
+        /// A rectangle whose left and right edges carry 6 px sawtooth (0.6 mm at 0.1 mm/px):
+        /// above the level-0 tolerance (0.3 mm) and below the level-1 one (1.5 mm).
+        fn jagged(rect: (u32, u32, u32, u32)) -> Self {
+            Self {
+                rect,
+                jagged: true,
+                fail: false,
+            }
         }
     }
 
@@ -802,13 +818,16 @@ mod tests {
                 return Err("stub model failure".into());
             }
             let mut out = image::GrayImage::new(img.width(), img.height());
+            let (x0, y0, x1, y1) = self.rect;
             for (x, y, p) in out.enumerate_pixels_mut() {
-                let (x0, y0, x1, y1) = self.rect;
-                *p = image::Luma([if (x0..x1).contains(&x) && (y0..y1).contains(&y) {
-                    255
+                let inside = if self.jagged {
+                    // a 6 px tooth on the left and right edges every 10 rows
+                    let tooth = if (y / 10) % 2 == 0 { 6 } else { 0 };
+                    (y0..y1).contains(&y) && x >= x0 + tooth && x < x1 - tooth
                 } else {
-                    0
-                }]);
+                    (x0..x1).contains(&x) && (y0..y1).contains(&y)
+                };
+                *p = image::Luma([if inside { 255 } else { 0 }]);
             }
             Ok(out)
         }
@@ -819,6 +838,14 @@ mod tests {
         router(AppState::with_masker(
             store,
             std::sync::Arc::new(StubMasker::new(rect)),
+        ))
+    }
+
+    fn app_with_jagged_masker(rect: (u32, u32, u32, u32)) -> Router {
+        let store = Store::open_in_memory().unwrap();
+        router(AppState::with_masker(
+            store,
+            std::sync::Arc::new(StubMasker::jagged(rect)),
         ))
     }
 
@@ -1868,6 +1895,7 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "trace: {traced}");
         assert_eq!(traced["model"], "birefnet-v2");
+        assert_eq!(traced["level"], 0.5, "the default smoothing level");
         let outlines = traced["outlines"].as_array().expect("outlines");
         assert_eq!(outlines.len(), 1, "one outline: {traced}");
         let w = outlines[0]["width_mm"].as_f64().unwrap();
@@ -1927,6 +1955,169 @@ mod tests {
         assert_eq!(status, StatusCode::CREATED, "tool: {tool}");
         assert_eq!(tool["name"], "pliers");
         assert_eq!(tool["outline"].as_array().unwrap().len(), stored.len());
+        // the outline is already the smoothed shape the user saw: the pocket must cut it
+        // as drawn rather than smooth it a second time
+        assert_eq!(
+            tool["smoothed"], false,
+            "a traced tool keeps its outline exactly"
+        );
+    }
+
+    /// A scaled session traced at the default level.
+    async fn traced_session(app: &Router) -> (i64, serde_json::Value) {
+        traced_session_at(app, 0.5).await
+    }
+
+    /// A scaled session traced at `level`.
+    async fn traced_session_at(app: &Router, level: f64) -> (i64, serde_json::Value) {
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/traces")
+            .header("content-type", "image/png")
+            .body(Body::from(sheet_jpeg()))
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let id = json["trace"]["id"].as_i64().unwrap();
+        let corners = json["trace"]["corners"].clone();
+        let (status, _) = send(
+            app,
+            "POST",
+            &format!("/api/traces/{id}/sheet"),
+            Some(serde_json::json!({ "corners": corners, "paper": "a4" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, traced) = send(
+            app,
+            "POST",
+            &format!("/api/traces/{id}/trace"),
+            Some(serde_json::json!({ "level": level })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "trace: {traced}");
+        (id, traced)
+    }
+
+    #[tokio::test]
+    async fn a_smooth_rederives_the_outline_from_the_stored_mask_at_a_new_level() {
+        // a jagged disc: its rim alternates 2 px in and out, so the smoothing level really
+        // changes the ring. The stub masker ignores the model, so a re-smooth that re-ran the
+        // model would still pass; what proves the stored mask is read is the point count
+        // dropping without a model call.
+        let app = app_with_jagged_masker((1000, 1400, 1200, 1600));
+        let (id, traced) = traced_session_at(&app, 0.0).await;
+        assert_eq!(traced["level"], 0.0);
+        let before = traced["outlines"][0]["points"].as_array().unwrap().len();
+        let (status, smoothed) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/smooth"),
+            Some(serde_json::json!({ "level": 1.0 })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "smooth: {smoothed}");
+        assert_eq!(smoothed["level"], 1.0);
+        assert_eq!(smoothed["model"], "birefnet-v2", "the model is kept");
+        let outlines = smoothed["outlines"].as_array().expect("outlines");
+        assert_eq!(outlines.len(), 1);
+        let after = outlines[0]["points"].as_array().unwrap().len();
+        assert!(
+            after < before,
+            "level 1.0 keeps {after} points, level 0.5 kept {before}: the ring must smooth"
+        );
+        assert!(outlines[0]["width_mm"].as_f64().unwrap() > 15.0);
+        // the session holds the new outline and level
+        let (_, session) = send(&app, "GET", &format!("/api/traces/{id}"), None).await;
+        assert_eq!(session["level"], 1.0);
+        assert_eq!(
+            session["outline"].as_array().unwrap().len(),
+            after,
+            "the session stores the outline the answer showed"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_level_outside_zero_to_one_is_refused() {
+        let app = app_with_masker((1000, 1400, 1100, 1460));
+        let (id, _) = traced_session(&app).await;
+        for bad in [1.5, -0.1] {
+            let (status, json) = send(
+                &app,
+                "POST",
+                &format!("/api/traces/{id}/smooth"),
+                Some(serde_json::json!({ "level": bad })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CONFLICT, "level {bad}: {json}");
+            let (status, _) = send(
+                &app,
+                "POST",
+                &format!("/api/traces/{id}/trace"),
+                Some(serde_json::json!({ "level": bad })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CONFLICT, "trace level {bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_smooth_before_any_trace_is_refused() {
+        let app = app_with_masker((1000, 1400, 1100, 1460));
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/traces")
+            .header("content-type", "image/png")
+            .body(Body::from(sheet_jpeg()))
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let id = json["trace"]["id"].as_i64().unwrap();
+        let (status, json) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/smooth"),
+            Some(serde_json::json!({ "level": 0.5 })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "no mask yet: {json}");
+    }
+
+    #[tokio::test]
+    async fn the_trace_accepts_a_smoothing_level_and_echoes_it() {
+        let app = app_with_masker((1000, 1400, 1100, 1460));
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/traces")
+            .header("content-type", "image/png")
+            .body(Body::from(sheet_jpeg()))
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let id = json["trace"]["id"].as_i64().unwrap();
+        let corners = json["trace"]["corners"].clone();
+        let (status, _) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/sheet"),
+            Some(serde_json::json!({ "corners": corners, "paper": "a4" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, traced) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/trace"),
+            Some(serde_json::json!({ "level": 0.25 })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "trace: {traced}");
+        assert_eq!(traced["level"], 0.25);
+        let (_, session) = send(&app, "GET", &format!("/api/traces/{id}"), None).await;
+        assert_eq!(session["level"], 0.25);
     }
 
     #[tokio::test]

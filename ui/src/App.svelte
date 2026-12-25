@@ -8,6 +8,7 @@
     maskPreviewUrl,
     setTraceReference,
     setTraceSheet,
+    smoothTrace,
     tracePhoto,
     uploadTrace,
     type BinResult,
@@ -42,6 +43,10 @@
   let autoBin = $state<BinResult | null>(null);
   // The trace model, and how long the last trace took (the API does not report it).
   let model = $state('birefnet-v2');
+  // The outline smoothing level the traced ring is drawn (and cut) at; the backend's default
+  // until the trace answers its own.
+  let smoothLevel = $state(0.5);
+  let smoothing = $state(false);
   let traceMs = $state<number | null>(null);
 
   let busy = $state(false);
@@ -175,7 +180,7 @@
     traceError = null;
     const started = performance.now();
     try {
-      traced = await tracePhoto(session.id, modelId);
+      traced = await tracePhoto(session.id, modelId, smoothLevel);
       // The largest candidate is the tool, not the speck beside it.
       picked = largestOutline(traced.outlines);
       traceMs = performance.now() - started;
@@ -191,11 +196,28 @@
     }
   }
 
+  async function onsmooth(level: number) {
+    if (!session || !traced) return;
+    smoothing = true;
+    traceError = null;
+    try {
+      traced = await smoothTrace(session.id, level);
+      smoothLevel = traced.level ?? level;
+      picked = largestOutline(traced.outlines);
+    } catch (e) {
+      traceError = e instanceof Error ? e.message : String(e);
+    } finally {
+      smoothing = false;
+    }
+  }
+
   async function createFromOutline(name: string, thicknessMm: number | null, outline: TracedOutline) {
     busy = true;
     photoError = null;
     try {
-      const tool = await createTool(name, thicknessMm, outline.points, true);
+      // The traced outline is already the smoothed ring the user calibrated: the pocket must
+      // cut it as drawn, so the tool keeps its vertices.
+      const tool = await createTool(name, thicknessMm, outline.points, false);
       // Build the bin with the backend's defaults straight away, so the 3D view is the first
       // thing the step shows. Set before selecting the tool: the step adopts it on that change.
       const bin = await generateBinForTool(tool.id);
@@ -249,12 +271,15 @@
         {tracing}
         {traceMs}
         {model}
+        level={smoothLevel}
+        {smoothing}
         error={traceError}
         {onsheet}
         {onreference}
         {ontrace}
         onpick={(i) => (picked = i)}
         onmodel={(m) => (model = m)}
+        onsmooth={onsmooth}
       />
     {:else}
       <BinStep
