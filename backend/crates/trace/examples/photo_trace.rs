@@ -50,7 +50,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &corrected,
         &mask,
         sporvaerk_core::smooth::DEFAULT_SMOOTH_LEVEL,
-    );
+        false,
+    )
+    .expect("the mask traces to an outline");
     for (i, o) in outlines.iter().enumerate() {
         let (w, h) = outline_box(&o.points);
         println!(

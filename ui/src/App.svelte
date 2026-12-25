@@ -47,6 +47,8 @@
   // until the trace answers its own.
   let smoothLevel = $state(0.5);
   let smoothing = $state(false);
+  // Whether the traced outline is enforced mirror-symmetric (a symmetric tool like pliers).
+  let symmetrize = $state(false);
   let traceMs = $state<number | null>(null);
 
   let busy = $state(false);
@@ -180,7 +182,9 @@
     traceError = null;
     const started = performance.now();
     try {
-      traced = await tracePhoto(session.id, modelId, smoothLevel);
+      traced = await tracePhoto(session.id, modelId, smoothLevel, symmetrize);
+      smoothLevel = traced.level ?? smoothLevel;
+      symmetrize = traced.symmetrize ?? symmetrize;
       // The largest candidate is the tool, not the speck beside it.
       picked = largestOutline(traced.outlines);
       traceMs = performance.now() - started;
@@ -196,19 +200,27 @@
     }
   }
 
-  async function onsmooth(level: number) {
+  async function onsmooth(level: number, sym: boolean = symmetrize) {
     if (!session || !traced) return;
     smoothing = true;
     traceError = null;
     try {
-      traced = await smoothTrace(session.id, level);
+      traced = await smoothTrace(session.id, { level, symmetrize: sym });
       smoothLevel = traced.level ?? level;
+      symmetrize = traced.symmetrize ?? sym;
       picked = largestOutline(traced.outlines);
     } catch (e) {
       traceError = e instanceof Error ? e.message : String(e);
+      // the flag did not take: put the checkbox back where the session left it
+      symmetrize = traced.symmetrize ?? false;
     } finally {
       smoothing = false;
     }
+  }
+
+  async function onsymmetry(on: boolean) {
+    symmetrize = on;
+    await onsmooth(smoothLevel, on);
   }
 
   async function createFromOutline(name: string, thicknessMm: number | null, outline: TracedOutline) {
@@ -272,6 +284,7 @@
         {traceMs}
         {model}
         level={smoothLevel}
+        {symmetrize}
         {smoothing}
         error={traceError}
         {onsheet}
@@ -280,6 +293,7 @@
         onpick={(i) => (picked = i)}
         onmodel={(m) => (model = m)}
         onsmooth={onsmooth}
+        onsymmetry={onsymmetry}
       />
     {:else}
       <BinStep

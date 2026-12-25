@@ -216,6 +216,9 @@ pub struct TraceBody {
     /// Outline smoothing level in 0..1; 0.5 when absent.
     #[serde(default)]
     pub level: Option<f64>,
+    /// Enforce mirror symmetry on the outline before smoothing; off when absent.
+    #[serde(default)]
+    pub symmetrize: Option<bool>,
 }
 
 /// The smoothing level from a request: absent means the shared default, and anything outside
@@ -239,6 +242,9 @@ pub struct TracedOutline {
     pub origin_mm: [f64; 2],
     pub width_mm: f64,
     pub height_mm: f64,
+    /// The mirror axis the outline was enforced about, when symmetry was enforced.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub symmetry: Option<sporvaerk_core::symmetry::SymmetryInfo>,
 }
 
 /// What `POST /api/traces/{id}/trace` answers.
@@ -254,6 +260,8 @@ pub struct Traced {
     pub mask_url: Option<String>,
     /// The outline smoothing level this answer was derived at.
     pub level: f64,
+    /// Whether the outlines were enforced mirror-symmetric.
+    pub symmetrize: bool,
 }
 
 /// The default model: `$SPORVAERK_MODEL`, else `birefnet-v2` (the strongest local model).
@@ -297,7 +305,10 @@ pub async fn trace(
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?
         .map_err(|e| ApiError::Internal(e.to_string()))?;
-    let (outlines, mask) = sporvaerk_trace::trace_corrected_mask(&corrected, &mask, level);
+    let symmetrize = body.symmetrize.unwrap_or(false);
+    let (outlines, mask) =
+        sporvaerk_trace::trace_corrected_mask(&corrected, &mask, level, symmetrize)
+            .map_err(|e| ApiError::Conflict(e.to_string()))?;
     let png = sporvaerk_trace::mask_png(&mask).map_err(|e| ApiError::Internal(e.to_string()))?;
     let mut store = state.lock_store()?;
     store.set_trace_mask(id, &png)?;
@@ -309,6 +320,7 @@ pub async fn trace(
         mm_per_px,
         [corrected.photo.width(), corrected.photo.height()],
         level,
+        symmetrize,
     )?;
     Ok(Json(traced))
 }
@@ -324,9 +336,10 @@ fn store_traced(
     mm_per_px: f64,
     photo_px: [u32; 2],
     level: f64,
+    symmetrize: bool,
 ) -> Result<Traced, ApiError> {
     if let Some(first) = outlines.first() {
-        store.set_trace_outline(id, &first.points, level, model)?;
+        store.set_trace_outline(id, &first.points, level, model, symmetrize)?;
     }
     let traced = outlines
         .into_iter()
@@ -338,6 +351,7 @@ fn store_traced(
                 origin_mm: o.origin_mm,
                 width_mm,
                 height_mm,
+                symmetry: o.symmetry,
             }
         })
         .collect();
@@ -351,13 +365,18 @@ fn store_traced(
         outlines: traced,
         mask_url: Some(format!("/api/traces/{id}/mask")),
         level,
+        symmetrize,
     })
 }
 
 #[derive(Deserialize)]
 pub struct SmoothBody {
-    /// The smoothing level in 0..1.
-    pub level: f64,
+    /// The smoothing level in 0..1; when absent the session's stored level is kept.
+    #[serde(default)]
+    pub level: Option<f64>,
+    /// Enforce mirror symmetry; when absent the session's stored flag is used.
+    #[serde(default)]
+    pub symmetrize: Option<bool>,
 }
 
 /// Re-derive the outlines from the session's stored mask at a new smoothing level, without
@@ -367,9 +386,10 @@ pub async fn smooth(
     Path(id): Path<i64>,
     Json(body): Json<SmoothBody>,
 ) -> Result<Json<Traced>, ApiError> {
-    let level = level_or_default(Some(body.level))?;
     let mut store = state.lock_store()?;
     let trace = store.get_trace(id)?;
+    let level = level_or_default(body.level.or(Some(trace.level)))?;
+    let symmetrize = body.symmetrize.unwrap_or(trace.symmetrize);
     let png = trace.mask_png.ok_or_else(|| {
         ApiError::Conflict("this trace has no mask yet: POST /api/traces/{id}/trace first".into())
     })?;
@@ -378,7 +398,8 @@ pub async fn smooth(
     })?;
     let mask = sporvaerk_trace::mask_from_png(&png)
         .map_err(|e| ApiError::Internal(format!("the stored mask cannot be decoded: {e}")))?;
-    let outlines = sporvaerk_trace::trace_trimmed_mask(&mask, mm_per_px, level);
+    let outlines = sporvaerk_trace::trace_trimmed_mask(&mask, mm_per_px, level, symmetrize)
+        .map_err(|e| ApiError::Conflict(e.to_string()))?;
     if outlines.is_empty() {
         return Err(ApiError::Conflict(
             "the stored mask traces to no outline at this level".into(),
@@ -393,6 +414,7 @@ pub async fn smooth(
         mm_per_px,
         [mask.width(), mask.height()],
         level,
+        symmetrize,
     )?;
     Ok(Json(traced))
 }

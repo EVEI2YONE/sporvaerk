@@ -11,6 +11,7 @@
     outlinePaths,
     polygonPoints,
     smoothLevelLabel,
+    symmetryPercent,
   } from '../lib/trace';
   import {
     IDENTITY,
@@ -40,6 +41,7 @@
     traceMs,
     model,
     level,
+    symmetrize,
     smoothing,
     onsheet,
     onreference,
@@ -47,6 +49,7 @@
     onpick,
     onmodel,
     onsmooth,
+    onsymmetry,
   }: {
     uploaded: Uploaded | null;
     session: TraceSession | null;
@@ -61,6 +64,8 @@
     model: string;
     /** The outline smoothing level the trace result was derived at. */
     level: number;
+    /** Whether the outline is enforced mirror-symmetric. */
+    symmetrize: boolean;
     smoothing: boolean;
     error: string | null;
     onsheet: (corners: [number, number][], paper: string) => void;
@@ -68,7 +73,8 @@
     ontrace: (model: string) => void;
     onpick: (index: number) => void;
     onmodel: (model: string) => void;
-    onsmooth: (level: number) => void;
+    onsmooth: (level: number, symmetrize?: boolean) => void;
+    onsymmetry: (on: boolean) => void;
   } = $props();
 
   type Mode = 'sheet' | 'reference';
@@ -392,6 +398,8 @@
   const handleStroke = $derived(imageLength(2, imgW, wrapWidth, zoom.scale));
   const ringStroke = $derived(imageLength(1.6, photoMmW, wrapWidth, zoom.scale));
   const zoomPercent = $derived(Math.round(zoom.scale * 100));
+  // The symmetry axis of the picked outline, when the trace enforced it.
+  const chosenSymmetry = $derived(picked !== null ? (traced?.outlines[picked]?.symmetry ?? null) : null);
 
   function ringOf(o: TracedOutline): string[] {
     return outlinePaths(o);
@@ -649,6 +657,24 @@
               outline, so calibrate it here.
             </p>
           </div>
+          <label class="check">
+            <input
+              type="checkbox"
+              checked={symmetrize}
+              disabled={smoothing}
+              onchange={(e) => onsymmetry(e.currentTarget.checked)}
+              data-testid="symmetrize"
+            /> enforce symmetry
+            {#if symmetrize && chosenSymmetry}
+              <span class="muted small symmetry-score" data-testid="symmetry-score">
+                symmetry {symmetryPercent(chosenSymmetry.score)}
+              </span>
+            {/if}
+          </label>
+          <p class="muted small">
+            for a symmetric tool (pliers, scissors, wrenches): fits the mirror axis, averages the
+            two halves and mirrors them. One-sided details are smoothed away.
+          </p>
           {#if maskUrl}
             <label class="check">
               <input type="checkbox" bind:checked={showMask} data-testid="mask-toggle" /> show the mask overlay

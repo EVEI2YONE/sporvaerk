@@ -22,7 +22,7 @@ pub mod paper;
 pub mod shadow;
 pub mod warp;
 
-pub use contours::{Outline, trace_mask};
+pub use contours::{Outline, TraceOutlineError, trace_mask};
 pub use model::{MODELS_ENV, Masker, ModelChoice, ModelMasker, ModelSlot, model_path};
 pub use paper::{PaperSize, Quad, detect_corners, order_corners, suggest_sheet};
 pub use shadow::{Trimmed, trim_shadow};
@@ -186,21 +186,38 @@ pub fn trace_corrected_mask(
     corrected: &Corrected,
     mask: &GrayImage,
     level: f64,
-) -> (Vec<Outline>, GrayImage) {
+    symmetrize: bool,
+) -> Result<(Vec<Outline>, GrayImage), TraceOutlineError> {
     let trimmed = trim_shadow(&corrected.photo, mask, corrected.mm_per_px);
-    let outlines = trace_trimmed_mask(&trimmed.mask, corrected.mm_per_px, level);
-    (outlines, trimmed.mask)
+    let outlines = trace_trimmed_mask(&trimmed.mask, corrected.mm_per_px, level, symmetrize)?;
+    Ok((outlines, trimmed.mask))
 }
 
 /// Trace outlines from a mask that has already been trimmed: rings -> mm, smoothed at `level`.
 /// This is also what re-smooths a stored mask without running the model again.
-pub fn trace_trimmed_mask(mask: &GrayImage, mm_per_px: f64, level: f64) -> Vec<Outline> {
-    trace_mask(mask, mm_per_px, min_tool_area_px(mm_per_px), level)
+pub fn trace_trimmed_mask(
+    mask: &GrayImage,
+    mm_per_px: f64,
+    level: f64,
+    symmetrize: bool,
+) -> Result<Vec<Outline>, TraceOutlineError> {
+    trace_mask(
+        mask,
+        mm_per_px,
+        min_tool_area_px(mm_per_px),
+        level,
+        symmetrize,
+    )
 }
 
 /// Trace outlines from a corrected photo and its mask (the trimmed mask is dropped).
-pub fn trace_corrected(corrected: &Corrected, mask: &GrayImage, level: f64) -> Vec<Outline> {
-    trace_corrected_mask(corrected, mask, level).0
+pub fn trace_corrected(
+    corrected: &Corrected,
+    mask: &GrayImage,
+    level: f64,
+    symmetrize: bool,
+) -> Result<Vec<Outline>, TraceOutlineError> {
+    Ok(trace_corrected_mask(corrected, mask, level, symmetrize)?.0)
 }
 
 /// The mask inside a stored `mask_png` (the RGBA overlay PNG the trace step serves): the
@@ -240,11 +257,12 @@ pub fn mask_and_trace(
     masker: &dyn Masker,
     choice: ModelChoice,
     level: f64,
+    symmetrize: bool,
 ) -> Result<Vec<Outline>, TraceError> {
     let mask = masker
         .mask(&corrected.photo, choice)
         .map_err(TraceError::Model)?;
-    Ok(trace_corrected(corrected, &mask, level))
+    trace_corrected(corrected, &mask, level, symmetrize).map_err(|e| TraceError::Bad(e.to_string()))
 }
 
 /// The colour the UI tints the mask overlay with (`--accent` in `ui/src/app.css`): the mask is

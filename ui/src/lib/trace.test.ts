@@ -14,6 +14,7 @@ import {
   polygonPoints,
   ringPath,
   smoothLevelLabel,
+  symmetryPercent,
   viewPosition,
 } from './trace';
 import type { TracedOutline } from './api';
@@ -174,5 +175,16 @@ describe('smoothLevelLabel', () => {
     expect(smoothLevelLabel(1)).toBe('1.00');
     expect(smoothLevelLabel(1.5)).toBe('1.00');
     expect(smoothLevelLabel(-0.2)).toBe('0.00');
+  });
+});
+
+describe('symmetryPercent', () => {
+  it('shows the score as a whole percent, clamped to 0..100', () => {
+    expect(symmetryPercent(0.9465)).toBe('95%');
+    expect(symmetryPercent(1)).toBe('100%');
+    expect(symmetryPercent(0)).toBe('0%');
+    expect(symmetryPercent(0.001)).toBe('0%');
+    expect(symmetryPercent(1.5)).toBe('100%');
+    expect(symmetryPercent(-0.3)).toBe('0%');
   });
 });

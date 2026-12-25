@@ -96,6 +96,8 @@ export interface TracedOutline {
   origin_mm: [number, number];
   width_mm: number;
   height_mm: number;
+  /** The mirror axis this outline was enforced about, when symmetry was on. */
+  symmetry?: { angle_deg: number; through: [number, number]; score: number };
 }
 
 /** What `POST /api/traces/{id}/trace` answers. */
@@ -109,6 +111,8 @@ export interface Traced {
   mask_url?: string;
   /** The outline smoothing level (0..1) this answer was derived at. */
   level?: number;
+  /** Whether the outlines were enforced mirror-symmetric. */
+  symmetrize: boolean;
 }
 
 async function failure(res: Response): Promise<string> {
@@ -247,21 +251,31 @@ export function setTraceReference(
 }
 
 /** Run the saliency model on the scaled photo and trace its outlines. */
-export function tracePhoto(id: number, model?: string, level?: number): Promise<Traced> {
-  const body: { model?: string; level?: number } = {};
+export function tracePhoto(
+  id: number,
+  model?: string,
+  level?: number,
+  symmetrize?: boolean,
+): Promise<Traced> {
+  const body: { model?: string; level?: number; symmetrize?: boolean } = {};
   if (model) body.model = model;
   if (level !== undefined) body.level = level;
+  if (symmetrize !== undefined) body.symmetrize = symmetrize;
   return request<Traced>(`/api/traces/${id}/trace`, {
     method: 'POST',
     body: JSON.stringify(body),
   });
 }
 
-/** Re-derive the outline from the stored mask at a smoothing level (0..1); no model run. */
-export function smoothTrace(id: number, level: number): Promise<Traced> {
+/** Re-derive the outlines from the stored mask (no model call): a new smoothing level and/or
+ * the symmetry toggle. Omitted fields keep the session's stored values. */
+export function smoothTrace(
+  id: number,
+  opts: { level?: number; symmetrize?: boolean },
+): Promise<Traced> {
   return request<Traced>(`/api/traces/${id}/smooth`, {
     method: 'POST',
-    body: JSON.stringify({ level }),
+    body: JSON.stringify(opts),
   });
 }
 

@@ -78,6 +78,9 @@ pub struct Trace {
     /// The smoothing level in 0..1 the stored outline was derived at.
     #[serde(default = "default_trace_level")]
     pub level: f64,
+    /// Whether the stored outline was enforced mirror-symmetric.
+    #[serde(default)]
+    pub symmetrize: bool,
     /// The model that produced the stored mask, once a trace ran.
     #[serde(default)]
     pub model: Option<String>,
@@ -171,6 +174,10 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE traces ADD COLUMN level REAL NOT NULL DEFAULT 0.5;
     ALTER TABLE traces ADD COLUMN model TEXT;
+    ",
+    // 7 -> 8: whether the stored outline was enforced mirror-symmetric.
+    "
+    ALTER TABLE traces ADD COLUMN symmetrize INTEGER NOT NULL DEFAULT 0;
     ",
 ];
 
@@ -418,6 +425,7 @@ impl Store {
             mm_per_px: None,
             outline: Vec::new(),
             level: default_trace_level(),
+            symmetrize: false,
             model: None,
             photo: Vec::new(),
             mask_png: None,
@@ -481,18 +489,20 @@ impl Store {
     }
 
     /// Store the traced outline (millimetres, the tool's frame), the smoothing level it was
-    /// derived at and the model that produced the mask, on a trace session.
+    /// derived at, the model that produced the mask and whether it was enforced symmetric,
+    /// on a trace session.
     pub fn set_trace_outline(
         &mut self,
         id: i64,
         outline: &[Point],
         level: f64,
         model: &str,
+        symmetrize: bool,
     ) -> Result<(), StoreError> {
         let json = serde_json::to_string(outline).unwrap_or_else(|_| "[]".to_string());
         let n = self.conn.execute(
-            "UPDATE traces SET outline = ?1, level = ?2, model = ?3 WHERE id = ?4",
-            rusqlite::params![json, level, model, id],
+            "UPDATE traces SET outline = ?1, level = ?2, model = ?3, symmetrize = ?4 WHERE id = ?5",
+            rusqlite::params![json, level, model, if symmetrize { 1 } else { 0 }, id],
         )?;
         if n == 0 {
             return Err(StoreError::NotFound(id));
@@ -516,7 +526,7 @@ impl Store {
     pub fn get_trace(&self, id: i64) -> Result<Trace, StoreError> {
         self.conn
             .query_row(
-                "SELECT id, width, height, corners, sheet, mode, reference, mm_per_px, outline, photo, mask, level, model FROM traces WHERE id = ?1",
+                "SELECT id, width, height, corners, sheet, mode, reference, mm_per_px, outline, photo, mask, level, model, symmetrize FROM traces WHERE id = ?1",
                 [id],
                 |row| {
                     Ok(Trace {
@@ -540,6 +550,7 @@ impl Store {
                         mask_png: row.get(10)?,
                         level: row.get(11)?,
                         model: row.get(12)?,
+                        symmetrize: row.get::<_, i64>(13)? != 0,
                     })
                 },
             )
@@ -914,14 +925,14 @@ mod tests {
         ];
         assert_eq!(trace.model, None, "no model before a trace");
         store
-            .set_trace_outline(trace.id, &outline, 0.8, "birefnet-v2")
+            .set_trace_outline(trace.id, &outline, 0.8, "birefnet-v2", true)
             .unwrap();
         let read = store.get_trace(trace.id).unwrap();
         assert_eq!(read.outline, outline);
         assert_eq!(read.level, 0.8);
         assert_eq!(read.model.as_deref(), Some("birefnet-v2"));
         assert!(matches!(
-            store.set_trace_outline(99, &outline, 0.5, "birefnet-v2"),
+            store.set_trace_outline(99, &outline, 0.5, "birefnet-v2", false),
             Err(StoreError::NotFound(99))
         ));
     }

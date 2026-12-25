@@ -161,6 +161,7 @@ in
       grep -Fq "Scroll to zoom about the cursor" ${ui}/assets/*.js
       grep -Fq "show the mask overlay" ${ui}/assets/*.js
       grep -Fq "Outline smoothing" ${ui}/assets/*.js
+      grep -Fq "enforce symmetry" ${ui}/assets/*.js
       grep -Fq "/mask" ${ui}/assets/*.js
       echo "PASS ui bundle carries the three-step workflow, both scale paths, the bin panel and the 3D view" > $out
     '';

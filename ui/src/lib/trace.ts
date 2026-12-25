@@ -150,7 +150,13 @@ export function largestOutline(outlines: TracedOutline[]): number | null {
   return best;
 }
 
-/** /** "0.50" for a smoothing level in 0..1, clamped to the range the API accepts. */
+/** A symmetry score (0..1) as the percent the step shows. */
+export function symmetryPercent(score: number): string {
+  const clamped = Math.min(1, Math.max(0, score));
+  return `${Math.round(clamped * 100)}%`;
+}
+
+/** "0.50" for a smoothing level in 0..1, clamped to the range the API accepts. */
 export function smoothLevelLabel(level: number): string {
   const clamped = Math.min(Math.max(level, 0), 1);
   return clamped.toFixed(2);

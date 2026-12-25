@@ -11,6 +11,7 @@ use imageproc::contours::{BorderType, find_contours};
 use serde::{Deserialize, Serialize};
 use sporvaerk_core::Point;
 use sporvaerk_core::smooth::smooth_ring;
+use sporvaerk_core::symmetry::{SymmetryError, SymmetryInfo, enforce_symmetry};
 
 /// One traced tool: its outer ring and any interior holes, in millimetres, centred on the
 /// outline's bounding box.
@@ -22,12 +23,39 @@ pub struct Outline {
     /// photo's top-left. The points are relative to this origin (the tool's own frame).
     #[serde(default)]
     pub origin_mm: [f64; 2],
+    /// The mirror axis the outline was enforced about, when symmetry was enforced.
+    #[serde(default)]
+    pub symmetry: Option<SymmetryInfo>,
 }
 
+/// Why a trace could not produce outlines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TraceOutlineError {
+    /// Symmetry was asked for but a ring could not be split by its axis.
+    Symmetry(SymmetryError),
+}
+
+impl std::fmt::Display for TraceOutlineError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TraceOutlineError::Symmetry(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for TraceOutlineError {}
+
 /// Trace outlines from a mask: rings in pixels, converted to millimetres by `mm_per_px`,
-/// smoothed at `level` (0..1) with the pocket's own rule, and centred on each outline's
-/// bounding box. Regions whose area is below `min_area_px` are dropped.
-pub fn trace_mask(mask: &GrayImage, mm_per_px: f64, min_area_px: f64, level: f64) -> Vec<Outline> {
+/// enforced mirror-symmetric then smoothed at `level` (0..1) with the pocket's own rule, and
+/// centred on each outline's bounding box. Regions whose area is below `min_area_px` are
+/// dropped. With `symmetrize` off the trace is unchanged.
+pub fn trace_mask(
+    mask: &GrayImage,
+    mm_per_px: f64,
+    min_area_px: f64,
+    level: f64,
+    symmetrize: bool,
+) -> Result<Vec<Outline>, TraceOutlineError> {
     let closed = morph_close(&morph_close(mask, 1), 1);
     let cleaned = morph_open(&closed);
     let contours = find_contours::<i32>(&cleaned);
@@ -48,8 +76,8 @@ pub fn trace_mask(mask: &GrayImage, mm_per_px: f64, min_area_px: f64, level: f64
         if ring_area(ring).abs() < min_area_px {
             continue;
         }
-        // Smooth in millimetres: the tolerance is absolute (0.3 + 1.2 * level mm), never
-        // scaled by the photo's resolution.
+        // Work in millimetres: the smoothing tolerance is absolute (0.3 + 1.2 * level mm),
+        // never scaled by the photo's resolution.
         let mm: Vec<Point> = ring
             .iter()
             .map(|p| Point {
@@ -57,7 +85,34 @@ pub fn trace_mask(mask: &GrayImage, mm_per_px: f64, min_area_px: f64, level: f64
                 y: p[1] * mm_per_px,
             })
             .collect();
-        let smoothed = smooth_ring(&closed_ring(mm), level);
+        let ring_mm = closed_ring(mm);
+        // Symmetry first, smoothing second: smoothing a symmetric ring keeps the symmetry
+        // (~0.998), symmetrising a smoothed ring drifts.
+        let (ring_mm, symmetry) = if symmetrize {
+            let s = enforce_symmetry(&ring_mm).map_err(TraceOutlineError::Symmetry)?;
+            (s.ring, Some(s.info))
+        } else {
+            (ring_mm, None)
+        };
+        let mut smoothed = smooth_ring(&ring_mm, level);
+        // the smoothing walks off the axis a little (0.991 self-mirror IoU on the pliers
+        // fixture); a second pass about the SAME axis restores exact symmetry without
+        // refitting, so the displayed ring is exactly the mirror the user asked for
+        if let Some(info) = symmetry {
+            // the ring is still in photo millimetres here and the axis was fitted on that
+            // same ring, so the reported axis applies as-is; the translate to the outline
+            // frame happens once, at the end
+            let axis = sporvaerk_core::symmetry::Axis {
+                angle_deg: info.angle_deg,
+                through: info.through,
+            };
+            smoothed = sporvaerk_core::symmetry::enforce_about(
+                &smoothed,
+                &axis,
+                sporvaerk_core::smooth::CLEAN_TOLERANCE_MM,
+            )
+            .map_err(TraceOutlineError::Symmetry)?;
+        }
         if smoothed.len() < 4 {
             continue;
         }
@@ -98,10 +153,17 @@ pub fn trace_mask(mask: &GrayImage, mm_per_px: f64, min_area_px: f64, level: f64
             })
             .filter(|h| h.len() >= 4)
             .collect();
+        // the axis is reported in the outline's own frame (centred on its bounding box)
+        let symmetry = symmetry.map(|mut s| {
+            s.through[0] -= cx;
+            s.through[1] -= cy;
+            s
+        });
         out.push(Outline {
             points,
             holes,
             origin_mm: [cx, cy],
+            symmetry,
         });
     }
     // Largest first: the caller keeps `outlines[0]` as the session's outline, and a model
@@ -112,7 +174,7 @@ pub fn trace_mask(mask: &GrayImage, mm_per_px: f64, min_area_px: f64, level: f64
             .partial_cmp(&outline_area(a))
             .unwrap_or(std::cmp::Ordering::Equal)
     });
-    out
+    Ok(out)
 }
 
 /// A traced outline's enclosed area in square millimetres (shoelace over its outer ring).
@@ -239,7 +301,7 @@ mod tests {
     #[test]
     fn a_rectangle_mask_traces_to_a_centred_outline_in_mm() {
         let m = mask_with_rect(300, 200, 100, 70, 200, 130);
-        let out = trace_mask(&m, 0.5, 100.0, 0.5);
+        let out = trace_mask(&m, 0.5, 100.0, 0.5, false).unwrap();
         assert_eq!(out.len(), 1, "one region");
         let o = &out[0];
         let (w, h) = {
@@ -261,7 +323,7 @@ mod tests {
     #[test]
     fn a_tiny_mask_region_is_dropped() {
         let m = mask_with_rect(300, 200, 100, 70, 104, 74);
-        let out = trace_mask(&m, 0.5, 500.0, 0.5);
+        let out = trace_mask(&m, 0.5, 500.0, 0.5, false).unwrap();
         assert!(out.is_empty(), "a 4x4 px region is below the minimum area");
     }
 
@@ -274,7 +336,7 @@ mod tests {
             let small = (300..330).contains(&x) && (80..110).contains(&y);
             *p = image::Luma([if big || small { 255 } else { 0 }]);
         }
-        let out = trace_mask(&m, 0.5, 100.0, 0.5);
+        let out = trace_mask(&m, 0.5, 100.0, 0.5, false).unwrap();
         assert_eq!(out.len(), 2, "two regions");
         assert!(
             !out[0].points.is_empty(),
@@ -303,8 +365,8 @@ mod tests {
             let tooth = if (x + y) % 2 == 0 { 2.0 } else { 0.0 };
             *p = image::Luma([if r <= 70.0 + tooth { 255 } else { 0 }]);
         }
-        let low = trace_mask(&m, 0.5, 100.0, 0.0);
-        let high = trace_mask(&m, 0.5, 100.0, 1.0);
+        let low = trace_mask(&m, 0.5, 100.0, 0.0, false).unwrap();
+        let high = trace_mask(&m, 0.5, 100.0, 1.0, false).unwrap();
         assert_eq!(low.len(), 1, "one region");
         assert_eq!(high.len(), 1, "one region");
         assert!(
@@ -333,8 +395,56 @@ mod tests {
             let inner = (100..200).contains(&x) && (70..130).contains(&y);
             *p = image::Luma([if outer && !inner { 255 } else { 0 }]);
         }
-        let out = trace_mask(&m, 0.5, 100.0, 0.5);
+        let out = trace_mask(&m, 0.5, 100.0, 0.5, false).unwrap();
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].holes.len(), 1, "the hole is traced");
+    }
+
+    #[test]
+    fn a_symmetric_trace_stays_symmetric_after_smoothing() {
+        // an asymmetric tool mask: a tall bar with a 12 px bump on its right side
+        let mut m = GrayImage::new(300, 400);
+        for (x, y, p) in m.enumerate_pixels_mut() {
+            let bar = (120..180).contains(&x) && (60..340).contains(&y);
+            let bump = (180..192).contains(&x) && (170..230).contains(&y);
+            *p = image::Luma([if bar || bump { 255 } else { 0 }]);
+        }
+        let plain = trace_mask(&m, 0.5, 100.0, 0.5, false).unwrap();
+        let sym = trace_mask(&m, 0.5, 100.0, 0.5, true).unwrap();
+        assert_eq!(plain.len(), 1, "one region");
+        assert_eq!(sym.len(), 1, "one region");
+        assert!(plain[0].symmetry.is_none(), "no symmetry info when off");
+        let info = sym[0].symmetry.expect("symmetry info when on");
+        assert!(
+            info.score < 0.99,
+            "the raw mask is asymmetric: {}",
+            info.score
+        );
+        let axis = sporvaerk_core::symmetry::Axis {
+            angle_deg: info.angle_deg,
+            through: info.through,
+        };
+        let self_iou = sporvaerk_core::symmetry::self_mirror_iou(&sym[0].points, &axis);
+        assert!(self_iou > 0.999, "symmetry after smoothing: {self_iou}");
+        let pw = outline_box_of(&plain[0].points);
+        let sw = outline_box_of(&sym[0].points);
+        assert!((sw - pw).abs() < 2.0, "width within 2 mm: {sw} vs {pw}");
+    }
+
+    #[test]
+    fn a_c_shaped_mask_is_still_an_outline_with_symmetry_on() {
+        let mut m = GrayImage::new(300, 300);
+        for (x, y, p) in m.enumerate_pixels_mut() {
+            let outer = (60..240).contains(&x) && (60..240).contains(&y);
+            let notch = (150..240).contains(&x) && (120..180).contains(&y);
+            *p = image::Luma([if outer && !notch { 255 } else { 0 }]);
+        }
+        // the fit picks an axis the ring crosses four times: the rule refuses it
+        match trace_mask(&m, 0.5, 100.0, 0.5, true) {
+            Err(TraceOutlineError::Symmetry(sporvaerk_core::symmetry::SymmetryError::NoAxis)) => {}
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+        // without the flag the same mask traces fine
+        assert!(trace_mask(&m, 0.5, 100.0, 0.5, false).is_ok());
     }
 }

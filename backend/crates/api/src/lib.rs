@@ -786,6 +786,7 @@ mod tests {
         rect: (u32, u32, u32, u32),
         jagged: bool,
         fail: bool,
+        bump: bool,
     }
 
     impl StubMasker {
@@ -794,6 +795,7 @@ mod tests {
                 rect,
                 jagged: false,
                 fail: false,
+                bump: false,
             }
         }
 
@@ -804,6 +806,18 @@ mod tests {
                 rect,
                 jagged: true,
                 fail: false,
+                bump: false,
+            }
+        }
+
+        /// A rectangle with a 10 px one-sided bump on its right edge: asymmetric, and its
+        /// principal axis is vertical, so symmetry can be enforced on it.
+        fn asymmetric(rect: (u32, u32, u32, u32)) -> Self {
+            Self {
+                rect,
+                jagged: true,
+                fail: false,
+                bump: true,
             }
         }
     }
@@ -820,7 +834,12 @@ mod tests {
             let mut out = image::GrayImage::new(img.width(), img.height());
             let (x0, y0, x1, y1) = self.rect;
             for (x, y, p) in out.enumerate_pixels_mut() {
-                let inside = if self.jagged {
+                let inside = if self.bump {
+                    let body = (x0..x1).contains(&x) && (y0..y1).contains(&y);
+                    let mid = (y0 + y1) / 2;
+                    let bump = x >= x1 && x < x1 + 10 && (mid - 100..mid + 100).contains(&y);
+                    body || bump
+                } else if self.jagged {
                     // a 6 px tooth on the left and right edges every 10 rows
                     let tooth = if (y / 10) % 2 == 0 { 6 } else { 0 };
                     (y0..y1).contains(&y) && x >= x0 + tooth && x < x1 - tooth
@@ -846,6 +865,14 @@ mod tests {
         router(AppState::with_masker(
             store,
             std::sync::Arc::new(StubMasker::jagged(rect)),
+        ))
+    }
+
+    fn app_with_asymmetric_masker(rect: (u32, u32, u32, u32)) -> Router {
+        let store = Store::open_in_memory().unwrap();
+        router(AppState::with_masker(
+            store,
+            std::sync::Arc::new(StubMasker::asymmetric(rect)),
         ))
     }
 
@@ -2212,5 +2239,126 @@ mod tests {
     async fn json_patch_corners(app: &Router, id: i64) -> serde_json::Value {
         let (_, session) = send(app, "GET", &format!("/api/traces/{id}"), None).await;
         session["corners"].clone()
+    }
+
+    #[tokio::test]
+    async fn a_trace_with_symmetry_on_reports_the_fitted_axis() {
+        // a 200 x 400 px bar (20 x 40 mm) with a 10 px one-sided bump on its right edge
+        let app = app_with_asymmetric_masker((1000, 1400, 1200, 1800));
+        let (id, traced) = traced_session_at(&app, 0.5).await;
+        assert_eq!(traced["symmetrize"], false, "symmetry off by default");
+        assert!(
+            traced["outlines"][0].get("symmetry").is_none(),
+            "no symmetry info when off: {traced}"
+        );
+        let (status, sym) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/smooth"),
+            Some(serde_json::json!({ "symmetrize": true })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "symmetrised smooth: {sym}");
+        assert_eq!(sym["symmetrize"], true);
+        assert_eq!(
+            sym["level"], 0.5,
+            "the stored level is kept when level is absent"
+        );
+        let info = sym["outlines"][0]["symmetry"].clone();
+        assert!(info.is_object(), "symmetry info present: {sym}");
+        let score = info["score"].as_f64().expect("score");
+        assert!(score > 0.0 && score < 1.0, "score {score}");
+        assert!(info["angle_deg"].as_f64().is_some(), "angle reported");
+        // the enforced outline is no wider than the bump: the bump is averaged to 5 px
+        let w = sym["outlines"][0]["width_mm"].as_f64().unwrap();
+        assert!(w > 19.0 && w < 25.5, "width after symmetry {w}");
+        // the session remembers the flag and the level
+        let (_, session) = send(&app, "GET", &format!("/api/traces/{id}"), None).await;
+        assert_eq!(session["symmetrize"], true);
+        assert_eq!(session["level"], 0.5);
+    }
+
+    #[tokio::test]
+    async fn a_symmetric_trace_stays_symmetric_when_re_smoothed() {
+        let app = app_with_asymmetric_masker((1000, 1400, 1200, 1800));
+        let (id, _) = traced_session_at(&app, 0.5).await;
+        let (status, _) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/smooth"),
+            Some(serde_json::json!({ "symmetrize": true })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, sym) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/smooth"),
+            Some(serde_json::json!({ "level": 1.0 })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "smooth at 1.0: {sym}");
+        assert_eq!(
+            sym["symmetrize"], true,
+            "symmetry kept when symmetrize is absent"
+        );
+        assert!(
+            sym["outlines"][0]["symmetry"].is_object(),
+            "still symmetric"
+        );
+        // turning it off restores the raw outline
+        let (status, off) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/smooth"),
+            Some(serde_json::json!({ "symmetrize": false })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(off["symmetrize"], false);
+        assert!(
+            off["outlines"][0].get("symmetry").is_none(),
+            "no symmetry info when off"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_trace_with_symmetry_on_answers_the_axis_in_the_trace_result() {
+        let app = app_with_asymmetric_masker((1000, 1400, 1200, 1800));
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/traces")
+            .header("content-type", "image/png")
+            .body(Body::from(sheet_jpeg()))
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let id = json["trace"]["id"].as_i64().unwrap();
+        let corners = json["trace"]["corners"].clone();
+        let (status, _) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/sheet"),
+            Some(serde_json::json!({ "corners": corners, "paper": "a4" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, traced) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/trace"),
+            Some(serde_json::json!({ "symmetrize": true })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "trace with symmetry: {traced}");
+        assert_eq!(traced["symmetrize"], true);
+        let info = &traced["outlines"][0]["symmetry"];
+        assert!(
+            info.is_object(),
+            "symmetry info on the trace answer: {traced}"
+        );
+        let score = info["score"].as_f64().unwrap();
+        assert!(score < 1.0 && score > 0.0, "score {score}");
     }
 }

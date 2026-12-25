@@ -5,6 +5,7 @@
 
 pub mod cut;
 pub mod smooth;
+pub mod symmetry;
 
 pub use cut::{
     CURVE_TOLERANCE_MM, Cut, CutShape, MAX_CURVE_SEGMENTS, MIN_CURVE_SEGMENTS, PlanOutline,
