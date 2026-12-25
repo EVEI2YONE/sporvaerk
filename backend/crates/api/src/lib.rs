@@ -1873,6 +1873,26 @@ mod tests {
         let h = outlines[0]["height_mm"].as_f64().unwrap();
         assert!((w - 10.0).abs() < 1.0, "width {w}");
         assert!((h - 6.0).abs() < 1.0, "height {h}");
+        // the corrected A4 photo is 2100 x 2970 px at 0.1 mm/px: 210 x 297 mm
+        let pm = traced["photo_mm"].as_array().unwrap();
+        assert!(
+            (pm[0].as_f64().unwrap() - 210.0).abs() < 0.01,
+            "photo_mm {pm:?}"
+        );
+        assert!(
+            (pm[1].as_f64().unwrap() - 297.0).abs() < 0.01,
+            "photo_mm {pm:?}"
+        );
+        // the stub's rectangle spans (1000,1400)-(1100,1460) px: its centre is (105, 143) mm
+        let origin = outlines[0]["origin_mm"].as_array().unwrap();
+        let ox = origin[0].as_f64().unwrap();
+        let oy = origin[1].as_f64().unwrap();
+        assert!((ox - 105.0).abs() < 0.6, "origin x {ox}");
+        assert!((oy - 143.0).abs() < 0.6, "origin y {oy}");
+        assert!(
+            ox > 0.0 && ox < 210.0 && oy > 0.0 && oy < 297.0,
+            "origin inside the photo"
+        );
         // the largest outline is stored on the session
         let (_, session) = send(&app, "GET", &format!("/api/traces/{id}"), None).await;
         let stored = session["outline"].as_array().unwrap();

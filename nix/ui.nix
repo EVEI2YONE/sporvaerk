@@ -112,7 +112,8 @@ in
   };
 
   checks = {
-    # The pure logic: stations parsing and depth formatting (vitest, node environment).
+    # The pure logic: stations, outlines, the three-step flow and the 3D view's camera numbers
+    # (vitest, node environment), plus svelte-check so the components are type-checked.
     ui-tests = pkgs.stdenv.mkDerivation {
       pname = "sporvaerk-ui-tests";
       inherit version src;
@@ -133,26 +134,31 @@ in
       buildPhase = ''
         runHook preBuild
         pnpm test
+        pnpm check
         runHook postBuild
       '';
 
       installPhase = ''
         mkdir -p $out
-        echo "PASS vitest: parseStations, formatDepths, parseOutline, outlineBox, formatBinInfo" > $out/result
+        echo "PASS vitest: parseStations, formatDepths, parseOutline, outlineBox, formatBinInfo, stepStates, nextStep, orderCorners, outlinePaths, viewPosition, fitDistance, orbitLimits, gridFor; svelte-check clean" > $out/result
       '';
     };
 
-    # The static build contains the app shell and the two screens; the strings prove the
-    # bundle is this UI and not an empty placeholder.
+    # The static build contains the app shell, the three-step trace workflow and the bin step;
+    # the strings prove the bundle is this UI and not an empty placeholder.
     ui-build = pkgs.runCommand "ui-build" { } ''
-          test -f ${ui}/index.html
-          test -d ${ui}/assets
-          grep -rq "sporvaerk" ${ui}/assets/*.js
+      test -f ${ui}/index.html
+      test -d ${ui}/assets
       grep -q "<title>sporvaerk</title>" ${ui}/index.html
-          grep -rq "/api/tools" ${ui}/assets/*.js
-          grep -rq "Generate bin" ${ui}/assets/*.js
-          grep -rq "/outline" ${ui}/assets/*.js
-          echo "PASS ui bundle carries the app shell, the API URLs and the bin panel" > $out
+      grep -rq "/api/tools" ${ui}/assets/*.js
+      grep -rq "/outline" ${ui}/assets/*.js
+      grep -rq "/api/traces" ${ui}/assets/*.js
+      grep -rq "Scale & trace" ${ui}/assets/*.js
+      grep -rq "Bin & 3D" ${ui}/assets/*.js
+      grep -rq "Apply paper scale" ${ui}/assets/*.js
+      grep -rq "Caliper measure" ${ui}/assets/*.js
+      grep -rq "Generate bin" ${ui}/assets/*.js
+      echo "PASS ui bundle carries the three-step workflow, both scale paths, the bin panel and the 3D view" > $out
     '';
   };
 }

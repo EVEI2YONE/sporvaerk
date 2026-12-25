@@ -1,22 +1,71 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { listTools, type Tool } from './lib/api';
+  import {
+    correctedPreviewUrl,
+    createTool,
+    generateBinForTool,
+    listTools,
+    setTraceReference,
+    setTraceSheet,
+    tracePhoto,
+    uploadTrace,
+    type BinResult,
+    type Tool,
+    type TraceSession,
+    type Traced,
+    type TracedOutline,
+    type Uploaded,
+  } from './lib/api';
+  import { canJump, nextStep, prevStep, type FlowState, type Step } from './lib/flow';
+  import StepBar from './components/StepBar.svelte';
+  import PhotoStep from './components/PhotoStep.svelte';
+  import TraceStep from './components/TraceStep.svelte';
+  import BinStep from './components/BinStep.svelte';
   import ToolLibrary from './components/ToolLibrary.svelte';
   import ToolDetail from './components/ToolDetail.svelte';
-  import BinPanel from './components/BinPanel.svelte';
 
   let tools = $state<Tool[]>([]);
   let selectedId = $state<number | null>(null);
-  let error = $state<string | null>(null);
+  let libraryError = $state<string | null>(null);
+
+  // The workflow: one upload, its scale, its trace and the tool it becomes.
+  let step = $state<Step>('photo');
+  let uploaded = $state<Uploaded | null>(null);
+  let session = $state<TraceSession | null>(null);
+  let photoUrl = $state<string | null>(null);
+  let correctedRev = $state(0);
+  let traced = $state<Traced | null>(null);
+  let picked = $state<number | null>(null);
+  let autoBin = $state<BinResult | null>(null);
+
+  let busy = $state(false);
+  let tracing = $state(false);
+  let photoError = $state<string | null>(null);
+  let traceError = $state<string | null>(null);
 
   let selected = $derived(tools.find((t) => t.id === selectedId) ?? null);
+  let hasTool = $derived(selected !== null && selected.outline.length >= 3);
+
+  const flow = $derived<FlowState>({
+    step,
+    uploaded: uploaded !== null,
+    scaled: session?.mm_per_px != null,
+    traced: traced !== null,
+    hasTool,
+  });
+
+  const correctedUrl = $derived(
+    session && session.mm_per_px != null
+      ? correctedPreviewUrl(session.id, correctedRev)
+      : null,
+  );
 
   async function refresh() {
     try {
       tools = await listTools();
-      error = null;
+      libraryError = null;
     } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
+      libraryError = e instanceof Error ? e.message : String(e);
     }
   }
 
@@ -27,29 +76,177 @@
     if (i >= 0) tools[i] = tool;
     else tools = [...tools, tool];
   }
+
+  function selectTool(id: number) {
+    selectedId = id;
+    autoBin = null;
+    step = 'bin';
+  }
+
+  function jump(to: Step) {
+    if (canJump(flow, to)) step = to;
+  }
+
+  function back() {
+    const to = prevStep(flow);
+    if (to) step = to;
+  }
+
+  function next() {
+    const to = nextStep(flow);
+    if (to) step = to;
+  }
+
+  async function onfile(file: File) {
+    busy = true;
+    photoError = null;
+    try {
+      if (photoUrl) URL.revokeObjectURL(photoUrl);
+      const res = await uploadTrace(file);
+      uploaded = res;
+      session = res.trace;
+      photoUrl = URL.createObjectURL(file);
+      correctedRev += 1;
+      traced = null;
+      picked = null;
+      traceError = null;
+      step = 'trace';
+    } catch (e) {
+      photoError = e instanceof Error ? e.message : String(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function onsheet(corners: [number, number][], paper: string) {
+    if (!session) return;
+    busy = true;
+    traceError = null;
+    try {
+      session = await setTraceSheet(session.id, corners, paper);
+      correctedRev += 1;
+      traced = null;
+      picked = null;
+    } catch (e) {
+      traceError = e instanceof Error ? e.message : String(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function onreference(start: [number, number], end: [number, number], lengthMm: number) {
+    if (!session) return;
+    busy = true;
+    traceError = null;
+    try {
+      session = await setTraceReference(session.id, start, end, lengthMm);
+      correctedRev += 1;
+      traced = null;
+      picked = null;
+    } catch (e) {
+      traceError = e instanceof Error ? e.message : String(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function ontrace(model: string) {
+    if (!session) return;
+    tracing = true;
+    traceError = null;
+    try {
+      traced = await tracePhoto(session.id, model);
+      picked = traced.outlines.length > 0 ? 0 : null;
+      correctedRev += 1;
+    } catch (e) {
+      traceError = e instanceof Error ? e.message : String(e);
+      traced = null;
+      picked = null;
+    } finally {
+      tracing = false;
+    }
+  }
+
+  async function createFromOutline(name: string, thicknessMm: number | null, outline: TracedOutline) {
+    busy = true;
+    photoError = null;
+    try {
+      const tool = await createTool(name, thicknessMm, outline.points, true);
+      // Build the bin with the backend's defaults straight away, so the 3D view is the first
+      // thing the step shows. Set before selecting the tool: the step adopts it on that change.
+      const bin = await generateBinForTool(tool.id);
+      upsert(tool);
+      autoBin = bin;
+      selectedId = tool.id;
+      step = 'bin';
+    } catch (e) {
+      photoError = e instanceof Error ? e.message : String(e);
+      step = 'bin';
+    } finally {
+      busy = false;
+    }
+  }
 </script>
 
 <header>
   <h1>sporvaerk</h1>
-  <span class="muted">tool library</span>
+  <span class="muted">tool storage pipeline</span>
 </header>
 
-{#if error}
-  <p class="error" role="alert">{error}</p>
+<StepBar flow={flow} onjump={jump} onback={back} onnext={next} />
+
+{#if libraryError}
+  <p class="error" role="alert">{libraryError}</p>
 {/if}
 
 <main>
-  <ToolLibrary {tools} {selectedId} onselect={(id) => (selectedId = id)} oncreated={(t) => { upsert(t); selectedId = t.id; }} />
-  {#if selected}
-    <div class="stack">
-      <ToolDetail tool={selected} onupdated={upsert} />
-      {#key selected.id}
-        <BinPanel tool={selected} onupdated={upsert} />
-      {/key}
-    </div>
-  {:else}
-    <section class="detail muted">Select a tool, or add one.</section>
-  {/if}
+  <ToolLibrary
+    {tools}
+    {selectedId}
+    onselect={selectTool}
+    oncreated={(t) => {
+      upsert(t);
+      selectTool(t.id);
+    }}
+  />
+  <div class="stack">
+    {#if step === 'photo'}
+      <PhotoStep {busy} error={photoError} onfile={onfile} />
+    {:else if step === 'trace'}
+      <TraceStep
+        {uploaded}
+        {session}
+        {photoUrl}
+        {correctedUrl}
+        {traced}
+        {picked}
+        {busy}
+        {tracing}
+        error={traceError}
+        {onsheet}
+        {onreference}
+        {ontrace}
+        onpick={(i) => (picked = i)}
+      />
+    {:else}
+      <BinStep
+        tool={selected}
+        {traced}
+        {picked}
+        {busy}
+        initialBin={autoBin}
+        onCreate={createFromOutline}
+        onupdated={(t) => {
+          upsert(t);
+        }}
+      />
+      {#if selected}
+        {#key selected.id}
+          <ToolDetail tool={selected} onupdated={upsert} />
+        {/key}
+      {/if}
+    {/if}
+  </div>
 </main>
 
 <style>
@@ -57,8 +254,7 @@
     display: flex;
     align-items: baseline;
     gap: 0.75rem;
-    padding: 0.75rem 1rem;
-    border-bottom: 1px solid var(--line);
+    padding: 0.75rem 1rem 0.25rem;
   }
   h1 {
     font-size: 1.05rem;
@@ -69,7 +265,7 @@
   }
   .error {
     color: var(--danger);
-    margin: 0.75rem 1rem;
+    margin: 0.75rem 1rem 0;
   }
   main {
     display: grid;
@@ -83,11 +279,6 @@
     flex-direction: column;
     gap: 1rem;
     min-width: 0;
-  }
-  .detail {
-    padding: 1rem;
-    border: 1px dashed var(--line);
-    border-radius: 8px;
   }
   @media (max-width: 700px) {
     main {

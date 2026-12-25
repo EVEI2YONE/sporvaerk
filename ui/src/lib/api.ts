@@ -67,21 +67,63 @@ export interface BinOptions {
   cutout_chamfer?: number;
 }
 
+/** A tracing session: the upload, the scale chosen for it and the outline it produced. */
+export interface TraceSession {
+  id: number;
+  width: number;
+  height: number;
+  /** The four paper corners in photo pixels `[x, y]`, TL/TR/BR/BL, when a sheet is set. */
+  corners: [number, number][] | null;
+  sheet: string | null;
+  mode: 'none' | 'sheet' | 'reference';
+  reference: { start: [number, number]; end: [number, number]; length_mm: number } | null;
+  mm_per_px: number | null;
+  outline: Point[];
+}
+
+/** What `POST /api/traces` answers: the session plus what was detected on the photo. */
+export interface Uploaded {
+  trace: TraceSession;
+  paper: string | null;
+  papers: string[];
+}
+
+/** One traced candidate: relative points, holes, and where it sits in the corrected photo. */
+export interface TracedOutline {
+  points: Point[];
+  holes: Point[][];
+  /** The bounding-box centre in the corrected photo, mm from its top-left. */
+  origin_mm: [number, number];
+  width_mm: number;
+  height_mm: number;
+}
+
+/** What `POST /api/traces/{id}/trace` answers. */
+export interface Traced {
+  model: string;
+  mm_per_px: number;
+  /** The corrected photo's size in millimetres: the overlay's viewBox. */
+  photo_mm: [number, number];
+  outlines: TracedOutline[];
+}
+
+async function failure(res: Response): Promise<string> {
+  let message = `${res.status} ${res.statusText}`;
+  try {
+    const body = (await res.json()) as { error?: string };
+    if (body.error) message = body.error;
+  } catch {
+    // not JSON: keep the status line
+  }
+  return message;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
     headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
   });
-  if (!res.ok) {
-    let message = `${res.status} ${res.statusText}`;
-    try {
-      const body = (await res.json()) as { error?: string };
-      if (body.error) message = body.error;
-    } catch {
-      // not JSON: keep the status line
-    }
-    throw new Error(message);
-  }
+  if (!res.ok) throw new Error(await failure(res));
   return (await res.json()) as T;
 }
 
@@ -112,16 +154,7 @@ async function stl(path: string, body?: unknown): Promise<BinResult> {
     headers: { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!res.ok) {
-    let message = `${res.status} ${res.statusText}`;
-    try {
-      const b = (await res.json()) as { error?: string };
-      if (b.error) message = b.error;
-    } catch {
-      // not JSON: keep the status line
-    }
-    throw new Error(message);
-  }
+  if (!res.ok) throw new Error(await failure(res));
   const blob = await res.blob();
   return { ...info(res), url: URL.createObjectURL(blob) };
 }
@@ -171,4 +204,65 @@ export function nestBins(
   opts: BinOptions & { grid_x?: number; grid_y?: number } = {},
 ): Promise<BinResult> {
   return stl('/api/bins/nest', { tool_ids: toolIds, ...opts });
+}
+
+/** Upload a photo: the raw file is the request body; the answer carries the sheet corners. */
+export async function uploadTrace(file: File): Promise<Uploaded> {
+  const res = await fetch('/api/traces', {
+    method: 'POST',
+    headers: { 'content-type': file.type || 'application/octet-stream' },
+    body: file,
+  });
+  if (!res.ok) throw new Error(await failure(res));
+  return (await res.json()) as Uploaded;
+}
+
+/** Scale the photo by a sheet: four corners in photo pixels and the paper's name. */
+export function setTraceSheet(
+  id: number,
+  corners: [number, number][],
+  paper: string,
+): Promise<TraceSession> {
+  return request<TraceSession>(`/api/traces/${id}/sheet`, {
+    method: 'POST',
+    body: JSON.stringify({ corners, paper }),
+  });
+}
+
+/** Scale the photo by a caliper length: two points in photo pixels and the millimetres. */
+export function setTraceReference(
+  id: number,
+  start: [number, number],
+  end: [number, number],
+  lengthMm: number,
+): Promise<TraceSession> {
+  return request<TraceSession>(`/api/traces/${id}/reference`, {
+    method: 'POST',
+    body: JSON.stringify({ start, end, length_mm: lengthMm }),
+  });
+}
+
+/** Run the saliency model on the scaled photo and trace its outlines. */
+export function tracePhoto(id: number, model?: string): Promise<Traced> {
+  return request<Traced>(`/api/traces/${id}/trace`, {
+    method: 'POST',
+    body: JSON.stringify(model ? { model } : {}),
+  });
+}
+
+/** Turn the trace session's stored outline into a stored tool. */
+export function traceToTool(
+  id: number,
+  name: string,
+  thicknessMm: number | null,
+): Promise<Tool> {
+  return request<Tool>(`/api/traces/${id}/to-tool`, {
+    method: 'POST',
+    body: JSON.stringify({ name, thickness_mm: thicknessMm }),
+  });
+}
+
+/** The corrected photo's PNG URL; `rev` busts the cache after a rescale. */
+export function correctedPreviewUrl(id: number, rev: number): string {
+  return `/api/traces/${id}/corrected?rev=${rev}`;
 }

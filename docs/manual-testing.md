@@ -1,7 +1,8 @@
 # Manual testing — the tool → bin loop
 
-How to run sporvaerk against a throwaway database and drive the whole chain: a stored tool
-with a traced outline, the bin auto-sized around it, the STL downloaded and looked at in 3D.
+How to run sporvaerk against a throwaway database and drive the whole chain: a photo of a
+tool on a sheet of paper, its traced outline, the bin auto-sized around it, the STL downloaded
+and looked at in 3D.
 
 Nothing here writes into the repo or your home directory: the database lives in a fresh
 temporary directory, and the built UI is read out of the store.
@@ -28,7 +29,37 @@ For a develop loop the Vite preview proxies `/api` to 127.0.0.1:8787:
 cd ui && pnpm dev        # http://127.0.0.1:5173, proxies /api and /health
 ```
 
-## 2. Put real outlines in
+## 2. Trace a photo
+
+The page is one three-step flow, and the step bar at the top is always there: **Photo** →
+**Scale & trace** → **Bin & 3D**. Its hint line says where you are and what is next; **Back**
+and **Next** move between the steps, and a chip is clickable only once everything before it is
+done.
+
+1. **Photo** — drop a photo of the tool lying flat on a sheet (A4, Letter, A3 or Tabloid) with
+   the whole sheet in frame, or on any flat surface if you have a caliper measurement. Or drag a
+   file in, or click to choose one. `tests/fixtures/a4-tool.jpg` is a good one to try.
+2. **Scale & trace** — two paths, both core:
+   - **Paper corners**: four handles land on the detected sheet corners (drag them onto the
+     paper's own corners), pick the sheet size, press **Apply paper scale**.
+   - **Caliper measure**: switch to it, drag the two handles onto the ends of the part you
+     measured, type the length in millimetres, press **Apply caliper scale**.
+   The mm/px the panel shows is the one the API answered. Then pick a model — **BiRefNet lite**
+   (most accurate, ~7 s) or **ISNet** (fast, ~0.4 s) — and press **Trace the tool**.
+3. The traced candidates are listed with their size and drawn over the corrected photo; pick
+   the one that is the tool. The overlay's viewBox is the corrected photo in millimetres.
+4. **Bin & 3D** — name the tool, press **Create tool & build bin**: the tool is stored from the
+   chosen outline and its bin is generated with the defaults straight away, then the panel shows
+   the volume, triangle count, grid and watertightness, the STL link and the 3D view.
+5. The 3D view: drag to orbit, wheel to zoom, **Home / Top / Front / Right / Fit** for the
+   camera, **Edges** toggles solid ↔ translucent edges, and the axis gizmo at bottom-right shows
+   which way is which. The bin rests on a 10 mm grid floor.
+
+From the shell, the same flow is `POST /api/traces` (raw JPEG/PNG body) → `POST
+/api/traces/{id}/sheet` (or `/reference`) → `POST /api/traces/{id}/trace` (`{"model": "isnet"}`) →
+`POST /api/traces/{id}/to-tool`. `GET /api/traces/{id}/corrected` is the corrected PNG.
+
+## 3. Put real outlines in
 
 Three traced outlines from the legacy install ship as fixtures. They are millimetres in the
 tool's own frame (centred on the tool), with the legacy scale factor already applied:
@@ -49,7 +80,7 @@ nix run .#demo-seed -- http://127.0.0.1:8787
 Or make a tool by hand in the UI: **Add a tool**, tick **use a sample outline**, pick one.
 Then edit its outline in the **Outline** box (see §4 for the shape) and press **Save outline**.
 
-## 3. Generate a bin
+## 4. Generate a bin
 
 In the UI select the tool, then in the **Bin** panel:
 
@@ -73,7 +104,7 @@ curl -sS -D - -o bin.stl -X POST \
 A bin is watertight when the header says `true`. A solid that is not watertight is a defect,
 not a warning.
 
-## 4. The JSON shapes
+## 5. The JSON shapes
 
 Everything is millimetres. Two frames, and this is the thing to keep straight:
 
@@ -143,7 +174,7 @@ The response headers carry the grid and each tool's quarter turn (`x-sporvaerk-r
 
 `GET /health` → `{"status":"ok","tools":3}`.
 
-## 5. What to look at, and what a defect is
+## 6. What to look at, and what a defect is
 
 Bring a tool through the whole loop and judge the part, not the number:
 
@@ -166,11 +197,13 @@ A defect is: a bin that is not watertight, a pocket off-centre by more than the 
 a volume that does not match a solid you can reason about, a UI field whose change does not
 move the solid, or an error message that does not say which field was wrong.
 
-## 6. What is not there yet
+## 7. What is not there yet
 
-- **Photo → outline tracing.** There is no endpoint: outlines arrive as JSON, or from the
-  three fixtures. Extracting an outline from a photo is its own milestone.
-- **The 3D view is a viewer, not an editor** — orbit and zoom only.
+- **The raw photo is not served back.** The Trace step shows the file you just uploaded from the
+  browser; the corrected photo comes from `GET /api/traces/{id}/corrected`.
+- **The caliper path scales the photo as-is** — no perspective correction on a measured length,
+  unlike the paper path which rectifies the sheet.
+- **The 3D view is a viewer, not an editor** — orbit, zoom and the view buttons, no editing.
 - **Partial bins, inserts, text labels, half-grid bases** and the foam/tray outputs from the
   legacy pipeline are not ported.
 - The UI exposes no finger-hole or channel editor yet: those are API-only for now.

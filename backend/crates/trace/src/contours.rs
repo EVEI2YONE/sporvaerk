@@ -16,6 +16,10 @@ use sporvaerk_core::Point;
 pub struct Outline {
     pub points: Vec<Point>,
     pub holes: Vec<Vec<Point>>,
+    /// The outline's bounding-box centre in the corrected photo, millimetres from the
+    /// photo's top-left. The points are relative to this origin (the tool's own frame).
+    #[serde(default)]
+    pub origin_mm: [f64; 2],
 }
 
 /// The simplification tolerance applied to a traced ring, mm (the legacy 1.0 mm).
@@ -74,7 +78,11 @@ pub fn trace_mask(mask: &GrayImage, mm_per_px: f64, min_area_px: f64) -> Vec<Out
             })
             .filter(|h| h.len() >= 4)
             .collect();
-        out.push(Outline { points, holes });
+        out.push(Outline {
+            points,
+            holes,
+            origin_mm: [cx * mm_per_px, cy * mm_per_px],
+        });
     }
     out
 }

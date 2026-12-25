@@ -203,6 +203,8 @@ pub struct TraceBody {
 pub struct TracedOutline {
     pub points: Vec<Point>,
     pub holes: Vec<Vec<Point>>,
+    /// The bounding-box centre in the corrected photo, mm from its top-left.
+    pub origin_mm: [f64; 2],
     pub width_mm: f64,
     pub height_mm: f64,
 }
@@ -212,6 +214,8 @@ pub struct TracedOutline {
 pub struct Traced {
     pub model: String,
     pub mm_per_px: f64,
+    /// The corrected photo's size in millimetres: the overlay's viewBox.
+    pub photo_mm: [f64; 2],
     pub outlines: Vec<TracedOutline>,
 }
 
@@ -268,14 +272,20 @@ pub async fn trace(
             TracedOutline {
                 points: o.points,
                 holes: o.holes,
+                origin_mm: o.origin_mm,
                 width_mm,
                 height_mm,
             }
         })
         .collect();
+    let photo_mm = [
+        corrected.photo.width() as f64 * mm_per_px,
+        corrected.photo.height() as f64 * mm_per_px,
+    ];
     Ok(Json(Traced {
         model: choice.name().to_string(),
         mm_per_px,
+        photo_mm,
         outlines: traced,
     }))
 }
