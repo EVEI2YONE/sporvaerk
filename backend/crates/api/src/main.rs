@@ -12,6 +12,14 @@ fn flag(args: &[String], name: &str) -> Option<String> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // `ort` (load-dynamic) reads ORT_DYLIB_PATH at run time; the flake bakes its own build
+    // path in, so the binary is usable without a wrapper. An explicit env var still wins.
+    if std::env::var_os("ORT_DYLIB_PATH").is_none()
+        && let Some(path) = option_env!("ORT_DYLIB_PATH")
+    {
+        // SAFETY: single-threaded at this point, before any ort call.
+        unsafe { std::env::set_var("ORT_DYLIB_PATH", path) };
+    }
     let args: Vec<String> = std::env::args().collect();
     let port: u16 = flag(&args, "--port")
         .or_else(|| std::env::var("SPORVAERK_PORT").ok())

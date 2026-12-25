@@ -51,6 +51,43 @@ pub struct Station {
     pub thickness_mm: f64,
 }
 
+/// A tracing session: the uploaded photo, the corners found on it, the sheet (or the
+/// reference pair) that scaled it. The photo is kept out of the JSON answer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Trace {
+    pub id: i64,
+    pub width: u32,
+    pub height: u32,
+    /// The four paper corners in photo pixels, once a sheet is set.
+    #[serde(default)]
+    pub corners: Option<[[f64; 2]; 4]>,
+    /// The sheet's name ("a4", "letter", "a3", "tabloid"), once a sheet is set.
+    #[serde(default)]
+    pub sheet: Option<String>,
+    /// "none" until a scale is chosen, then "sheet" or "reference".
+    pub mode: String,
+    /// The two-reference calibration, in photo pixels and millimetres, when `mode` is
+    /// "reference".
+    #[serde(default)]
+    pub reference: Option<Reference>,
+    /// Millimetres per pixel in the scaled photo.
+    pub mm_per_px: Option<f64>,
+    /// The traced outline (millimetres, the tool's frame) once the sheet or reference is set.
+    #[serde(default)]
+    pub outline: Vec<Point>,
+    /// The uploaded photo's bytes. Not serialized into an answer.
+    #[serde(skip)]
+    pub photo: Vec<u8>,
+}
+
+/// A caliper calibration: two points on the tool and the length they span.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Reference {
+    pub start: [f64; 2],
+    pub end: [f64; 2],
+    pub length_mm: f64,
+}
+
 /// A store created from a file path. `:memory:` works for tests.
 pub struct Store {
     conn: Connection,
@@ -96,6 +133,21 @@ const MIGRATIONS: &[&str] = &[
     // 3 -> 4: the tool's finger holes, a JSON array in the tool's own frame.
     "
     ALTER TABLE tools ADD COLUMN finger_holes TEXT;
+    ",
+    // 4 -> 5: tracing sessions: the uploaded photo, its corners and the scale chosen for it.
+    "
+    CREATE TABLE traces (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        photo BLOB NOT NULL,
+        width INTEGER NOT NULL,
+        height INTEGER NOT NULL,
+        corners TEXT,
+        sheet TEXT,
+        mode TEXT NOT NULL DEFAULT 'none',
+        reference TEXT,
+        mm_per_px REAL,
+        outline TEXT
+    );
     ",
 ];
 
@@ -317,6 +369,143 @@ impl Store {
     /// Delete a tool and its stations. Returns whether a row was removed.
     pub fn delete_tool(&mut self, id: i64) -> Result<bool, StoreError> {
         let n = self.conn.execute("DELETE FROM tools WHERE id = ?1", [id])?;
+        Ok(n > 0)
+    }
+
+    /// Store an uploaded photo as a new trace session. No scale yet.
+    pub fn create_trace(
+        &mut self,
+        photo: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<Trace, StoreError> {
+        self.conn.execute(
+            "INSERT INTO traces (photo, width, height) VALUES (?1, ?2, ?3)",
+            rusqlite::params![photo, width, height],
+        )?;
+        let id = self.conn.last_insert_rowid();
+        Ok(Trace {
+            id,
+            width,
+            height,
+            corners: None,
+            sheet: None,
+            mode: "none".to_string(),
+            reference: None,
+            mm_per_px: None,
+            outline: Vec::new(),
+            photo: Vec::new(),
+        })
+    }
+
+    /// Record the corners found at upload, before any scale is chosen.
+    pub fn set_trace_detection(
+        &mut self,
+        id: i64,
+        corners: Option<[[f64; 2]; 4]>,
+        sheet: Option<&str>,
+    ) -> Result<(), StoreError> {
+        let json =
+            corners.map(|c| serde_json::to_string(&c).unwrap_or_else(|_| "null".to_string()));
+        let n = self.conn.execute(
+            "UPDATE traces SET corners = ?1, sheet = ?2 WHERE id = ?3",
+            rusqlite::params![json, sheet, id],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(id));
+        }
+        Ok(())
+    }
+
+    /// Record that the trace is scaled by a sheet: its four corners and its name.
+    pub fn set_trace_sheet(
+        &mut self,
+        id: i64,
+        corners: [[f64; 2]; 4],
+        sheet: &str,
+        mm_per_px: f64,
+    ) -> Result<(), StoreError> {
+        let json = serde_json::to_string(&corners).unwrap_or_else(|_| "null".to_string());
+        let n = self.conn.execute(
+            "UPDATE traces SET corners = ?1, sheet = ?2, mode = 'sheet', reference = NULL, mm_per_px = ?3 WHERE id = ?4",
+            rusqlite::params![json, sheet, mm_per_px, id],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(id));
+        }
+        Ok(())
+    }
+
+    /// Record that the trace is scaled by a reference pair: two points and their length.
+    pub fn set_trace_reference(
+        &mut self,
+        id: i64,
+        reference: Reference,
+        mm_per_px: f64,
+    ) -> Result<(), StoreError> {
+        let json = serde_json::to_string(&reference).unwrap_or_else(|_| "null".to_string());
+        let n = self.conn.execute(
+            "UPDATE traces SET corners = NULL, sheet = NULL, mode = 'reference', reference = ?1, mm_per_px = ?2 WHERE id = ?3",
+            rusqlite::params![json, mm_per_px, id],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(id));
+        }
+        Ok(())
+    }
+
+    /// Store the traced outline (millimetres, the tool's frame) on a trace session.
+    pub fn set_trace_outline(&mut self, id: i64, outline: &[Point]) -> Result<(), StoreError> {
+        let json = serde_json::to_string(outline).unwrap_or_else(|_| "[]".to_string());
+        let n = self.conn.execute(
+            "UPDATE traces SET outline = ?1 WHERE id = ?2",
+            rusqlite::params![json, id],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(id));
+        }
+        Ok(())
+    }
+
+    /// Read one trace session, photo bytes included.
+    pub fn get_trace(&self, id: i64) -> Result<Trace, StoreError> {
+        self.conn
+            .query_row(
+                "SELECT id, width, height, corners, sheet, mode, reference, mm_per_px, outline, photo FROM traces WHERE id = ?1",
+                [id],
+                |row| {
+                    Ok(Trace {
+                        id: row.get(0)?,
+                        width: row.get(1)?,
+                        height: row.get(2)?,
+                        corners: row
+                            .get::<_, Option<String>>(3)?
+                            .and_then(|j| serde_json::from_str(&j).ok()),
+                        sheet: row.get(4)?,
+                        mode: row.get(5)?,
+                        reference: row
+                            .get::<_, Option<String>>(6)?
+                            .and_then(|j| serde_json::from_str(&j).ok()),
+                        mm_per_px: row.get(7)?,
+                        outline: row
+                            .get::<_, Option<String>>(8)?
+                            .and_then(|j| serde_json::from_str(&j).ok())
+                            .unwrap_or_default(),
+                        photo: row.get(9)?,
+                    })
+                },
+            )
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => StoreError::NotFound(id),
+                other => StoreError::Sqlite(other),
+            })
+    }
+
+    /// Delete a trace session. Returns whether a row was removed.
+    pub fn delete_trace(&mut self, id: i64) -> Result<bool, StoreError> {
+        let n = self
+            .conn
+            .execute("DELETE FROM traces WHERE id = ?1", [id])?;
         Ok(n > 0)
     }
 }
@@ -617,6 +806,49 @@ mod tests {
         assert_eq!(store.get_tool(tool.id).unwrap().outline, outline);
         assert!(matches!(
             store.set_outline(99, &outline),
+            Err(StoreError::NotFound(99))
+        ));
+    }
+
+    #[test]
+    fn a_trace_session_stores_its_photo_corners_and_scale() {
+        let mut store = Store::open_in_memory().unwrap();
+        let photo = vec![1u8, 2, 3, 4, 5];
+        let trace = store.create_trace(&photo, 2268, 2785).unwrap();
+        assert_eq!(trace.mode, "none");
+        assert_eq!(store.get_trace(trace.id).unwrap().photo, photo);
+        let corners = [[10.0, 20.0], [100.0, 20.0], [100.0, 140.0], [10.0, 140.0]];
+        store.set_trace_sheet(trace.id, corners, "a4", 0.1).unwrap();
+        let read = store.get_trace(trace.id).unwrap();
+        assert_eq!(read.mode, "sheet");
+        assert_eq!(read.sheet.as_deref(), Some("a4"));
+        assert_eq!(read.corners, Some(corners));
+        assert_eq!(read.mm_per_px, Some(0.1));
+        // a reference calibration replaces the sheet scale
+        store
+            .set_trace_reference(
+                trace.id,
+                Reference {
+                    start: [0.0, 0.0],
+                    end: [200.0, 0.0],
+                    length_mm: 100.0,
+                },
+                0.5,
+            )
+            .unwrap();
+        let read = store.get_trace(trace.id).unwrap();
+        assert_eq!(read.mode, "reference");
+        assert_eq!(read.sheet, None);
+        assert_eq!(read.corners, None);
+        assert_eq!(read.reference.unwrap().length_mm, 100.0);
+        assert_eq!(read.mm_per_px, Some(0.5));
+        assert!(store.delete_trace(trace.id).unwrap());
+        assert!(matches!(
+            store.get_trace(trace.id),
+            Err(StoreError::NotFound(_))
+        ));
+        assert!(matches!(
+            store.set_trace_sheet(99, corners, "a4", 0.1),
             Err(StoreError::NotFound(99))
         ));
     }

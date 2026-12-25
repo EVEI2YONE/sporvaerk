@@ -21,8 +21,8 @@ pub mod paper;
 pub mod warp;
 
 pub use contours::{Outline, SIMPLIFY_TOLERANCE_MM, trace_mask};
-pub use model::{MODELS_ENV, ModelChoice, ModelSlot, model_path};
-pub use paper::{PaperSize, Quad, detect_corners, order_corners};
+pub use model::{MODELS_ENV, Masker, ModelChoice, ModelMasker, ModelSlot, model_path};
+pub use paper::{PaperSize, Quad, detect_corners, order_corners, suggest_sheet};
 pub use warp::{Homography, homography, warp_to_sheet};
 
 /// The corrected photo's fixed resolution, px per millimetre (the legacy 10).
@@ -61,6 +61,14 @@ impl Photo {
 
     pub fn from_pixels(pixels: RgbImage) -> Self {
         Self { pixels }
+    }
+
+    /// Decode jpeg or png bytes (an upload) into RGB.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, TraceError> {
+        let img = image::load_from_memory(bytes)?;
+        Ok(Self {
+            pixels: img.to_rgb8(),
+        })
     }
 }
 
@@ -195,4 +203,38 @@ pub fn outline_box(points: &[Point]) -> (f64, f64) {
         hi_y = hi_y.max(p.y);
     }
     (hi_x - lo_x, hi_y - lo_y)
+}
+
+/// Run the model over a corrected photo and trace its mask into outlines.
+pub fn mask_and_trace(
+    corrected: &Corrected,
+    masker: &dyn Masker,
+    choice: ModelChoice,
+) -> Result<Vec<Outline>, TraceError> {
+    let mask = masker
+        .mask(&corrected.photo, choice)
+        .map_err(TraceError::Model)?;
+    Ok(trace_corrected(corrected, &mask))
+}
+
+/// A corrected photo as PNG bytes, for a preview response.
+pub fn corrected_png(corrected: &Corrected) -> Result<Vec<u8>, TraceError> {
+    let mut buf = std::io::Cursor::new(Vec::new());
+    corrected
+        .photo
+        .write_to(&mut buf, image::ImageFormat::Png)
+        .map_err(TraceError::Image)?;
+    Ok(buf.into_inner())
+}
+
+/// The image's media type from its magic bytes: "image/jpeg", "image/png" or
+/// "application/octet-stream".
+pub fn sniff_image_type(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(&[0xFF, 0xD8]) {
+        "image/jpeg"
+    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        "image/png"
+    } else {
+        "application/octet-stream"
+    }
 }

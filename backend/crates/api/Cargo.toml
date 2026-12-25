@@ -12,6 +12,7 @@ path = "src/main.rs"
 sporvaerk-core = { path = "../core" }
 sporvaerk-store = { path = "../store" }
 sporvaerk-geom = { path = "../geom" }
+sporvaerk-trace = { path = "../trace" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -19,6 +20,7 @@ tokio.workspace = true
 axum.workspace = true
 
 [dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 tempfile = "3"

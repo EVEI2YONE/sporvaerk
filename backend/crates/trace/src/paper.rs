@@ -392,6 +392,49 @@ pub fn order_corners(c: Quad) -> Quad {
     [c[idx[0]], c[idx[1]], c[idx[2]], c[idx[3]]]
 }
 
+/// The paper size whose proportions best match a detected quad: the average edge aspect
+/// against each sheet's long/short ratio.
+pub fn suggest_sheet(corners: &Quad) -> PaperSize {
+    let dist = |a: [f64; 2], b: [f64; 2]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+    let w = 0.5 * (dist(corners[0], corners[1]) + dist(corners[3], corners[2]));
+    let h = 0.5 * (dist(corners[0], corners[3]) + dist(corners[1], corners[2]));
+    let (long, short) = if w >= h { (w, h) } else { (h, w) };
+    let est = if short > 1e-9 { long / short } else { 1.0 };
+    let mut best = PaperSize::A4;
+    let mut best_err = f64::INFINITY;
+    // A4 and A3 share the ISO aspect ratio (sqrt 2), so the aspect alone cannot tell them
+    // apart: the smaller sheet wins unless the other is clearly closer (a 1 % margin).
+    for p in [
+        PaperSize::A4,
+        PaperSize::Letter,
+        PaperSize::A3,
+        PaperSize::Tabloid,
+    ] {
+        let (s, l) = p.mm();
+        let err = (est - l / s).abs();
+        if err < best_err - 0.01 {
+            best_err = err;
+            best = p;
+        }
+    }
+    best
+}
+
+#[cfg(test)]
+mod suggest_tests {
+    use super::*;
+
+    #[test]
+    fn an_a4_proportion_suggests_a4() {
+        // 1704 x 2445 px: 2445 / 1704 = 1.435, A4's 297 / 210 = 1.414
+        let c: Quad = [[0.0, 0.0], [1704.0, 0.0], [1704.0, 2445.0], [0.0, 2445.0]];
+        assert_eq!(suggest_sheet(&c), PaperSize::A4);
+        // Letter's 279.4 / 215.9 = 1.294: a 1294 x 1000 quad is Letter, not A4
+        let l: Quad = [[0.0, 0.0], [1000.0, 0.0], [1000.0, 1294.0], [0.0, 1294.0]];
+        assert_eq!(suggest_sheet(&l), PaperSize::Letter);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

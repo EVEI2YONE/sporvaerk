@@ -1071,11 +1071,13 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "http-body-util",
+ "image",
  "serde",
  "serde_json",
  "sporvaerk-core",
  "sporvaerk-geom",
  "sporvaerk-store",
+ "sporvaerk-trace",
  "tempfile",
  "thiserror",
  "tokio",

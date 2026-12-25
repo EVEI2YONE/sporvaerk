@@ -59,6 +59,7 @@
           ./nix/treefmt.nix
           ./nix/hooks.nix
           ./nix/devshell.nix
+          ./nix/models.nix
           ./nix/backend.nix
           ./nix/ui.nix
           ./nix/checks.nix

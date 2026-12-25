@@ -316,6 +316,40 @@ in
           curl -sS -D chw.headers -o chw.stl -X POST "$base/api/bins/generate" -H 'content-type: application/json' -d "$chwall"
           grep -qi '^x-sporvaerk-watertight: true' chw.headers
 
+          # The photo -> outline path, with the shipped binary and the packaged models: the
+          # legacy fixture (an A4 sheet with a tool silhouette) is uploaded, its four corners
+          # are read back, the sheet scale is set (the corrected photo is 10 px/mm, so 0.1
+          # mm/px), the mask model runs and an outline in millimetres comes out; the outline
+          # becomes a stored tool and its bin is watertight.
+          curl -sS -o up.json -X POST "$base/api/traces" -H 'content-type: image/jpeg'             --data-binary @${src}/tests/fixtures/a4-tool.jpg
+          tr_id=$(jq -r .trace.id up.json)
+          test -n "$tr_id" -a "$tr_id" != null || { echo "no trace id: $(cat up.json)" >&2; exit 1; }
+          test "$(jq -r .trace.width up.json)" = "2800" || { echo "width: $(jq .trace.width up.json)" >&2; exit 1; }
+          jq -e '.trace.corners | length == 4' up.json >/dev/null || { echo "no corners: $(cat up.json)" >&2; exit 1; }
+          corners=$(jq -c .trace.corners up.json)
+          curl -sS -X POST "$base/api/traces/$tr_id/sheet" -H 'content-type: application/json'             -d "{\"corners\":$corners,\"paper\":\"a4\"}" > sheet.json
+          jq -e '.mode == "sheet" and .sheet == "a4" and (.mm_per_px - 0.1 | fabs < 0.001)' sheet.json >/dev/null || {
+            echo "sheet scale: $(cat sheet.json)" >&2
+            exit 1
+          }
+          curl -sS -X POST "$base/api/traces/$tr_id/trace" -H 'content-type: application/json'             -d '{"model":"isnet"}' > traced.json
+          jq -e '.model == "isnet-general-use" and (.outlines | length) >= 1' traced.json >/dev/null || {
+            echo "trace: $(cat traced.json)" >&2
+            exit 1
+          }
+          # the tool silhouette is the largest outline, about 96 x 138 mm (the fixture is a
+          # 2100 x 2970 corrected sheet and the shape is 960 x 1380 px at 0.1 mm/px)
+          jq -e '.outlines[0].width_mm > 80 and .outlines[0].width_mm < 110
+                 and .outlines[0].height_mm > 120 and .outlines[0].height_mm < 155' traced.json >/dev/null || {
+            echo "outline size: $(jq -c '.outlines[0] | {w:.width_mm,h:.height_mm}' traced.json)" >&2
+            exit 1
+          }
+          traced_tool=$(curl -sS -X POST "$base/api/traces/$tr_id/to-tool" -H 'content-type: application/json'             -d '{"name":"traced-fixture","thickness_mm":18}')
+          ttid=$(printf '%s' "$traced_tool" | jq -r .id)
+          test -n "$ttid" -a "$ttid" != null || { echo "traced tool: $traced_tool" >&2; exit 1; }
+          curl -sS -D ttb.headers -o ttb.stl -X POST "$base/api/tools/$ttid/bin"
+          grep -qi '^x-sporvaerk-watertight: true' ttb.headers || { echo "traced tool bin not watertight" >&2; exit 1; }
+
           # An outline attached to a bare tool makes it bin-able: the UI's path to a solid.
           # The outline is 40 x 20 in the tool's own frame; the bin auto-sizes to 2x1.
           bare=$(curl -sS -X POST "$base/api/tools" -H 'content-type: application/json' \
@@ -331,7 +365,7 @@ in
           grep -qi '^x-sporvaerk-grid: 2x1' ob.headers
           grep -qi '^x-sporvaerk-watertight: true' ob.headers
 
-          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77806.2671 mm3 (shell minus the exact pocket), watertight, binary STL 84+50n bytes; stored tool auto-sized to a 2x1 bin, clearance-grown pocket, volume 76437.6416 mm3 (lip+magnets shell minus the exact pocket); two tools nested into a 3x1 bin at rotation 0 each; a stored finger hole (cylinder r3) cut a 563.04 mm3 scoop and the bin stayed watertight; a 2 mm top-edge chamfer removed 266.67 mm3 and stayed watertight; a bin-level finger channel cut the bin to 92239.6017 mm3 and a wall-margin channel stayed watertight (clipped); an outline attached to a bare tool made it bin-able (2x1, watertight)" > $out
+          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77806.2671 mm3 (shell minus the exact pocket), watertight, binary STL 84+50n bytes; stored tool auto-sized to a 2x1 bin, clearance-grown pocket, volume 76437.6416 mm3 (lip+magnets shell minus the exact pocket); two tools nested into a 3x1 bin at rotation 0 each; a stored finger hole (cylinder r3) cut a 563.04 mm3 scoop and the bin stayed watertight; a 2 mm top-edge chamfer removed 266.67 mm3 and stayed watertight; a bin-level finger channel cut the bin to 92239.6017 mm3 and a wall-margin channel stayed watertight (clipped); an outline attached to a bare tool made it bin-able (2x1, watertight); a photo uploaded, its A4 corners found, scaled at 0.1 mm/px, traced by isnet to a 96x138 mm outline and stored as a tool whose bin is watertight" > $out
         '';
   };
 }

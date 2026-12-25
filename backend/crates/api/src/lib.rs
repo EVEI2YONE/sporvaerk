@@ -20,18 +20,42 @@ use sporvaerk_store::{Station, Store, StoreError};
 use std::path::{Component, PathBuf};
 use std::sync::{Arc, Mutex};
 
+pub mod trace_api;
+
 /// Shared state: the sqlite connection behind a mutex. Queries are short and synchronous, so
 /// one connection under a mutex is simpler than a pool and cannot deadlock across awaits.
 #[derive(Clone)]
 pub struct AppState {
     pub store: Arc<Mutex<Store>>,
+    /// The mask model behind the tracing endpoints: production builds a `ModelMasker` from
+    /// `$SPORVAERK_MODELS` (or the packaged models directory); tests inject a stub.
+    pub masker: Option<Arc<dyn sporvaerk_trace::Masker>>,
 }
 
 impl AppState {
     pub fn new(store: Store) -> Self {
+        let masker: Option<Arc<dyn sporvaerk_trace::Masker>> =
+            sporvaerk_trace::ModelMasker::from_env()
+                .map(|m| Arc::new(m) as Arc<dyn sporvaerk_trace::Masker>);
         Self {
             store: Arc::new(Mutex::new(store)),
+            masker,
         }
+    }
+
+    /// A state with an explicit masker (tests).
+    pub fn with_masker(store: Store, masker: Arc<dyn sporvaerk_trace::Masker>) -> Self {
+        Self {
+            store: Arc::new(Mutex::new(store)),
+            masker: Some(masker),
+        }
+    }
+
+    /// Lock the store, mapping a poisoned lock to an API error.
+    pub fn lock_store(&self) -> Result<std::sync::MutexGuard<'_, Store>, ApiError> {
+        self.store
+            .lock()
+            .map_err(|_| ApiError::Internal("store lock poisoned".into()))
     }
 }
 
@@ -40,6 +64,7 @@ impl AppState {
 pub enum ApiError {
     NotFound(String),
     Conflict(String),
+    ServiceUnavailable(String),
     Internal(String),
 }
 
@@ -57,6 +82,7 @@ impl IntoResponse for ApiError {
         let (status, msg) = match self {
             ApiError::NotFound(m) => (StatusCode::NOT_FOUND, m),
             ApiError::Conflict(m) => (StatusCode::CONFLICT, m),
+            ApiError::ServiceUnavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, m),
             ApiError::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),
         };
         (status, Json(serde_json::json!({ "error": msg }))).into_response()
@@ -644,6 +670,19 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/bins/generate", post(generate_bin))
         .route("/api/tools/{id}/bin", post(bin_for_tool))
         .route("/api/bins/nest", post(nest_bin))
+        .route("/api/traces", post(trace_api::create_trace))
+        .route(
+            "/api/traces/{id}",
+            get(trace_api::get_trace).delete(trace_api::delete_trace),
+        )
+        .route("/api/traces/{id}/sheet", post(trace_api::set_sheet))
+        .route("/api/traces/{id}/reference", post(trace_api::set_reference))
+        .route(
+            "/api/traces/{id}/corrected",
+            get(trace_api::corrected_preview),
+        )
+        .route("/api/traces/{id}/trace", post(trace_api::trace))
+        .route("/api/traces/{id}/to-tool", post(trace_api::to_tool))
         .with_state(state)
 }
 
@@ -737,6 +776,66 @@ mod tests {
     fn app() -> Router {
         let store = Store::open_in_memory().unwrap();
         router(AppState::new(store))
+    }
+
+    /// A stub masker: a solid white rectangle in the middle of the photo (a tool on the
+    /// sheet), so the trace endpoints are exercised without the ONNX weights.
+    struct StubMasker {
+        rect: (u32, u32, u32, u32),
+        fail: bool,
+    }
+
+    impl StubMasker {
+        fn new(rect: (u32, u32, u32, u32)) -> Self {
+            Self { rect, fail: false }
+        }
+    }
+
+    impl sporvaerk_trace::Masker for StubMasker {
+        fn mask(
+            &self,
+            img: &image::RgbImage,
+            _choice: sporvaerk_trace::ModelChoice,
+        ) -> Result<image::GrayImage, String> {
+            if self.fail {
+                return Err("stub model failure".into());
+            }
+            let mut out = image::GrayImage::new(img.width(), img.height());
+            for (x, y, p) in out.enumerate_pixels_mut() {
+                let (x0, y0, x1, y1) = self.rect;
+                *p = image::Luma([if (x0..x1).contains(&x) && (y0..y1).contains(&y) {
+                    255
+                } else {
+                    0
+                }]);
+            }
+            Ok(out)
+        }
+    }
+
+    fn app_with_masker(rect: (u32, u32, u32, u32)) -> Router {
+        let store = Store::open_in_memory().unwrap();
+        router(AppState::with_masker(
+            store,
+            std::sync::Arc::new(StubMasker::new(rect)),
+        ))
+    }
+
+    /// A small jpeg with a bright neutral sheet on a saturated dark background: a 200x280
+    /// sheet inside a 300x400 photo.
+    fn sheet_jpeg() -> Vec<u8> {
+        let mut img = image::RgbImage::new(300, 400);
+        for (x, y, p) in img.enumerate_pixels_mut() {
+            let sheet = (50..250).contains(&x) && (60..340).contains(&y);
+            *p = if sheet {
+                image::Rgb([250, 250, 250])
+            } else {
+                image::Rgb([40, 40, 90])
+            };
+        }
+        let mut buf = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut buf, image::ImageFormat::Png).unwrap();
+        buf.into_inner()
     }
 
     async fn send(
@@ -1603,5 +1702,259 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn a_photo_upload_finds_the_sheet_and_answers_its_corners() {
+        let app = app();
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/traces")
+            .header("content-type", "image/jpeg")
+            .body(Body::from(sheet_jpeg()))
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::CREATED);
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["trace"]["width"], 300);
+        assert_eq!(json["trace"]["height"], 400);
+        assert_eq!(json["trace"]["mode"], "none");
+        let corners = json["trace"]["corners"].as_array().expect("corners found");
+        assert_eq!(corners.len(), 4);
+        let xs: Vec<f64> = corners.iter().map(|c| c[0].as_f64().unwrap()).collect();
+        assert!(xs.iter().cloned().fold(f64::INFINITY, f64::min) < 70.0);
+        assert!(xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max) > 230.0);
+        // 200 x 280 px is 0.714; that is closest to A4 (0.707), not Letter (0.773)
+        assert_eq!(json["paper"], "a4");
+        assert_eq!(json["papers"].as_array().unwrap().len(), 4);
+        // the photo bytes never come back in the JSON
+        assert!(json["trace"].get("photo").is_none());
+        let id = json["trace"]["id"].as_i64().unwrap();
+        let (status, trace) = send(&app, "GET", &format!("/api/traces/{id}"), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(trace["mode"], "none");
+        assert!(trace.get("photo").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_sheet_scale_sets_mm_per_px_from_the_four_corners() {
+        let app = app();
+        let (id, corners) = {
+            let req = Request::builder()
+                .method("POST")
+                .uri("/api/traces")
+                .header("content-type", "image/png")
+                .body(Body::from(sheet_jpeg()))
+                .unwrap();
+            let res = app.clone().oneshot(req).await.unwrap();
+            let bytes = res.into_body().collect().await.unwrap().to_bytes();
+            let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            (
+                json["trace"]["id"].as_i64().unwrap(),
+                json["trace"]["corners"].clone(),
+            )
+        };
+        let (status, trace) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/sheet"),
+            Some(serde_json::json!({ "corners": corners, "paper": "a4" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "sheet: {trace}");
+        assert_eq!(trace["mode"], "sheet");
+        assert_eq!(trace["sheet"], "a4");
+        // the corrected photo is the sheet at 10 px/mm, so a corrected pixel is 0.1 mm
+        let mm = trace["mm_per_px"].as_f64().unwrap();
+        assert!((mm - 0.1).abs() < 1e-9, "mm_per_px {mm}");
+        // an unknown paper is refused
+        let (status, json) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/sheet"),
+            Some(serde_json::json!({ "corners": corners, "paper": "b5" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{json}");
+    }
+
+    #[tokio::test]
+    async fn a_reference_pair_scales_the_photo_without_a_sheet() {
+        let app = app();
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/traces")
+            .header("content-type", "image/png")
+            .body(Body::from(sheet_jpeg()))
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let id = json["trace"]["id"].as_i64().unwrap();
+        let (status, trace) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/reference"),
+            Some(serde_json::json!({
+                "start": [100.0, 100.0], "end": [300.0, 100.0], "length_mm": 50.0
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "reference: {trace}");
+        assert_eq!(trace["mode"], "reference");
+        assert_eq!(trace["sheet"], serde_json::Value::Null);
+        assert_eq!(trace["corners"], serde_json::Value::Null);
+        // 200 px across 50 mm -> 0.25 mm/px
+        let mm = trace["mm_per_px"].as_f64().unwrap();
+        assert!((mm - 0.25).abs() < 1e-6, "mm_per_px {mm}");
+        // two points five pixels apart are refused
+        let (status, _) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/reference"),
+            Some(serde_json::json!({
+                "start": [100.0, 100.0], "end": [101.0, 101.0], "length_mm": 50.0
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        // a zero length is refused
+        let (status, _) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/reference"),
+            Some(serde_json::json!({
+                "start": [100.0, 100.0], "end": [300.0, 100.0], "length_mm": 0.0
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn a_scaled_trace_runs_the_stub_model_and_stores_an_outline_that_becomes_a_tool() {
+        // the stub paints a 100 x 60 px rectangle in the middle of the corrected photo
+        // (the sheet is 200 x 280 px at 1.05 mm/px, so the corrected photo is 2100 x 2970 at
+        // the 10 px/mm cap: the stub's 100 x 60 px is 10 x 6 mm)
+        let app = app_with_masker((1000, 1400, 1100, 1460));
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/traces")
+            .header("content-type", "image/png")
+            .body(Body::from(sheet_jpeg()))
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let id = json["trace"]["id"].as_i64().unwrap();
+        let corners = json["trace"]["corners"].clone();
+        let (status, trace) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/sheet"),
+            Some(serde_json::json!({ "corners": corners, "paper": "a4" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "sheet: {trace}");
+        // an unscaled trace cannot be traced: the reference test sets its own scale
+        let (status, traced) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/trace"),
+            Some(serde_json::json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "trace: {traced}");
+        assert_eq!(traced["model"], "birefnet-general-lite");
+        let outlines = traced["outlines"].as_array().expect("outlines");
+        assert_eq!(outlines.len(), 1, "one outline: {traced}");
+        let w = outlines[0]["width_mm"].as_f64().unwrap();
+        let h = outlines[0]["height_mm"].as_f64().unwrap();
+        assert!((w - 10.0).abs() < 1.0, "width {w}");
+        assert!((h - 6.0).abs() < 1.0, "height {h}");
+        // the largest outline is stored on the session
+        let (_, session) = send(&app, "GET", &format!("/api/traces/{id}"), None).await;
+        let stored = session["outline"].as_array().unwrap();
+        assert!(stored.len() >= 4, "stored outline: {session}");
+        // and becomes a tool
+        let (status, tool) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/to-tool"),
+            Some(serde_json::json!({ "name": "pliers", "thickness_mm": 18.0 })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "tool: {tool}");
+        assert_eq!(tool["name"], "pliers");
+        assert_eq!(tool["outline"].as_array().unwrap().len(), stored.len());
+    }
+
+    #[tokio::test]
+    async fn a_trace_without_a_scale_or_a_model_is_refused_with_a_reason() {
+        let app = app();
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/traces")
+            .header("content-type", "image/png")
+            .body(Body::from(sheet_jpeg()))
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let id = json["trace"]["id"].as_i64().unwrap();
+        // no scale yet: 409
+        let (status, json) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/trace"),
+            Some(serde_json::json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{json}");
+        // no models directory in the test state: 503 after a scale is set
+        let corners = json_patch_corners(&app, id).await;
+        let (status, _) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/sheet"),
+            Some(serde_json::json!({ "corners": corners, "paper": "a4" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, json) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/trace"),
+            Some(serde_json::json!({})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{json}");
+        // an unknown model name is refused, never silently defaulted
+        let (status, _) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/trace"),
+            Some(serde_json::json!({ "model": "nope" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        // an unknown trace is a 404
+        let (status, _) = send(&app, "GET", "/api/traces/999", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        // an upload that is not an image is refused
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/traces")
+            .header("content-type", "image/jpeg")
+            .body(Body::from("not an image"))
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+    }
+
+    async fn json_patch_corners(app: &Router, id: i64) -> serde_json::Value {
+        let (_, session) = send(app, "GET", &format!("/api/traces/{id}"), None).await;
+        session["corners"].clone()
     }
 }

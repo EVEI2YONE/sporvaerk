@@ -7,11 +7,12 @@
 
 use image::GrayImage;
 use imageproc::contours::{BorderType, find_contours};
+use serde::{Deserialize, Serialize};
 use sporvaerk_core::Point;
 
 /// One traced tool: its outer ring and any interior holes, in millimetres, centred on the
 /// outline's bounding box.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Outline {
     pub points: Vec<Point>,
     pub holes: Vec<Vec<Point>>,

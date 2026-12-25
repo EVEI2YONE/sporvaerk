@@ -1,20 +1,22 @@
-//! ONNX saliency inference: one lazily-loaded session per model, run on a blocking thread.
+//! ONNX saliency inference: one lazily-loaded session per model, behind a `Masker` seam.
 //!
-//! The model is `birefnet-general-lite` (the default, the strongest local model), or `isnet`
-//! (the fast one). Both take `[1, 3, 1024, 1024]` float input, normalised per channel, and
-//! return a single-channel saliency map. BiRefNet outputs logits (a sigmoid is applied);
-//! ISNet outputs probabilities directly. The map is min-max normalised to 0..255 and resized
-//! back to the photo's own size.
+//! In production the masker is `ModelMasker` (a directory of `.onnx` files, `birefnet-general-lite`
+//! the default — the strongest local model — and `isnet` the fast one). Both take
+//! `[1, 3, 1024, 1024]` float input, normalised per channel, and return a single-channel
+//! saliency map: BiRefNet outputs logits (a sigmoid is applied), ISNet probabilities. The map is
+//! min-max normalised to 0..255 and resized back to the photo's own size. Tests substitute a
+//! `Masker` that paints a known shape, so the tracer is exercised without a 224 MB asset.
 
 use image::{GrayImage, RgbImage};
 use ndarray::Array4;
 use ort::session::Session;
 use ort::session::builder::GraphOptimizationLevel;
-use std::path::PathBuf;
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 /// Which local model to run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ModelChoice {
     BirefnetLite,
     Isnet,
@@ -50,6 +52,12 @@ impl ModelChoice {
     fn needs_sigmoid(self) -> bool {
         matches!(self, ModelChoice::BirefnetLite)
     }
+}
+
+/// Turn an RGB photo into a saliency mask at the photo's own size. The ONNX model in
+/// production; a fixed shape in tests.
+pub trait Masker: Send + Sync {
+    fn mask(&self, img: &RgbImage, choice: ModelChoice) -> Result<GrayImage, String>;
 }
 
 /// A model session that loads on first use and is reused afterwards.
@@ -130,6 +138,74 @@ impl ModelSlot {
     }
 }
 
+/// The production masker: a directory of `.onnx` model files, one lazily-loaded session per
+/// model choice.
+pub struct ModelMasker {
+    dir: PathBuf,
+    slots: Mutex<HashMap<ModelChoice, Arc<ModelSlot>>>,
+}
+
+impl ModelMasker {
+    pub fn new(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            slots: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// The masker from the environment: `$SPORVAERK_MODELS`, else the packaged models
+    /// directory the flake baked in at build time. None when neither names a directory.
+    pub fn from_env() -> Option<Self> {
+        let dir = std::env::var(MODELS_ENV)
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| option_env!("SPORVAERK_MODELS_DEFAULT").map(PathBuf::from))?;
+        if dir.is_dir() {
+            Some(Self::new(dir))
+        } else {
+            None
+        }
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// Whether `choice`'s weights are present in this masker's directory.
+    pub fn has(&self, choice: ModelChoice) -> bool {
+        self.path_for(choice).is_file()
+    }
+
+    fn path_for(&self, choice: ModelChoice) -> PathBuf {
+        self.dir.join(format!("{}.onnx", choice.name()))
+    }
+}
+
+impl Masker for ModelMasker {
+    fn mask(&self, img: &RgbImage, choice: ModelChoice) -> Result<GrayImage, String> {
+        let path = self.path_for(choice);
+        if !path.is_file() {
+            return Err(format!(
+                "model {} is not in {}",
+                choice.name(),
+                self.dir.display()
+            ));
+        }
+        let slot = {
+            let mut slots = self
+                .slots
+                .lock()
+                .map_err(|_| "model lock poisoned".to_string())?;
+            slots
+                .entry(choice)
+                .or_insert_with(|| Arc::new(ModelSlot::new(choice, path)))
+                .clone()
+        };
+        slot.mask(img)
+    }
+}
+
 /// Build the model's `[1, 3, S, S]` float input: resize, scale to 0..1, normalise, NCHW.
 fn preprocess(
     img: &RgbImage,
@@ -190,12 +266,10 @@ fn resize_nearest_rgb(img: &RgbImage, w: u32, h: u32) -> RgbImage {
     out
 }
 
-/// The default model's environment variable name: `SPORVAERK_MODELS` is a directory holding
-/// `birefnet-general-lite.onnx` and `isnet-general-use.onnx`.
+/// The environment variable naming the models directory.
 pub const MODELS_ENV: &str = "SPORVAERK_MODELS";
 
-/// Resolve a model file: `$SPORVAERK_MODELS/<name>.onnx` or the nix store path of the
-/// packaged model.
+/// Resolve a model file: `$SPORVAERK_MODELS/<name>.onnx` (or the packaged directory).
 pub fn model_path(choice: ModelChoice) -> Option<PathBuf> {
     let name = format!("{}.onnx", choice.name());
     if let Ok(dir) = std::env::var(MODELS_ENV) {
@@ -204,7 +278,6 @@ pub fn model_path(choice: ModelChoice) -> Option<PathBuf> {
             return Some(p);
         }
     }
-    // the flake's packaged models directory, passed at build time
     if let Some(dir) = option_env!("SPORVAERK_MODELS_DEFAULT") {
         let p = PathBuf::from(dir).join(&name);
         if p.exists() {

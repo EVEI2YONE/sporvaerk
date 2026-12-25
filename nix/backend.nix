@@ -2,6 +2,8 @@
 {
   craneLib,
   backendArgs,
+  config,
+  ortLib,
   ...
 }:
 let
@@ -18,6 +20,10 @@ let
     // {
       inherit cargoArtifacts;
       doCheck = false;
+      # The models directory is baked in as a compile-time default; SPORVAERK_MODELS still
+      # overrides it at run time.
+      env.SPORVAERK_MODELS_DEFAULT = config.packages.models;
+      env.ORT_DYLIB_PATH = ortLib;
     }
   );
 in
