@@ -12,7 +12,7 @@ use sporvaerk_core::Point;
 use sporvaerk_store::{Reference, Trace};
 use sporvaerk_trace::{
     Corrected, ModelChoice, PaperSize, Photo, Quad, correct_from_corners, correct_from_reference,
-    corrected_png, detect_corners, order_corners, suggest_sheet, trace_corrected,
+    corrected_png, detect_corners, order_corners, suggest_sheet,
 };
 
 /// The sheet sizes the surface offers.
@@ -280,7 +280,7 @@ pub async fn trace(
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?
         .map_err(|e| ApiError::Internal(e.to_string()))?;
-    let outlines = trace_corrected(&corrected, &mask);
+    let (outlines, mask) = sporvaerk_trace::trace_corrected_mask(&corrected, &mask);
     let png = sporvaerk_trace::mask_png(&mask).map_err(|e| ApiError::Internal(e.to_string()))?;
     let mut store = state.lock_store()?;
     if let Some(first) = outlines.first() {

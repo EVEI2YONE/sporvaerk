@@ -18,11 +18,13 @@ use std::path::Path;
 pub mod contours;
 pub mod model;
 pub mod paper;
+pub mod shadow;
 pub mod warp;
 
 pub use contours::{Outline, SIMPLIFY_TOLERANCE_MM, trace_mask};
 pub use model::{MODELS_ENV, Masker, ModelChoice, ModelMasker, ModelSlot, model_path};
 pub use paper::{PaperSize, Quad, detect_corners, order_corners, suggest_sheet};
+pub use shadow::{Trimmed, trim_shadow};
 pub use warp::{Homography, homography, warp_to_sheet};
 
 /// The corrected photo's fixed resolution, px per millimetre (the legacy 10).
@@ -175,14 +177,22 @@ pub fn min_tool_area_px(mm_per_px: f64) -> f64 {
     (150.0 / (mm_per_px * mm_per_px)).min(5000.0)
 }
 
-/// Trace outlines from a corrected photo and its mask: mask -> rings -> mm, centred on each
-/// outline's bounding box.
-pub fn trace_corrected(corrected: &Corrected, mask: &GrayImage) -> Vec<Outline> {
-    trace_mask(
-        mask,
+/// Trace outlines from a corrected photo and its mask: trim the cast shadow, then
+/// mask -> rings -> mm, centred on each outline's bounding box. Returns the trimmed mask
+/// too, so the overlay the user sees is the geometry the outline was taken from.
+pub fn trace_corrected_mask(corrected: &Corrected, mask: &GrayImage) -> (Vec<Outline>, GrayImage) {
+    let trimmed = trim_shadow(&corrected.photo, mask, corrected.mm_per_px);
+    let outlines = trace_mask(
+        &trimmed.mask,
         corrected.mm_per_px,
         min_tool_area_px(corrected.mm_per_px),
-    )
+    );
+    (outlines, trimmed.mask)
+}
+
+/// Trace outlines from a corrected photo and its mask (the trimmed mask is dropped).
+pub fn trace_corrected(corrected: &Corrected, mask: &GrayImage) -> Vec<Outline> {
+    trace_corrected_mask(corrected, mask).0
 }
 
 /// A traced outline's bounding box in millimetres.
