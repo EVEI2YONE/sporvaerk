@@ -210,7 +210,7 @@ pub async fn mask_preview(
 
 #[derive(Deserialize, Default)]
 pub struct TraceBody {
-    /// "birefnet-general-lite" (default) or "isnet".
+    /// "birefnet-v2" (default) or "birefnet-v2-lite".
     #[serde(default)]
     pub model: Option<String>,
 }
@@ -239,13 +239,12 @@ pub struct Traced {
     pub mask_url: Option<String>,
 }
 
-/// The default model: `$SPORVAERK_MODEL`, else `birefnet-general-lite` (the strongest local
-/// model).
+/// The default model: `$SPORVAERK_MODEL`, else `birefnet-v2` (the strongest local model).
 fn default_model() -> ModelChoice {
     std::env::var("SPORVAERK_MODEL")
         .ok()
         .and_then(|s| ModelChoice::from_name(&s))
-        .unwrap_or(ModelChoice::BirefnetLite)
+        .unwrap_or(ModelChoice::BirefnetV2)
 }
 
 /// Run the saliency model over the scaled photo, trace the mask's outlines, and store the

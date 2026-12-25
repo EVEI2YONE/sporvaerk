@@ -1,11 +1,11 @@
 //! ONNX saliency inference: one lazily-loaded session per model, behind a `Masker` seam.
 //!
-//! In production the masker is `ModelMasker` (a directory of `.onnx` files, `birefnet-general-lite`
-//! the default — the strongest local model — and `isnet` the fast one). Both take
-//! `[1, 3, 1024, 1024]` float input, normalised per channel, and return a single-channel
-//! saliency map: BiRefNet outputs logits (a sigmoid is applied), ISNet probabilities. The map is
-//! min-max normalised to 0..255 and resized back to the photo's own size. Tests substitute a
-//! `Masker` that paints a known shape, so the tracer is exercised without a 224 MB asset.
+//! In production the masker is `ModelMasker` (a directory of `.onnx` files): BiRefNet V2
+//! (`birefnet-v2` the default — the strongest local model — and `birefnet-v2-lite` the fast
+//! one). Both take `[1, 3, 1024, 1024]` float input, normalised per channel, and return a
+//! single-channel saliency map as logits (a sigmoid is applied). The map is min-max normalised
+//! to 0..255 and resized back to the photo's own size. Tests substitute a `Masker` that paints
+//! a known shape, so the tracer is exercised without a model asset.
 
 use image::{GrayImage, RgbImage};
 use ndarray::Array4;
@@ -16,27 +16,28 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-/// Which local model to run.
+/// Which local model to run. Two BiRefNet V2 weights: the full DINOv3-L backbone
+/// (`birefnet-v2`, the default) and the lite DINOv3-S+ one (`birefnet-v2-lite`, faster).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ModelChoice {
-    BirefnetLite,
-    Isnet,
+    BirefnetV2,
+    BirefnetV2Lite,
 }
 
 impl ModelChoice {
     pub fn name(self) -> &'static str {
         match self {
-            ModelChoice::BirefnetLite => "birefnet-general-lite",
-            ModelChoice::Isnet => "isnet-general-use",
+            ModelChoice::BirefnetV2 => "birefnet-v2",
+            ModelChoice::BirefnetV2Lite => "birefnet-v2-lite",
         }
     }
 
     pub fn from_name(s: &str) -> Option<Self> {
         match s.to_ascii_lowercase().as_str() {
-            "birefnet-general-lite" | "birefnet-lite" | "birefnet" => {
-                Some(ModelChoice::BirefnetLite)
+            "birefnet-v2" | "birefnet-v2-full" | "birefnet2" => Some(ModelChoice::BirefnetV2),
+            "birefnet-v2-lite" | "birefnet2-lite" | "birefnet-v2-lite-dis5k" => {
+                Some(ModelChoice::BirefnetV2Lite)
             }
-            "isnet-general-use" | "isnet" => Some(ModelChoice::Isnet),
             _ => None,
         }
     }
@@ -44,14 +45,15 @@ impl ModelChoice {
     /// The model's input side length and its normalisation constants.
     fn params(self) -> (u32, (f32, f32, f32), (f32, f32, f32)) {
         match self {
-            ModelChoice::BirefnetLite => (1024, (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)),
-            ModelChoice::Isnet => (1024, (0.5, 0.5, 0.5), (1.0, 1.0, 1.0)),
+            ModelChoice::BirefnetV2 | ModelChoice::BirefnetV2Lite => {
+                (1024, (0.485, 0.456, 0.406), (0.229, 0.224, 0.225))
+            }
         }
     }
 
     /// Whether the raw output is a logit that needs a sigmoid.
     fn needs_sigmoid(self) -> bool {
-        matches!(self, ModelChoice::BirefnetLite)
+        matches!(self, ModelChoice::BirefnetV2 | ModelChoice::BirefnetV2Lite)
     }
 }
 
@@ -296,4 +298,31 @@ pub fn model_path(choice: ModelChoice) -> Option<PathBuf> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_two_v2_models_round_trip_by_name() {
+        assert_eq!(ModelChoice::BirefnetV2.name(), "birefnet-v2");
+        assert_eq!(ModelChoice::BirefnetV2Lite.name(), "birefnet-v2-lite");
+        assert_eq!(
+            ModelChoice::from_name("birefnet-v2"),
+            Some(ModelChoice::BirefnetV2)
+        );
+        assert_eq!(
+            ModelChoice::from_name("birefnet-v2-lite"),
+            Some(ModelChoice::BirefnetV2Lite)
+        );
+    }
+
+    #[test]
+    fn the_removed_models_are_not_known_any_more() {
+        assert_eq!(ModelChoice::from_name("isnet"), None);
+        assert_eq!(ModelChoice::from_name("isnet-general-use"), None);
+        assert_eq!(ModelChoice::from_name("birefnet-general-lite"), None);
+        assert_eq!(ModelChoice::from_name("birefnet-lite"), None);
+    }
 }

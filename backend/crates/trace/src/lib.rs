@@ -5,7 +5,7 @@
 //! 1. **paper** — the sheet is the largest bright quad; the caller may drag its corners;
 //! 2. **scale** — a homography warps the sheet to a top-down rectangle at 10 px/mm (so a
 //!    corrected pixel is 0.1 mm), or a two-point reference length scales the photo as-is;
-//! 3. **mask** — the ONNX saliency model (`birefnet-general-lite` default, `isnet` fast)
+//! 3. **mask** — the ONNX saliency model (`birefnet-v2` default, `birefnet-v2-lite` fast)
 //!    returns a soft mask, normalised and resized back to the photo;
 //! 4. **contours** — close/open the mask, trace its outer rings and holes, drop regions under
 //!    the minimum area, simplify at 1 mm, and return outlines in millimetres, centred on each

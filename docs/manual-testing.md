@@ -65,7 +65,7 @@ done.
    which way is which. The bin rests on a 10 mm grid floor.
 
 From the shell, the same flow is `POST /api/traces` (raw JPEG/PNG body) → `POST
-/api/traces/{id}/sheet` (or `/reference`) → `POST /api/traces/{id}/trace` (`{"model": "isnet"}`) →
+/api/traces/{id}/sheet` (or `/reference`) → `POST /api/traces/{id}/trace` (`{"model": "birefnet-v2-lite"}`) →
 `POST /api/traces/{id}/to-tool`. `GET /api/traces/{id}/corrected` is the corrected PNG and `GET
 /api/traces/{id}/mask` the traced mask as an accent-tinted RGBA PNG the corrected photo's size.
 

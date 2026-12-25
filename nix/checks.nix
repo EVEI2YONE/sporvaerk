@@ -332,8 +332,8 @@ in
             echo "sheet scale: $(cat sheet.json)" >&2
             exit 1
           }
-          curl -sS -X POST "$base/api/traces/$tr_id/trace" -H 'content-type: application/json'             -d '{"model":"isnet"}' > traced.json
-          jq -e '.model == "isnet-general-use" and (.outlines | length) >= 1' traced.json >/dev/null || {
+          curl -sS -X POST "$base/api/traces/$tr_id/trace" -H 'content-type: application/json'             -d '{"model":"birefnet-v2-lite"}' > traced.json
+          jq -e '.model == "birefnet-v2-lite" and (.outlines | length) >= 1' traced.json >/dev/null || {
             echo "trace: $(cat traced.json)" >&2
             exit 1
           }
@@ -347,13 +347,13 @@ in
           # A second trace on the same session must not grow the resident set. The CPU
           # arena (ort's default) retains every buffer a run allocated, so a second trace
           # allocates on top of the first: measured on the previous tree, RSS 1100 MB after
-          # the first isnet trace and 1630 MB after the second (BiRefNet reached >8 GB and
-          # was OOM-killed on its second run). With the arena disabled RSS holds at ~540 MB.
+          # the first trace and grew after the second, and the full BiRefNet was OOM-killed on
+          # its second run). With the arena disabled RSS holds at its baseline.
           rss_mb() { awk '/VmRSS/{printf "%d", $2/1024}' "/proc/$pid/status"; }
           rss1=$(rss_mb)
           curl -sS -X POST "$base/api/traces/$tr_id/trace" -H 'content-type: application/json' \
-            -d '{"model":"isnet"}' > traced2.json
-          jq -e '.model == "isnet-general-use" and (.outlines | length) >= 1' traced2.json >/dev/null || {
+            -d '{"model":"birefnet-v2-lite"}' > traced2.json
+          jq -e '.model == "birefnet-v2-lite" and (.outlines | length) >= 1' traced2.json >/dev/null || {
             echo "second trace: $(cat traced2.json)" >&2
             exit 1
           }
@@ -362,7 +362,7 @@ in
             echo "second trace grew the resident set from $rss1 MB to $rss2 MB (arena retained?)" >&2
             exit 1
           fi
-          echo "memory: rss $rss1 MB -> $rss2 MB across two isnet traces"
+          echo "memory: rss $rss1 MB -> $rss2 MB across two birefnet-v2-lite traces"
 
           traced_tool=$(curl -sS -X POST "$base/api/traces/$tr_id/to-tool" -H 'content-type: application/json'             -d '{"name":"traced-fixture","thickness_mm":18}')
           ttid=$(printf '%s' "$traced_tool" | jq -r .id)
@@ -385,7 +385,7 @@ in
           grep -qi '^x-sporvaerk-grid: 2x1' ob.headers
           grep -qi '^x-sporvaerk-watertight: true' ob.headers
 
-          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77806.2671 mm3 (shell minus the exact pocket), watertight, binary STL 84+50n bytes; stored tool auto-sized to a 2x1 bin, clearance-grown pocket, volume 76437.6416 mm3 (lip+magnets shell minus the exact pocket); two tools nested into a 3x1 bin at rotation 0 each; a stored finger hole (cylinder r3) cut a 563.04 mm3 scoop and the bin stayed watertight; a 2 mm top-edge chamfer removed 266.67 mm3 and stayed watertight; a bin-level finger channel cut the bin to 92239.6017 mm3 and a wall-margin channel stayed watertight (clipped); an outline attached to a bare tool made it bin-able (2x1, watertight); a photo uploaded, its A4 corners found, scaled at 0.1 mm/px, traced by isnet to a 96x138 mm outline and stored as a tool whose bin is watertight; a second isnet trace leaves the server's resident set flat (arena not retained)" > $out
+          echo "PASS health, create, thickness profile (depths 34/24 from the core rule), read-back, delete 204, missing 404, sqlite file written; UI served with SPA fallback, JSON 404 for an unknown API path, text/html content type; bin STL generated: volume 77806.2671 mm3 (shell minus the exact pocket), watertight, binary STL 84+50n bytes; stored tool auto-sized to a 2x1 bin, clearance-grown pocket, volume 76437.6416 mm3 (lip+magnets shell minus the exact pocket); two tools nested into a 3x1 bin at rotation 0 each; a stored finger hole (cylinder r3) cut a 563.04 mm3 scoop and the bin stayed watertight; a 2 mm top-edge chamfer removed 266.67 mm3 and stayed watertight; a bin-level finger channel cut the bin to 92239.6017 mm3 and a wall-margin channel stayed watertight (clipped); an outline attached to a bare tool made it bin-able (2x1, watertight); a photo uploaded, its A4 corners found, scaled at 0.1 mm/px, traced by birefnet-v2-lite to a 96x138 mm outline and stored as a tool whose bin is watertight; a second trace leaves the server's resident set flat (arena not retained)" > $out
         '';
   };
 }

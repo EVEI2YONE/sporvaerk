@@ -26,8 +26,9 @@ because a traced outline is only as good as its scale and a cut foam panel is ir
 
 ## 3. Trace (Tracefinity, local models)
 
-- Upload the photo, adjust the paper corners, trace with `isnet` (fast, ~0.8 s) and switch to
-  `birefnet-lite` (~3.6 s) for shiny or reflective metal where the first mask is ragged.
+- Upload the photo, adjust the paper corners, then trace. Two BiRefNet V2 weights ship:
+  `birefnet-v2-lite` (fast, ~3 s) and `birefnet-v2` (the default, ~9 s, the strongest local
+  mask). Switch models and trace again where the first mask is ragged or picks up shadow.
 - Save only outlines that pass the caliper check. The tool library is the asset: a tool saved
   once is reused in every drawer.
 - Group tools into a project per drawer or per category.

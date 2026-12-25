@@ -41,7 +41,7 @@
   let picked = $state<number | null>(null);
   let autoBin = $state<BinResult | null>(null);
   // The trace model, and how long the last trace took (the API does not report it).
-  let model = $state('birefnet-general-lite');
+  let model = $state('birefnet-v2');
   let traceMs = $state<number | null>(null);
 
   let busy = $state(false);

@@ -1867,7 +1867,7 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "trace: {traced}");
-        assert_eq!(traced["model"], "birefnet-general-lite");
+        assert_eq!(traced["model"], "birefnet-v2");
         let outlines = traced["outlines"].as_array().expect("outlines");
         assert_eq!(outlines.len(), 1, "one outline: {traced}");
         let w = outlines[0]["width_mm"].as_f64().unwrap();

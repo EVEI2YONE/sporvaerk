@@ -15,7 +15,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let model = std::env::args()
         .nth(2)
         .and_then(|s| ModelChoice::from_name(&s))
-        .unwrap_or(ModelChoice::BirefnetLite);
+        .unwrap_or(ModelChoice::BirefnetV2);
     let photo = Photo::open(&PathBuf::from(&photo_path))?;
     println!("photo {}x{}", photo.pixels.width(), photo.pixels.height());
 

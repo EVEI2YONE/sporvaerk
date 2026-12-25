@@ -1,40 +1,44 @@
 # The tracing models and the ONNX Runtime the Rust binary loads at run time.
 #
-# The weights are the same fixed-output derivations the legacy Tracefinity build pinned
-# (upstream names/md5s in that flake), fetched by sha256 and cross-checked by md5. Two models
-# ship: `birefnet-general-lite` (the default, the strongest local one) and `isnet` (fast).
-# `onnxruntime` is nixpkgs' CPU build; the binary loads `libonnxruntime.so` from it through
-# `ORT_DYLIB_PATH`, which the wrapper in backend.nix sets.
+# The weights are fetched from the upstream BiRefNet V2 repositories on Hugging Face
+# (ZhengPeng7, MIT) by sha256 and cross-checked by md5. Two models ship: `birefnet-v2`
+# (the full DINOv3-L backbone, the default) and `birefnet-v2-lite` (the DINOv3-S+ one,
+# faster). `onnxruntime` is nixpkgs' CPU build; the binary loads `libonnxruntime.so` from
+# it through `ORT_DYLIB_PATH`, which the wrapper in backend.nix sets.
 {
   pkgs,
   ...
 }:
 let
+  # Both V2 weights are the fp32 `onnx/model.onnx` export of the upstream repos: fp16 is
+  # the same mask (fp32 vs fp16 agreed on 1048572 of 1048576 pixels) at half the bytes,
+  # but it needs float16 support in the runtime's CPU kernels and the fp32 export is the
+  # one the upstream README documents for ONNX.
   models = {
-    isnet-general-use = pkgs.fetchurl {
-      name = "isnet-general-use.onnx";
-      url = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx";
-      hash = "sha256-YJIOmcRUZPK6V77irQjJGaUrv4UnOelpR/u0NYwNlko=";
+    birefnet-v2 = pkgs.fetchurl {
+      name = "birefnet-v2.onnx";
+      url = "https://huggingface.co/ZhengPeng7/BiRefNet-V2-DIS5K/resolve/main/onnx/model.onnx";
+      hash = "sha256-fQ455dr5NJHwJmQkkI5qvZrhhxvKV4BFnTR+K+ppV2o=";
     };
-    birefnet-general-lite = pkgs.fetchurl {
-      name = "birefnet-general-lite.onnx";
-      url = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx";
-      hash = "sha256-VgACQ3b1cqVXhwpesK+x5ZYWNr704eIhMgJUZ9DwMzM=";
+    birefnet-v2-lite = pkgs.fetchurl {
+      name = "birefnet-v2-lite.onnx";
+      url = "https://huggingface.co/ZhengPeng7/BiRefNet-V2_lite-DIS5K/resolve/main/onnx/model.onnx";
+      hash = "sha256-dqtxwlWNnMd/U7Y3JO3NK/ekLaju2kirxBszMtQuilI=";
     };
   };
 in
 {
   packages.models =
-    # Named after the rembg session names, which are the files' basenames the binary resolves.
+    # The files are named after the model choice the binary resolves: `<name>.onnx`.
     pkgs.runCommand "sporvaerk-models" { } ''
       mkdir -p $out
-      cp ${models.isnet-general-use} $out/isnet-general-use.onnx
-      cp ${models.birefnet-general-lite} $out/birefnet-general-lite.onnx
+      cp ${models.birefnet-v2} $out/birefnet-v2.onnx
+      cp ${models.birefnet-v2-lite} $out/birefnet-v2-lite.onnx
       chmod u+w $out/*.onnx
       cd $out
       printf '%s  %s\n' \
-        "fc16ebd8b0c10d971d3513d564d01e29" "isnet-general-use.onnx" \
-        "4fab47adc4ff364be1713e97b7e66334" "birefnet-general-lite.onnx" | md5sum -c -
+        "413db3a4a71aeac8306481582a081a36" "birefnet-v2.onnx" \
+        "6cf58a0028a6a5678637e818298eda18" "birefnet-v2-lite.onnx" | md5sum -c -
     '';
 
   # The shared library the binary dlopens: `libonnxruntime.so` from nixpkgs' CPU build.

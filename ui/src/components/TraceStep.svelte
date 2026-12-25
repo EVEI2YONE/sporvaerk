@@ -73,8 +73,8 @@
   ];
 
   const MODELS = [
-    { id: 'birefnet-general-lite', label: 'BiRefNet lite — most accurate' },
-    { id: 'isnet-general-use', label: 'ISNet — fastest' },
+    { id: 'birefnet-v2', label: 'BiRefNet V2 — most accurate' },
+    { id: 'birefnet-v2-lite', label: 'BiRefNet V2 lite — fastest' },
   ];
 
   // Local handle state: the user drags these before applying the scale.

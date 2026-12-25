@@ -84,7 +84,21 @@ pub fn trace_mask(mask: &GrayImage, mm_per_px: f64, min_area_px: f64) -> Vec<Out
             origin_mm: [cx * mm_per_px, cy * mm_per_px],
         });
     }
+    // Largest first: the caller keeps `outlines[0]` as the session's outline, and a model
+    // that also highlights small things (the fixture's registration dots, say) must not
+    // displace the tool.
+    out.sort_by(|a, b| {
+        outline_area(b)
+            .partial_cmp(&outline_area(a))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     out
+}
+
+/// A traced outline's enclosed area in square millimetres (shoelace over its outer ring).
+fn outline_area(o: &Outline) -> f64 {
+    let ring: Vec<[f64; 2]> = o.points.iter().map(|p| [p.x, p.y]).collect();
+    ring_area(&ring).abs()
 }
 
 fn span(pts: &[[f64; 2]], axis: usize) -> (f64, f64) {
@@ -270,6 +284,32 @@ mod tests {
         let m = mask_with_rect(300, 200, 100, 70, 104, 74);
         let out = trace_mask(&m, 0.5, 500.0);
         assert!(out.is_empty(), "a 4x4 px region is below the minimum area");
+    }
+
+    #[test]
+    fn the_largest_outline_comes_first() {
+        // A big region on the left and a small one on the right, traced together.
+        let mut m = GrayImage::new(400, 200);
+        for (x, y, p) in m.enumerate_pixels_mut() {
+            let big = (40..160).contains(&x) && (40..160).contains(&y);
+            let small = (300..330).contains(&x) && (80..110).contains(&y);
+            *p = image::Luma([if big || small { 255 } else { 0 }]);
+        }
+        let out = trace_mask(&m, 0.5, 100.0);
+        assert_eq!(out.len(), 2, "two regions");
+        assert!(
+            !out[0].points.is_empty(),
+            "the first outline is the large one"
+        );
+        let first_w = outline_box_of(&out[0].points);
+        let second_w = outline_box_of(&out[1].points);
+        assert!(first_w > second_w, "largest first: {first_w} vs {second_w}");
+    }
+
+    fn outline_box_of(points: &[Point]) -> f64 {
+        let lo = points.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+        let hi = points.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
+        hi - lo
     }
 
     #[test]
