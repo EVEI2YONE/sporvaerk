@@ -8,8 +8,20 @@
     orderCorners,
     outlinePaths,
     polygonPoints,
-    ringPath,
   } from '../lib/trace';
+  import {
+    IDENTITY,
+    ZOOM_STEP,
+    handleRadius,
+    imageLength,
+    nudgeDelta,
+    panBy,
+    stageTransform,
+    toImagePoint,
+    zoomAbout,
+    zoomTo,
+    type ZoomState,
+  } from '../lib/zoom';
 
   let {
     uploaded,
@@ -64,7 +76,13 @@
   let refLength = $state('100');
   let model = $state('birefnet-general-lite');
 
-  // A new upload seeds the handles from what the backend detected.
+  // The photo editor's view: the wheel zooms about the cursor, a background drag pans.
+  let zoom = $state<ZoomState>({ ...IDENTITY });
+  let wrapEl = $state<HTMLElement | undefined>();
+  let panning = $state(false);
+  let wrapWidth = $state(0);
+
+  // A new upload seeds the handles from what the backend detected and resets the view.
   $effect(() => {
     const up = uploaded;
     if (!up) {
@@ -84,6 +102,7 @@
     refEnd = { x: cx + half, y: cy };
     paper = up.paper ?? 'a4';
     mode = up.trace.mode === 'reference' ? 'reference' : 'sheet';
+    zoom = { ...IDENTITY };
   });
 
   // What the backend said the scale is: shown, never recomputed locally.
@@ -91,15 +110,129 @@
   const scaled = $derived(mmPerPx !== null);
   const outlineCount = $derived(traced?.outlines.length ?? 0);
 
-  /** Map a pointer event to image pixels through the wrapper's own box. */
-  function toImage(event: PointerEvent, box: HTMLElement): Point | null {
+  // The wrap's CSS width: the scale from image pixels to CSS pixels for handle and stroke sizes.
+  $effect(() => {
+    const el = wrapEl;
+    if (!el) return;
+    const measure = () => {
+      wrapWidth = el.getBoundingClientRect().width;
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+
+  function wrapRect(): { width: number; height: number } {
+    const r = wrapEl?.getBoundingClientRect();
+    return { width: r?.width ?? 0, height: r?.height ?? 0 };
+  }
+
+  /** Map a pointer event to image pixels through the wrap's box, inverting the zoom. */
+  function toImage(event: { clientX: number; clientY: number }): Point | null {
     const up = uploaded;
-    if (!up) return null;
-    const r = box.getBoundingClientRect();
+    const el = wrapEl;
+    if (!up || !el) return null;
+    const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) return null;
-    const x = ((event.clientX - r.left) / r.width) * up.trace.width;
-    const y = ((event.clientY - r.top) / r.height) * up.trace.height;
-    return clampPoint({ x, y }, up.trace.width, up.trace.height);
+    const p = toImagePoint(
+      zoom,
+      event.clientX - r.left,
+      event.clientY - r.top,
+      r.width,
+      r.height,
+      up.trace.width,
+      up.trace.height,
+    );
+    return clampPoint(p, up.trace.width, up.trace.height);
+  }
+
+  /** Wheel zoom, added non-passively so the page does not scroll under the cursor. */
+  $effect(() => {
+    const el = wrapEl;
+    if (!el) return;
+    const onwheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const r = el.getBoundingClientRect();
+      // A few percent per notch; the factor is exponential so zooming back out undoes zooming in.
+      const factor = Math.exp(-event.deltaY * 0.0016);
+      zoom = zoomAbout(
+        zoom,
+        factor,
+        event.clientX - r.left,
+        event.clientY - r.top,
+        r.width,
+        r.height,
+      );
+    };
+    el.addEventListener('wheel', onwheel, { passive: false });
+    return () => el.removeEventListener('wheel', onwheel);
+  });
+
+  /** Drag the photo to pan, but only when the pointer did not land on a handle. */
+  $effect(() => {
+    const el = wrapEl;
+    if (!el) return;
+    const ondown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      // Svelte 5 delegates events to the root, so a handle's stopPropagation() arrives too
+      // late to hold this listener back: skip the pan when the press landed on a handle.
+      const target = event.target as Element | null;
+      if (target && target.closest('.handle')) return;
+      const r = el.getBoundingClientRect();
+      let lx = event.clientX;
+      let ly = event.clientY;
+      panning = true;
+      const move = (e: PointerEvent) => {
+        const dx = e.clientX - lx;
+        const dy = e.clientY - ly;
+        lx = e.clientX;
+        ly = e.clientY;
+        zoom = panBy(zoom, dx, dy, r.width, r.height);
+      };
+      const up = () => {
+        panning = false;
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    };
+    el.addEventListener('pointerdown', ondown);
+    return () => el.removeEventListener('pointerdown', ondown);
+  });
+
+  function zoomIn() {
+    const r = wrapRect();
+    zoom = zoomTo(zoom, zoom.scale * ZOOM_STEP, r.width, r.height);
+  }
+
+  function zoomOut() {
+    const r = wrapRect();
+    zoom = zoomTo(zoom, zoom.scale / ZOOM_STEP, r.width, r.height);
+  }
+
+  function resetZoom() {
+    zoom = { ...IDENTITY };
+  }
+
+  /** Move one handle by a pointer position (drag) or by an image-pixel delta (arrow key). */
+  function moveHandle(
+    target: { kind: 'corner'; index: number } | { kind: 'ref'; which: 'start' | 'end' },
+    p: Point,
+  ) {
+    const up = uploaded;
+    if (!up) return;
+    const clamped = clampPoint(p, up.trace.width, up.trace.height);
+    if (target.kind === 'corner') {
+      const next = corners.slice();
+      next[target.index] = clamped;
+      corners = next;
+    } else if (target.which === 'start') {
+      refStart = clamped;
+    } else {
+      refEnd = clamped;
+    }
   }
 
   // One pointer drag handler shared by corners and caliper handles.
@@ -111,22 +244,12 @@
     target: { kind: 'corner'; index: number } | { kind: 'ref'; which: 'start' | 'end' },
   ) {
     event.preventDefault();
-    const box = (event.currentTarget as Element).closest('[data-testid="photo-wrap"]') as HTMLElement | null;
-    if (!box) return;
     drag = target;
     const move = (e: PointerEvent) => {
       if (!drag) return;
-      const p = toImage(e, box);
+      const p = toImage(e);
       if (!p) return;
-      if (drag.kind === 'corner') {
-        const next = corners.slice();
-        next[drag.index] = p;
-        corners = next;
-      } else if (drag.which === 'start') {
-        refStart = p;
-      } else {
-        refEnd = p;
-      }
+      moveHandle(drag, p);
     };
     const up = () => {
       drag = null;
@@ -135,6 +258,24 @@
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+  }
+
+  /** Arrow keys nudge a focused handle by one image pixel (ten with Shift). */
+  function nudge(
+    event: KeyboardEvent,
+    target: { kind: 'corner'; index: number } | { kind: 'ref'; which: 'start' | 'end' },
+  ) {
+    const d = nudgeDelta(event.key, event.shiftKey ? 10 : 1);
+    if (!d) return;
+    event.preventDefault();
+    const current =
+      target.kind === 'corner'
+        ? corners[target.index]
+        : target.which === 'start'
+          ? refStart
+          : refEnd;
+    if (!current) return;
+    moveHandle(target, { x: current.x + d.dx, y: current.y + d.dy });
   }
 
   function applySheet() {
@@ -151,12 +292,25 @@
     onreference([refStart.x, refStart.y], [refEnd.x, refEnd.y], mm);
   }
 
+  /** The caliper handles' distance in image pixels: the denominator the backend divides by. */
+  const refSpan = $derived(
+    refStart && refEnd ? Math.hypot(refEnd.x - refStart.x, refEnd.y - refStart.y) : null,
+  );
+
   const sheetPolygon = $derived(corners.length === 4 ? polygonPoints(corners) : '');
   const caliperPath = $derived(
     refStart && refEnd
       ? `M ${refStart.x.toFixed(1)} ${refStart.y.toFixed(1)} L ${refEnd.x.toFixed(1)} ${refEnd.y.toFixed(1)}`
       : '',
   );
+
+  // Handles and strokes live inside a scaled stage, so their sizes are given in CSS pixels and
+  // converted: they stay grabbable whatever the photo's resolution or the zoom.
+  const imgW = $derived(uploaded?.trace.width ?? 0);
+  const hr = $derived(handleRadius(imgW, wrapWidth, zoom.scale));
+  const stroke = $derived(imageLength(3, imgW, wrapWidth, zoom.scale));
+  const handleStroke = $derived(imageLength(2, imgW, wrapWidth, zoom.scale));
+  const zoomPercent = $derived(Math.round(zoom.scale * 100));
 
   function ringOf(o: TracedOutline): string[] {
     return outlinePaths(o);
@@ -170,81 +324,113 @@
   {:else}
     <div class="grid">
       <div class="pane">
-        <div class="modes">
-          <button class={mode === 'sheet' ? 'active' : ''} onclick={() => (mode = 'sheet')} data-testid="mode-sheet">
-            Paper corners
-          </button>
-          <button
-            class={mode === 'reference' ? 'active' : ''}
-            onclick={() => (mode = 'reference')}
-            data-testid="mode-reference"
-          >
-            Caliper measure
-          </button>
+        <div class="toolbar">
+          <div class="modes">
+            <button class={mode === 'sheet' ? 'active' : ''} onclick={() => (mode = 'sheet')} data-testid="mode-sheet">
+              Paper corners
+            </button>
+            <button
+              class={mode === 'reference' ? 'active' : ''}
+              onclick={() => (mode = 'reference')}
+              data-testid="mode-reference"
+            >
+              Caliper measure
+            </button>
+          </div>
+          <div class="zoom">
+            <button onclick={zoomOut} disabled={zoom.scale <= 1} title="Zoom out" data-testid="zoom-out">−</button>
+            <span class="zoom-level" data-testid="zoom-level">{zoomPercent}%</span>
+            <button onclick={zoomIn} disabled={zoom.scale >= 8} title="Zoom in" data-testid="zoom-in">+</button>
+            <button onclick={resetZoom} disabled={zoom.scale === 1} title="Reset zoom" data-testid="zoom-reset">
+              Reset
+            </button>
+          </div>
         </div>
 
-        <div class="wrap" data-testid="photo-wrap">
-          <img src={photoUrl} alt="" draggable="false" />
-          <svg
-            viewBox="0 0 {uploaded.trace.width} {uploaded.trace.height}"
-            preserveAspectRatio="none"
-            class="overlay"
-          >
-            {#if mode === 'sheet' && sheetPolygon}
-              <polygon points={sheetPolygon} fill="rgba(122,184,255,0.12)" stroke="#7ab8ff" stroke-width="3" />
-              {#each corners as c, i (i)}
+        <div
+          class="wrap {panning ? 'panning' : ''}"
+          bind:this={wrapEl}
+          data-testid="photo-wrap"
+          style="aspect-ratio: {uploaded.trace.width} / {uploaded.trace.height}"
+        >
+          <div class="stage" style="transform: {stageTransform(zoom)}">
+            <img src={photoUrl} alt="" draggable="false" />
+            <svg
+              viewBox="0 0 {uploaded.trace.width} {uploaded.trace.height}"
+              preserveAspectRatio="none"
+              class="overlay"
+            >
+              {#if mode === 'sheet' && sheetPolygon}
+                <polygon
+                  points={sheetPolygon}
+                  fill="rgba(122,184,255,0.12)"
+                  stroke="#7ab8ff"
+                  stroke-width={stroke}
+                />
+                {#each corners as c, i (i)}
+                  <circle
+                    cx={c.x}
+                    cy={c.y}
+                    r={hr}
+                    class="handle"
+                    role="slider"
+                    tabindex="0"
+                    aria-label="sheet corner {i + 1}"
+                    aria-valuenow={Math.round(c.x)}
+                    aria-valuemin={0}
+                    aria-valuemax={uploaded.trace.width}
+                    aria-valuetext="{Math.round(c.x)}, {Math.round(c.y)} px"
+                    stroke-width={handleStroke}
+                    onpointerdown={(e) => startDrag(e, { kind: 'corner', index: i })}
+                    onkeydown={(e) => nudge(e, { kind: 'corner', index: i })}
+                    data-testid="corner-{i}"
+                  />
+                {/each}
+              {/if}
+              {#if mode === 'reference' && refStart && refEnd}
+                <path d={caliperPath} stroke="#ffb74d" stroke-width={stroke * 1.3} fill="none" />
                 <circle
-                  cx={c.x}
-                  cy={c.y}
-                  r="22"
-                  class="handle"
+                  cx={refStart.x}
+                  cy={refStart.y}
+                  r={hr}
+                  class="handle ref"
                   role="slider"
                   tabindex="0"
-                  aria-label="sheet corner {i + 1}"
-                  aria-valuenow={Math.round(c.x)}
+                  aria-label="caliper start"
+                  aria-valuenow={Math.round(refStart.x)}
                   aria-valuemin={0}
                   aria-valuemax={uploaded.trace.width}
-                  aria-valuetext="{Math.round(c.x)}, {Math.round(c.y)} px"
-                  onpointerdown={(e) => startDrag(e, { kind: 'corner', index: i })}
-                  data-testid="corner-{i}"
+                  aria-valuetext="{Math.round(refStart.x)}, {Math.round(refStart.y)} px"
+                  stroke-width={handleStroke}
+                  onpointerdown={(e) => startDrag(e, { kind: 'ref', which: 'start' })}
+                  onkeydown={(e) => nudge(e, { kind: 'ref', which: 'start' })}
+                  data-testid="ref-start"
                 />
-              {/each}
-            {/if}
-            {#if mode === 'reference' && refStart && refEnd}
-              <path d={caliperPath} stroke="#ffb74d" stroke-width="4" fill="none" />
-              <circle
-                cx={refStart.x}
-                cy={refStart.y}
-                r="22"
-                class="handle ref"
-                role="slider"
-                tabindex="0"
-                aria-label="caliper start"
-                aria-valuenow={Math.round(refStart.x)}
-                aria-valuemin={0}
-                aria-valuemax={uploaded.trace.width}
-                aria-valuetext="{Math.round(refStart.x)}, {Math.round(refStart.y)} px"
-                onpointerdown={(e) => startDrag(e, { kind: 'ref', which: 'start' })}
-                data-testid="ref-start"
-              />
-              <circle
-                cx={refEnd.x}
-                cy={refEnd.y}
-                r="22"
-                class="handle ref"
-                role="slider"
-                tabindex="0"
-                aria-label="caliper end"
-                aria-valuenow={Math.round(refEnd.x)}
-                aria-valuemin={0}
-                aria-valuemax={uploaded.trace.width}
-                aria-valuetext="{Math.round(refEnd.x)}, {Math.round(refEnd.y)} px"
-                onpointerdown={(e) => startDrag(e, { kind: 'ref', which: 'end' })}
-                data-testid="ref-end"
-              />
-            {/if}
-          </svg>
+                <circle
+                  cx={refEnd.x}
+                  cy={refEnd.y}
+                  r={hr}
+                  class="handle ref"
+                  role="slider"
+                  tabindex="0"
+                  aria-label="caliper end"
+                  aria-valuenow={Math.round(refEnd.x)}
+                  aria-valuemin={0}
+                  aria-valuemax={uploaded.trace.width}
+                  aria-valuetext="{Math.round(refEnd.x)}, {Math.round(refEnd.y)} px"
+                  stroke-width={handleStroke}
+                  onpointerdown={(e) => startDrag(e, { kind: 'ref', which: 'end' })}
+                  onkeydown={(e) => nudge(e, { kind: 'ref', which: 'end' })}
+                  data-testid="ref-end"
+                />
+              {/if}
+            </svg>
+          </div>
         </div>
+        <p class="muted small note">
+          Scroll to zoom about the cursor · drag the photo to pan · drag a handle to move it, or
+          focus it and nudge with the arrow keys (Shift = 10 px).
+        </p>
       </div>
 
       <div class="controls">
@@ -267,6 +453,13 @@
           <label for="ref-length">Measured length (mm)</label>
           <input id="ref-length" bind:value={refLength} inputmode="decimal" data-testid="ref-length" />
           <p class="muted small">Drag the two handles onto the ends of the part you measured with a caliper.</p>
+          <p class="span" data-testid="ref-span">
+            {#if refSpan !== null}
+              {refSpan.toFixed(1)} px between the handles
+            {:else}
+              no span yet
+            {/if}
+          </p>
           <button class="primary" onclick={applyReference} disabled={busy || !refStart || !refEnd} data-testid="apply-reference">
             Apply caliper scale
           </button>
@@ -373,6 +566,9 @@
     font-size: 0.82rem;
     margin: 0;
   }
+  .note {
+    margin-top: 0.35rem;
+  }
   .grid {
     display: grid;
     grid-template-columns: minmax(0, 1.4fr) minmax(220px, 1fr);
@@ -390,14 +586,30 @@
   .pane {
     min-width: 0;
   }
-  .modes {
+  .toolbar {
     display: flex;
-    gap: 0.4rem;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
     margin-bottom: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .modes,
+  .zoom {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
   }
   .modes button.active {
     border-color: var(--accent);
     color: var(--accent);
+  }
+  .zoom-level {
+    min-width: 3.2rem;
+    text-align: center;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.85rem;
   }
   .wrap {
     position: relative;
@@ -407,8 +619,25 @@
     overflow: hidden;
     user-select: none;
     touch-action: none;
+    cursor: grab;
   }
-  .wrap img {
+  .wrap.panning {
+    cursor: grabbing;
+  }
+  .wrap.corrected {
+    cursor: default;
+  }
+  .stage {
+    position: absolute;
+    inset: 0;
+    transform-origin: 0 0;
+  }
+  .stage img {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .wrap.corrected img {
     width: 100%;
     height: auto;
     display: block;
@@ -428,11 +657,14 @@
   .handle {
     fill: rgba(122, 184, 255, 0.55);
     stroke: #fff;
-    stroke-width: 2;
     cursor: grab;
   }
   .handle.ref {
     fill: rgba(255, 183, 77, 0.6);
+  }
+  .handle:focus {
+    outline: none;
+    stroke: var(--accent);
   }
   .controls {
     display: flex;
@@ -456,6 +688,12 @@
   .primary:not(:disabled) {
     border-color: var(--accent);
     color: var(--accent);
+  }
+  .span {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.82rem;
+    margin: 0;
   }
   .scale {
     color: var(--muted);

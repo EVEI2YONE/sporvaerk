@@ -39,11 +39,16 @@ done.
 1. **Photo** — drop a photo of the tool lying flat on a sheet (A4, Letter, A3 or Tabloid) with
    the whole sheet in frame, or on any flat surface if you have a caliper measurement. Or drag a
    file in, or click to choose one. `tests/fixtures/a4-tool.jpg` is a good one to try.
-2. **Scale & trace** — two paths, both core:
+2. **Scale & trace** — the photo is an editor: **scroll to zoom about the cursor** (100% up to
+   800%), **drag the photo to pan**, and the toolbar's `−` / percentage / `+` / **Reset** do the
+   same from the buttons. Zoom in before placing a corner: at 100% a corner is only good to a few
+   photo pixels. A handle keeps the same size on screen at every zoom, and a focused handle moves
+   one image pixel per arrow key (Shift = 10). Two scale paths, both core:
    - **Paper corners**: four handles land on the detected sheet corners (drag them onto the
      paper's own corners), pick the sheet size, press **Apply paper scale**.
    - **Caliper measure**: switch to it, drag the two handles onto the ends of the part you
-     measured, type the length in millimetres, press **Apply caliper scale**.
+     measured, type the length in millimetres, press **Apply caliper scale**. The panel shows the
+     pixel span the handles cover, so the drag can be checked against the typed length.
    The mm/px the panel shows is the one the API answered. Then pick a model — **BiRefNet lite**
    (most accurate, ~7 s) or **ISNet** (fast, ~0.4 s) — and press **Trace the tool**.
 3. The traced candidates are listed with their size and drawn over the corrected photo; pick
@@ -204,6 +209,7 @@ move the solid, or an error message that does not say which field was wrong.
 - **The caliper path scales the photo as-is** — no perspective correction on a measured length,
   unlike the paper path which rectifies the sheet.
 - **The 3D view is a viewer, not an editor** — orbit, zoom and the view buttons, no editing.
+- **No touch pinch-zoom** on the photo: the wheel and the buttons zoom, a one-finger drag pans.
 - **Partial bins, inserts, text labels, half-grid bases** and the foam/tray outputs from the
   legacy pipeline are not ported.
 - The UI exposes no finger-hole or channel editor yet: those are API-only for now.
