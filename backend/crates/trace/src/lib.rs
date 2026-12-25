@@ -217,6 +217,27 @@ pub fn mask_and_trace(
     Ok(trace_corrected(corrected, &mask))
 }
 
+/// The colour the UI tints the mask overlay with (`--accent` in `ui/src/app.css`): the mask is
+/// served as an RGBA PNG whose alpha is the mask, so the browser can lay it over the photo as a
+/// translucent accent wash without any blend-mode trickery.
+pub const MASK_TINT: [u8; 3] = [0x7a, 0xb8, 0xff];
+
+/// A mask as an RGBA PNG the corrected photo's size: the tint above, alpha = the mask.
+pub fn mask_png(mask: &GrayImage) -> Result<Vec<u8>, TraceError> {
+    let mut rgba = image::RgbaImage::new(mask.width(), mask.height());
+    for (x, y, p) in mask.enumerate_pixels() {
+        rgba.put_pixel(
+            x,
+            y,
+            image::Rgba([MASK_TINT[0], MASK_TINT[1], MASK_TINT[2], p.0[0]]),
+        );
+    }
+    let mut buf = std::io::Cursor::new(Vec::new());
+    rgba.write_to(&mut buf, image::ImageFormat::Png)
+        .map_err(TraceError::Image)?;
+    Ok(buf.into_inner())
+}
+
 /// A corrected photo as PNG bytes, for a preview response.
 pub fn corrected_png(corrected: &Corrected) -> Result<Vec<u8>, TraceError> {
     let mut buf = std::io::Cursor::new(Vec::new());
@@ -236,5 +257,26 @@ pub fn sniff_image_type(bytes: &[u8]) -> &'static str {
         "image/png"
     } else {
         "application/octet-stream"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The mask PNG is RGBA the mask's size: the accent tint with the mask as alpha, so the UI
+    /// can lay it over the corrected photo as a translucent wash.
+    #[test]
+    fn a_mask_png_is_the_tint_with_the_mask_as_alpha() {
+        let mut mask = GrayImage::new(4, 3);
+        mask.put_pixel(1, 2, image::Luma([255]));
+        mask.put_pixel(3, 0, image::Luma([128]));
+        let png = mask_png(&mask).unwrap();
+        assert!(png.starts_with(&[0x89, b'P', b'N', b'G']));
+        let decoded = image::load_from_memory(&png).unwrap().to_rgba8();
+        assert_eq!((decoded.width(), decoded.height()), (4, 3));
+        assert_eq!(decoded.get_pixel(0, 0).0, [0x7a, 0xb8, 0xff, 0]);
+        assert_eq!(decoded.get_pixel(1, 2).0, [0x7a, 0xb8, 0xff, 255]);
+        assert_eq!(decoded.get_pixel(3, 0).0, [0x7a, 0xb8, 0xff, 128]);
     }
 }

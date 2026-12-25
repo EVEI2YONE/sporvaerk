@@ -682,6 +682,7 @@ pub fn api_router(state: AppState) -> Router {
             get(trace_api::corrected_preview),
         )
         .route("/api/traces/{id}/trace", post(trace_api::trace))
+        .route("/api/traces/{id}/mask", get(trace_api::mask_preview))
         .route("/api/traces/{id}/to-tool", post(trace_api::to_tool))
         .with_state(state)
 }
@@ -1893,6 +1894,24 @@ mod tests {
             ox > 0.0 && ox < 210.0 && oy > 0.0 && oy < 297.0,
             "origin inside the photo"
         );
+        // the mask is stored and served as a PNG the corrected photo's size
+        assert_eq!(traced["mask_url"], format!("/api/traces/{id}/mask"));
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/traces/{id}/mask"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers()["content-type"], "image/png");
+        let png = res.into_body().collect().await.unwrap().to_bytes();
+        assert!(png.starts_with(&[0x89, b'P', b'N', b'G']));
+        let decoded = image::load_from_memory(&png).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (2100, 2970));
         // the largest outline is stored on the session
         let (_, session) = send(&app, "GET", &format!("/api/traces/{id}"), None).await;
         let stored = session["outline"].as_array().unwrap();
@@ -1908,6 +1927,32 @@ mod tests {
         assert_eq!(status, StatusCode::CREATED, "tool: {tool}");
         assert_eq!(tool["name"], "pliers");
         assert_eq!(tool["outline"].as_array().unwrap().len(), stored.len());
+    }
+
+    #[tokio::test]
+    async fn a_mask_is_refused_before_a_trace() {
+        let app = app();
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/traces")
+            .header("content-type", "image/png")
+            .body(Body::from(sheet_jpeg()))
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let id = json["trace"]["id"].as_i64().unwrap();
+        let res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/traces/{id}/mask"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
     }
 
     #[tokio::test]

@@ -30,29 +30,37 @@
     session,
     photoUrl,
     correctedUrl,
+    maskUrl,
     traced,
     picked,
     busy,
     error,
     tracing,
+    traceMs,
+    model,
     onsheet,
     onreference,
     ontrace,
     onpick,
+    onmodel,
   }: {
     uploaded: Uploaded | null;
     session: TraceSession | null;
     photoUrl: string | null;
     correctedUrl: string | null;
+    maskUrl: string | null;
     traced: Traced | null;
     picked: number | null;
     busy: boolean;
     tracing: boolean;
+    traceMs: number | null;
+    model: string;
     error: string | null;
     onsheet: (corners: [number, number][], paper: string) => void;
     onreference: (start: [number, number], end: [number, number], lengthMm: number) => void;
     ontrace: (model: string) => void;
     onpick: (index: number) => void;
+    onmodel: (model: string) => void;
   } = $props();
 
   type Mode = 'sheet' | 'reference';
@@ -76,48 +84,40 @@
   let refStart = $state<Point | null>(null);
   let refEnd = $state<Point | null>(null);
   let refLength = $state('100');
-  let model = $state('birefnet-general-lite');
 
-  // The photo editor's view: the wheel zooms about the cursor, a background drag pans.
-  let zoom = $state<ZoomState>({ ...IDENTITY });
+  // One editor, two views: the uploaded photo with its scale handles, or the rectified result
+  // with the mask overlaid. Each keeps its own zoom and pan so switching back loses nothing.
+  let view = $state<'photo' | 'result'>('photo');
+  let zoomPhoto = $state<ZoomState>({ ...IDENTITY });
+  let zoomResult = $state<ZoomState>({ ...IDENTITY });
+  const showResult = $derived(traced !== null && correctedUrl !== null && view === 'result');
+  const zoom = $derived(showResult ? zoomResult : zoomPhoto);
+
+  function setZoom(v: ZoomState) {
+    if (showResult) zoomResult = v;
+    else zoomPhoto = v;
+  }
+
   let wrapEl = $state<HTMLElement | undefined>();
   let panning = $state(false);
   let wrapWidth = $state(0);
   let listEl = $state<HTMLElement | undefined>();
-  // The pane shows the photo being scaled, or the rectified result once a trace has landed.
-  let view = $state<'photo' | 'result'>('photo');
+  let showMask = $state(true);
 
-  // How long the last trace took, as the UI saw it (the API does not report it).
-  let traceMs = $state<number | null>(null);
-  let traceStamp = $state(0);
-
-  let traceStartedAt: number | null = null;
-  // The previous `traced` object identity: a new one means a new trace landed.
+  // A trace landing shows the result and resets its zoom (the geometry is new).
   let seenTraced: Traced | null = null;
-
-  // A successful trace brings the candidate list into view and records its duration.
   $effect(() => {
     const t = traced;
     if (!t) {
-      traceMs = null;
-      traceStamp = 0;
       seenTraced = null;
       return;
     }
     if (t === seenTraced) return;
     seenTraced = t;
     view = 'result';
-    if (traceStartedAt !== null) {
-      traceMs = performance.now() - traceStartedAt;
-      traceStartedAt = null;
-      traceStamp += 1;
-    }
+    zoomResult = { ...IDENTITY };
+    if (listEl) listEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
-
-  function runTrace(modelId: string) {
-    traceStartedAt = performance.now();
-    ontrace(modelId);
-  }
 
   // A new upload seeds the handles from what the backend detected and resets the view.
   $effect(() => {
@@ -139,15 +139,19 @@
     refEnd = { x: cx + half, y: cy };
     paper = up.paper ?? 'a4';
     mode = up.trace.mode === 'reference' ? 'reference' : 'sheet';
-    zoom = { ...IDENTITY };
+    zoomPhoto = { ...IDENTITY };
+    zoomResult = { ...IDENTITY };
+    view = 'photo';
   });
 
   // What the backend said the scale is: shown, never recomputed locally.
   const mmPerPx = $derived(session?.mm_per_px ?? null);
   const scaled = $derived(mmPerPx !== null);
   const outlineCount = $derived(traced?.outlines.length ?? 0);
+  const photoMmW = $derived(traced?.photo_mm[0] ?? 0);
+  const photoMmH = $derived(traced?.photo_mm[1] ?? 0);
 
-  // The wrap's CSS width: the scale from image pixels to CSS pixels for handle and stroke sizes.
+  // The wrap's CSS width: the scale from image units to CSS pixels for handle and stroke sizes.
   $effect(() => {
     const el = wrapEl;
     if (!el) return;
@@ -191,22 +195,17 @@
     const onwheel = (event: WheelEvent) => {
       event.preventDefault();
       const r = el.getBoundingClientRect();
-      // A few percent per notch; the factor is exponential so zooming back out undoes zooming in.
+      // 1.15 per notch, the legacy editor's factor; exponential so out undoes in.
       const factor = Math.exp(-event.deltaY * 0.0016);
-      zoom = zoomAbout(
-        zoom,
-        factor,
-        event.clientX - r.left,
-        event.clientY - r.top,
-        r.width,
-        r.height,
+      setZoom(
+        zoomAbout(zoom, factor, event.clientX - r.left, event.clientY - r.top, r.width, r.height),
       );
     };
     el.addEventListener('wheel', onwheel, { passive: false });
     return () => el.removeEventListener('wheel', onwheel);
   });
 
-  /** Drag the photo to pan, but only when the pointer did not land on a handle. */
+  /** Drag the image to pan, but only when the pointer did not land on a handle. */
   $effect(() => {
     const el = wrapEl;
     if (!el) return;
@@ -225,7 +224,7 @@
         const dy = e.clientY - ly;
         lx = e.clientX;
         ly = e.clientY;
-        zoom = panBy(zoom, dx, dy, r.width, r.height);
+        setZoom(panBy(zoom, dx, dy, r.width, r.height));
       };
       const up = () => {
         panning = false;
@@ -241,16 +240,16 @@
 
   function zoomIn() {
     const r = wrapRect();
-    zoom = zoomTo(zoom, zoom.scale * ZOOM_STEP, r.width, r.height);
+    setZoom(zoomTo(zoom, zoom.scale * ZOOM_STEP, r.width, r.height));
   }
 
   function zoomOut() {
     const r = wrapRect();
-    zoom = zoomTo(zoom, zoom.scale / ZOOM_STEP, r.width, r.height);
+    setZoom(zoomTo(zoom, zoom.scale / ZOOM_STEP, r.width, r.height));
   }
 
   function resetZoom() {
-    zoom = { ...IDENTITY };
+    setZoom({ ...IDENTITY });
   }
 
   /** Move one handle by a pointer position (drag) or by an image-pixel delta (arrow key). */
@@ -320,6 +319,7 @@
     const ordered = orderCorners(corners);
     corners = ordered;
     view = 'photo';
+    // Confirming the scale also starts the trace: one confirmation, then the mask arrives.
     onsheet(cornersToPairs(ordered), paper);
   }
 
@@ -349,12 +349,12 @@
   const hr = $derived(handleRadius(imgW, wrapWidth, zoom.scale));
   const stroke = $derived(imageLength(3, imgW, wrapWidth, zoom.scale));
   const handleStroke = $derived(imageLength(2, imgW, wrapWidth, zoom.scale));
+  const ringStroke = $derived(imageLength(1.6, photoMmW, wrapWidth, zoom.scale));
   const zoomPercent = $derived(Math.round(zoom.scale * 100));
 
   function ringOf(o: TracedOutline): string[] {
     return outlinePaths(o);
   }
-
 </script>
 
 <section class="step">
@@ -366,43 +366,48 @@
       <div class="pane">
         <div class="toolbar">
           <div class="modes">
-            <button class={mode === 'sheet' ? 'active' : ''} onclick={() => (mode = 'sheet')} data-testid="mode-sheet">
-              Paper corners
-            </button>
-            <button
-              class={mode === 'reference' ? 'active' : ''}
-              onclick={() => (mode = 'reference')}
-              data-testid="mode-reference"
-            >
-              Caliper measure
-            </button>
+            {#if traced && correctedUrl}
+              <button class={view === 'result' ? 'active' : ''} onclick={() => (view = 'result')} data-testid="tab-result">
+                Traced result
+              </button>
+              <button class={view === 'photo' ? 'active' : ''} onclick={() => (view = 'photo')} data-testid="tab-photo">
+                Adjust the scale
+              </button>
+            {:else}
+              <button class={mode === 'sheet' ? 'active' : ''} onclick={() => (mode = 'sheet')} data-testid="mode-sheet">
+                Paper corners
+              </button>
+              <button
+                class={mode === 'reference' ? 'active' : ''}
+                onclick={() => (mode = 'reference')}
+                data-testid="mode-reference"
+              >
+                Caliper measure
+              </button>
+            {/if}
           </div>
-          <div class="zoom" hidden={view === 'result' && !!traced && !!correctedUrl}>
-            <button onclick={zoomOut} disabled={zoom.scale <= 1} title="Zoom out" data-testid="zoom-out">−</button>
+          <div class="zoom">
+            <button onclick={zoomOut} disabled={zoom.scale <= 0.5} title="Zoom out" data-testid="zoom-out">−</button>
             <span class="zoom-level" data-testid="zoom-level">{zoomPercent}%</span>
-            <button onclick={zoomIn} disabled={zoom.scale >= 8} title="Zoom in" data-testid="zoom-in">+</button>
-            <button onclick={resetZoom} disabled={zoom.scale === 1} title="Reset zoom" data-testid="zoom-reset">
-              Reset
-            </button>
+            <button onclick={zoomIn} disabled={zoom.scale >= 20} title="Zoom in" data-testid="zoom-in">+</button>
+            <button onclick={resetZoom} disabled={zoom.scale === 1} title="Fit" data-testid="zoom-reset">Fit</button>
           </div>
         </div>
 
-        {#if traced && correctedUrl}
-          <div class="result-tabs">
-            <button class={view === 'result' ? 'active' : ''} onclick={() => (view = 'result')} data-testid="tab-result">
-              Result
-            </button>
-            <button class={view === 'photo' ? 'active' : ''} onclick={() => (view = 'photo')} data-testid="tab-photo">
-              Adjust the scale
-            </button>
-          </div>
-        {/if}
         {#if traced && correctedUrl && view === 'result'}
-          <div class="result-here">
-            <div class="wrap corrected" data-testid="corrected-wrap">
-              <img src={correctedUrl} alt="" data-testid="corrected-img" />
+          <div
+            class="wrap {panning ? 'panning' : ''}"
+            bind:this={wrapEl}
+            data-testid="corrected-wrap"
+            style="aspect-ratio: {photoMmW} / {photoMmH}"
+          >
+            <div class="stage" style="transform: {stageTransform(zoom)}">
+              <img src={correctedUrl} alt="" draggable="false" data-testid="corrected-img" />
+              {#if showMask && maskUrl}
+                <img class="mask" src={maskUrl} alt="" draggable="false" data-testid="mask-overlay" />
+              {/if}
               <svg
-                viewBox="0 0 {traced.photo_mm[0]} {traced.photo_mm[1]}"
+                viewBox="0 0 {photoMmW} {photoMmH}"
                 preserveAspectRatio="none"
                 class="overlay"
               >
@@ -412,21 +417,17 @@
                       d={d}
                       class={picked === i ? 'chosen' : ''}
                       stroke={picked === i ? '#7ab8ff' : '#ffb74d'}
-                      stroke-width={picked === i ? 1.2 : 0.6}
-                      fill={picked === i ? 'rgba(122,184,255,0.18)' : 'none'}
+                      stroke-width={ringStroke * (picked === i ? 1.2 : 0.8)}
+                      fill={picked === i ? 'rgba(122,184,255,0.10)' : 'none'}
                       data-testid="result-ring-{i}-{k}"
                     />
                   {/each}
                 {/each}
               </svg>
             </div>
-            <p class="muted small note">
-              The sheet, rectified — {traced.photo_mm[0].toFixed(0)} × {traced.photo_mm[1].toFixed(0)} mm.
-              The blue ring is the candidate you picked.
-            </p>
           </div>
         {:else}
-        <div
+          <div
             class="wrap {panning ? 'panning' : ''}"
             bind:this={wrapEl}
             data-testid="photo-wrap"
@@ -508,8 +509,12 @@
           </div>
         {/if}
         <p class="muted small note">
-          Scroll to zoom about the cursor · drag the photo to pan · drag a handle to move it, or
-          focus it and nudge with the arrow keys (Shift = 10 px).
+          {#if showResult}
+            The sheet rectified, the mask laid over the photo · scroll to zoom, drag to pan.
+          {:else}
+            Scroll to zoom about the cursor · drag the photo to pan · drag a handle to move it, or
+            focus it and nudge with the arrow keys (Shift = 10 px).
+          {/if}
         </p>
       </div>
 
@@ -526,8 +531,8 @@
               ? `Detected: ${uploaded.paper.toUpperCase()}. Drag the four corners onto the sheet's corners.`
               : 'No sheet detected — drag the four corners onto the sheet, or use the caliper measure.'}
           </p>
-          <button class="primary" onclick={applySheet} disabled={busy || corners.length !== 4} data-testid="apply-sheet">
-            Apply paper scale
+          <button class="primary" onclick={applySheet} disabled={busy || tracing || corners.length !== 4} data-testid="apply-sheet">
+            {tracing ? 'Scaling & tracing…' : 'Apply paper scale'}
           </button>
         {:else}
           <label for="ref-length">Measured length (mm)</label>
@@ -540,8 +545,8 @@
               no span yet
             {/if}
           </p>
-          <button class="primary" onclick={applyReference} disabled={busy || !refStart || !refEnd} data-testid="apply-reference">
-            Apply caliper scale
+          <button class="primary" onclick={applyReference} disabled={busy || tracing || !refStart || !refEnd} data-testid="apply-reference">
+            {tracing ? 'Scaling & tracing…' : 'Apply caliper scale'}
           </button>
         {/if}
 
@@ -557,19 +562,35 @@
         <hr />
 
         <label for="model">Trace model</label>
-        <select id="model" bind:value={model} data-testid="model-select">
+        <select id="model" value={model} onchange={(e) => onmodel(e.currentTarget.value)} data-testid="model-select">
           {#each MODELS as m (m.id)}
             <option value={m.id}>{m.label}</option>
           {/each}
         </select>
-        <button class="primary" onclick={() => runTrace(model)} disabled={busy || tracing || !scaled} data-testid="run-trace">
-          {tracing ? 'Tracing…' : 'Trace the tool'}
+        <button
+          class="primary"
+          onclick={() => ontrace(model)}
+          disabled={busy || tracing || !scaled}
+          data-testid="run-trace"
+        >
+          {tracing ? 'Tracing…' : traced ? 'Trace again' : 'Trace the tool'}
         </button>
+        {#if !scaled}
+          <p class="muted small">Set the scale first — the trace starts on its own.</p>
+        {:else if !traced && !tracing}
+          <p class="muted small">Apply the scale to start the trace automatically.</p>
+        {/if}
+
         {#if traced}
           <p class="trace-status" data-testid="trace-status">
             {traced.model} · {outlineCount} candidate{outlineCount === 1 ? '' : 's'}
             {#if traceMs !== null}· {formatSeconds(traceMs)}{/if}
           </p>
+          {#if maskUrl}
+            <label class="check">
+              <input type="checkbox" bind:checked={showMask} data-testid="mask-toggle" /> show the mask overlay
+            </label>
+          {/if}
           <div class="candidates" bind:this={listEl}>
             <span class="group-label">Pick the tool outline</span>
             <ul>
@@ -592,15 +613,11 @@
             </ul>
           </div>
         {/if}
-        {#if !scaled}
-          <p class="muted small">Set the scale first.</p>
-        {/if}
         {#if error}
           <p class="error" role="alert">{error}</p>
         {/if}
       </div>
     </div>
-
   {/if}
 </section>
 
@@ -672,9 +689,6 @@
   .wrap.panning {
     cursor: grabbing;
   }
-  .wrap.corrected {
-    cursor: default;
-  }
   .stage {
     position: absolute;
     inset: 0;
@@ -685,10 +699,11 @@
     height: 100%;
     display: block;
   }
-  .wrap.corrected img {
-    width: 100%;
-    height: auto;
-    display: block;
+  .stage img.mask {
+    position: absolute;
+    inset: 0;
+    opacity: 0.55;
+    pointer-events: none;
   }
   .overlay {
     position: absolute;
@@ -700,7 +715,7 @@
     fill: none;
   }
   .overlay path.chosen {
-    fill: rgba(122, 184, 255, 0.18);
+    fill: rgba(122, 184, 255, 0.1);
   }
   .trace-status {
     color: var(--accent);
@@ -719,14 +734,16 @@
   .candidates ul {
     margin-top: 0.25rem;
   }
-  .result-tabs {
+  .check {
     display: flex;
-    gap: 0.4rem;
-    margin-bottom: 0.5rem;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--text);
+    margin: 0;
+    font-size: 0.85rem;
   }
-  .result-tabs button.active {
-    border-color: var(--accent);
-    color: var(--accent);
+  .check input {
+    width: auto;
   }
   .handle {
     fill: rgba(122, 184, 255, 0.55);

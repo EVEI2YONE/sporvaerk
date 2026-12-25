@@ -5,6 +5,7 @@
     createTool,
     generateBinForTool,
     listTools,
+    maskPreviewUrl,
     setTraceReference,
     setTraceSheet,
     tracePhoto,
@@ -35,9 +36,13 @@
   let session = $state<TraceSession | null>(null);
   let photoUrl = $state<string | null>(null);
   let correctedRev = $state(0);
+  let maskRev = $state(0);
   let traced = $state<Traced | null>(null);
   let picked = $state<number | null>(null);
   let autoBin = $state<BinResult | null>(null);
+  // The trace model, and how long the last trace took (the API does not report it).
+  let model = $state('birefnet-general-lite');
+  let traceMs = $state<number | null>(null);
 
   let busy = $state(false);
   let tracing = $state(false);
@@ -59,6 +64,11 @@
     session && session.mm_per_px != null
       ? correctedPreviewUrl(session.id, correctedRev)
       : null,
+  );
+
+  // The mask overlay exists only once the trace answered its URL.
+  const maskUrl = $derived(
+    traced && session && traced.mask_url ? maskPreviewUrl(session.id, maskRev) : null,
   );
 
   async function refresh() {
@@ -110,6 +120,7 @@
       correctedRev += 1;
       traced = null;
       picked = null;
+      traceMs = null;
       traceError = null;
       step = 'trace';
     } catch (e) {
@@ -128,11 +139,15 @@
       correctedRev += 1;
       traced = null;
       picked = null;
+      traceMs = null;
     } catch (e) {
       traceError = e instanceof Error ? e.message : String(e);
-    } finally {
       busy = false;
+      return;
     }
+    busy = false;
+    // Confirming the scale is one step: the trace starts on its own in the chosen model.
+    await ontrace(model);
   }
 
   async function onreference(start: [number, number], end: [number, number], lengthMm: number) {
@@ -144,26 +159,33 @@
       correctedRev += 1;
       traced = null;
       picked = null;
+      traceMs = null;
     } catch (e) {
       traceError = e instanceof Error ? e.message : String(e);
-    } finally {
       busy = false;
+      return;
     }
+    busy = false;
+    await ontrace(model);
   }
 
-  async function ontrace(model: string) {
+  async function ontrace(modelId: string) {
     if (!session) return;
     tracing = true;
     traceError = null;
+    const started = performance.now();
     try {
-      traced = await tracePhoto(session.id, model);
+      traced = await tracePhoto(session.id, modelId);
       // The largest candidate is the tool, not the speck beside it.
       picked = largestOutline(traced.outlines);
+      traceMs = performance.now() - started;
       correctedRev += 1;
+      maskRev += 1;
     } catch (e) {
       traceError = e instanceof Error ? e.message : String(e);
       traced = null;
       picked = null;
+      traceMs = null;
     } finally {
       tracing = false;
     }
@@ -220,15 +242,19 @@
         {session}
         {photoUrl}
         {correctedUrl}
+        {maskUrl}
         {traced}
         {picked}
         {busy}
         {tracing}
+        {traceMs}
+        {model}
         error={traceError}
         {onsheet}
         {onreference}
         {ontrace}
         onpick={(i) => (picked = i)}
+        onmodel={(m) => (model = m)}
       />
     {:else}
       <BinStep

@@ -22,11 +22,13 @@ const IMG_W = 1200;
 const IMG_H = 1600;
 
 describe('clampZoom', () => {
-  it('keeps the zoom between 100% and 800%', () => {
-    expect(clampZoom(0.5)).toBe(MIN_ZOOM);
+  it('keeps the zoom between 50% and 2000% (the legacy editor range)', () => {
+    expect(clampZoom(0.1)).toBe(MIN_ZOOM);
     expect(clampZoom(100)).toBe(MAX_ZOOM);
     expect(clampZoom(3)).toBe(3);
     expect(clampZoom(Number.NaN)).toBe(MIN_ZOOM);
+    expect(MIN_ZOOM).toBe(0.5);
+    expect(MAX_ZOOM).toBe(20);
   });
 });
 
@@ -46,9 +48,12 @@ describe('zoomAbout', () => {
     expect(zoomAbout(IDENTITY, 100, 10, 10, W, H).scale).toBe(MAX_ZOOM);
   });
 
-  it('cannot zoom out below 100%, and at 100% the view is exactly the identity', () => {
+  it('zooms out below fit and centres the photo there', () => {
     const v = zoomAbout(IDENTITY, 0.5, 300, 400, W, H);
-    expect(v).toEqual(IDENTITY);
+    // 50% of a 600 x 800 wrap: the photo fills 300 x 400 and is centred
+    expect(v).toEqual({ scale: 0.5, tx: 150, ty: 200 });
+    // back to 100% about the centre is the identity
+    expect(zoomTo(v, 1, W, H)).toEqual(IDENTITY);
   });
 
   it('zooms to an absolute scale about the centre', () => {

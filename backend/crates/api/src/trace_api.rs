@@ -191,6 +191,23 @@ pub async fn corrected_preview(
     Ok(([(header::CONTENT_TYPE, "image/png")], png).into_response())
 }
 
+/// The traced mask as a PNG, the same size as the corrected photo: the overlay's source.
+pub async fn mask_preview(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Response, ApiError> {
+    let png = {
+        let store = state.lock_store()?;
+        let trace = store.get_trace(id)?;
+        trace.mask_png.ok_or_else(|| {
+            ApiError::Conflict(
+                "this trace has no mask yet: POST /api/traces/{id}/trace first".into(),
+            )
+        })?
+    };
+    Ok(([(header::CONTENT_TYPE, "image/png")], png).into_response())
+}
+
 #[derive(Deserialize, Default)]
 pub struct TraceBody {
     /// "birefnet-general-lite" (default) or "isnet".
@@ -217,6 +234,9 @@ pub struct Traced {
     /// The corrected photo's size in millimetres: the overlay's viewBox.
     pub photo_mm: [f64; 2],
     pub outlines: Vec<TracedOutline>,
+    /// The URL of this trace's mask as a PNG the size of the corrected photo (the overlay).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mask_url: Option<String>,
 }
 
 /// The default model: `$SPORVAERK_MODEL`, else `birefnet-general-lite` (the strongest local
@@ -261,10 +281,12 @@ pub async fn trace(
         .map_err(|e| ApiError::Internal(e.to_string()))?
         .map_err(|e| ApiError::Internal(e.to_string()))?;
     let outlines = trace_corrected(&corrected, &mask);
+    let png = sporvaerk_trace::mask_png(&mask).map_err(|e| ApiError::Internal(e.to_string()))?;
     let mut store = state.lock_store()?;
     if let Some(first) = outlines.first() {
         store.set_trace_outline(id, &first.points)?;
     }
+    store.set_trace_mask(id, &png)?;
     let traced = outlines
         .into_iter()
         .map(|o| {
@@ -287,6 +309,7 @@ pub async fn trace(
         mm_per_px,
         photo_mm,
         outlines: traced,
+        mask_url: Some(format!("/api/traces/{id}/mask")),
     }))
 }
 

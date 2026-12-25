@@ -105,6 +105,8 @@ export interface Traced {
   /** The corrected photo's size in millimetres: the overlay's viewBox. */
   photo_mm: [number, number];
   outlines: TracedOutline[];
+  /** The URL of this trace's mask as a PNG the corrected photo's size (the overlay). */
+  mask_url?: string;
 }
 
 async function failure(res: Response): Promise<string> {
@@ -265,4 +267,9 @@ export function traceToTool(
 /** The corrected photo's PNG URL; `rev` busts the cache after a rescale. */
 export function correctedPreviewUrl(id: number, rev: number): string {
   return `/api/traces/${id}/corrected?rev=${rev}`;
+}
+
+/** The traced mask's PNG URL (the corrected photo's size); `rev` busts the cache after a retrace. */
+export function maskPreviewUrl(id: number, rev: number): string {
+  return `/api/traces/${id}/mask?rev=${rev}`;
 }

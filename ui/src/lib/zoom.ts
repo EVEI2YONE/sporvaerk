@@ -14,9 +14,9 @@ export interface ZoomState {
   ty: number;
 }
 
-export const MIN_ZOOM = 1;
-export const MAX_ZOOM = 8;
-export const ZOOM_STEP = 1.4;
+export const MIN_ZOOM = 0.5;
+export const MAX_ZOOM = 20;
+export const ZOOM_STEP = 1.15;
 export const IDENTITY: ZoomState = { scale: 1, tx: 0, ty: 0 };
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -28,8 +28,18 @@ export function clampZoom(scale: number): number {
   return clamp(scale, MIN_ZOOM, MAX_ZOOM);
 }
 
-/** Keep the content covering the wrap: no empty gap appears at any edge while zoomed in. */
+/**
+ * Keep the content covering the wrap: no gap appears at any edge while zoomed in, and a photo
+ * zoomed out below fit is centred in the frame (the legacy editor allows 50%).
+ */
 export function clampPan(v: ZoomState, width: number, height: number): ZoomState {
+  if (v.scale <= 1) {
+    return {
+      scale: v.scale,
+      tx: (width - width * v.scale) / 2,
+      ty: (height - height * v.scale) / 2,
+    };
+  }
   return {
     scale: v.scale,
     tx: clamp(v.tx, width - width * v.scale, 0),

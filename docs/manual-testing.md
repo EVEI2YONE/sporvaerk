@@ -39,20 +39,24 @@ done.
 1. **Photo** — drop a photo of the tool lying flat on a sheet (A4, Letter, A3 or Tabloid) with
    the whole sheet in frame, or on any flat surface if you have a caliper measurement. Or drag a
    file in, or click to choose one. `tests/fixtures/a4-tool.jpg` is a good one to try.
-2. **Scale & trace** — the photo is an editor: **scroll to zoom about the cursor** (100% up to
-   800%), **drag the photo to pan**, and the toolbar's `−` / percentage / `+` / **Reset** do the
-   same from the buttons. Zoom in before placing a corner: at 100% a corner is only good to a few
-   photo pixels. A handle keeps the same size on screen at every zoom, and a focused handle moves
-   one image pixel per arrow key (Shift = 10). Two scale paths, both core:
+2. **Scale & trace** — the photo is an editor: **scroll to zoom about the cursor** (50% up to
+   2000%, 1.15 per notch), **drag the photo to pan**, and the toolbar's `−` / percentage / `+` /
+   **Fit** do the same from the buttons. Zoom in before placing a corner: at 100% a corner is
+   only good to a few photo pixels. A handle keeps the same size on screen at every zoom, and a
+   focused handle moves one image pixel per arrow key (Shift = 10). Two scale paths, both core:
    - **Paper corners**: four handles land on the detected sheet corners (drag them onto the
      paper's own corners), pick the sheet size, press **Apply paper scale**.
    - **Caliper measure**: switch to it, drag the two handles onto the ends of the part you
      measured, type the length in millimetres, press **Apply caliper scale**. The panel shows the
      pixel span the handles cover, so the drag can be checked against the typed length.
-   The mm/px the panel shows is the one the API answered. Then pick a model — **BiRefNet lite**
-   (most accurate, ~7 s) or **ISNet** (fast, ~0.4 s) — and press **Trace the tool**.
-3. The traced candidates are listed with their size and drawn over the corrected photo; pick
-   the one that is the tool. The overlay's viewBox is the corrected photo in millimetres.
+   The mm/px the panel shows is the one the API answered. **Confirming the scale also traces**
+   in the chosen model — **BiRefNet lite** (most accurate, ~7 s) or **ISNet** (fast, ~0.4 s) —
+   so there is no separate trace click; **Trace again** re-runs it (e.g. after switching model).
+3. The result view shows the rectified sheet with the **traced mask washed over the photo** in
+   the accent colour and each candidate outline drawn on top; the candidate list sits beside it
+   with each size, and the one picked is outlined in blue. **Traced result / Adjust the scale**
+   switch between the result and the corner handles, each keeping its own zoom and pan. The
+   **show the mask overlay** checkbox hides the wash to read the outline alone.
 4. **Bin & 3D** — name the tool, press **Create tool & build bin**: the tool is stored from the
    chosen outline and its bin is generated with the defaults straight away, then the panel shows
    the volume, triangle count, grid and watertightness, the STL link and the 3D view.
@@ -62,7 +66,8 @@ done.
 
 From the shell, the same flow is `POST /api/traces` (raw JPEG/PNG body) → `POST
 /api/traces/{id}/sheet` (or `/reference`) → `POST /api/traces/{id}/trace` (`{"model": "isnet"}`) →
-`POST /api/traces/{id}/to-tool`. `GET /api/traces/{id}/corrected` is the corrected PNG.
+`POST /api/traces/{id}/to-tool`. `GET /api/traces/{id}/corrected` is the corrected PNG and `GET
+/api/traces/{id}/mask` the traced mask as an accent-tinted RGBA PNG the corrected photo's size.
 
 ## 3. Put real outlines in
 

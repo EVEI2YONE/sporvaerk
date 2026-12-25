@@ -78,6 +78,9 @@ pub struct Trace {
     /// The uploaded photo's bytes. Not serialized into an answer.
     #[serde(skip)]
     pub photo: Vec<u8>,
+    /// The traced mask as a PNG the size of the corrected photo, for the overlay. Not serialized.
+    #[serde(skip)]
+    pub mask_png: Option<Vec<u8>>,
 }
 
 /// A caliper calibration: two points on the tool and the length they span.
@@ -148,6 +151,10 @@ const MIGRATIONS: &[&str] = &[
         mm_per_px REAL,
         outline TEXT
     );
+    ",
+    // 5 -> 6: the traced mask (PNG, corrected-photo size) for the overlay.
+    "
+    ALTER TABLE traces ADD COLUMN mask BLOB;
     ",
 ];
 
@@ -395,6 +402,7 @@ impl Store {
             mm_per_px: None,
             outline: Vec::new(),
             photo: Vec::new(),
+            mask_png: None,
         })
     }
 
@@ -467,11 +475,23 @@ impl Store {
         Ok(())
     }
 
+    /// Store the traced mask (PNG, the corrected photo's size) on a trace session.
+    pub fn set_trace_mask(&mut self, id: i64, png: &[u8]) -> Result<(), StoreError> {
+        let n = self.conn.execute(
+            "UPDATE traces SET mask = ?1 WHERE id = ?2",
+            rusqlite::params![png, id],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(id));
+        }
+        Ok(())
+    }
+
     /// Read one trace session, photo bytes included.
     pub fn get_trace(&self, id: i64) -> Result<Trace, StoreError> {
         self.conn
             .query_row(
-                "SELECT id, width, height, corners, sheet, mode, reference, mm_per_px, outline, photo FROM traces WHERE id = ?1",
+                "SELECT id, width, height, corners, sheet, mode, reference, mm_per_px, outline, photo, mask FROM traces WHERE id = ?1",
                 [id],
                 |row| {
                     Ok(Trace {
@@ -492,6 +512,7 @@ impl Store {
                             .and_then(|j| serde_json::from_str(&j).ok())
                             .unwrap_or_default(),
                         photo: row.get(9)?,
+                        mask_png: row.get(10)?,
                     })
                 },
             )
@@ -849,6 +870,21 @@ mod tests {
         ));
         assert!(matches!(
             store.set_trace_sheet(99, corners, "a4", 0.1),
+            Err(StoreError::NotFound(99))
+        ));
+    }
+
+    #[test]
+    fn a_trace_session_stores_and_reads_its_mask() {
+        let mut store = Store::open_in_memory().unwrap();
+        let trace = store.create_trace(&[1u8, 2, 3], 64, 64).unwrap();
+        assert!(trace.mask_png.is_none());
+        assert!(store.get_trace(trace.id).unwrap().mask_png.is_none());
+        let png = vec![0x89u8, b'P', b'N', b'G', 1, 2, 3];
+        store.set_trace_mask(trace.id, &png).unwrap();
+        assert_eq!(store.get_trace(trace.id).unwrap().mask_png, Some(png));
+        assert!(matches!(
+            store.set_trace_mask(99, &[0u8]),
             Err(StoreError::NotFound(99))
         ));
     }
