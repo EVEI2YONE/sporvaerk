@@ -6,7 +6,8 @@
 //! 2. **scale** — a homography warps the sheet to a top-down rectangle at 10 px/mm (so a
 //!    corrected pixel is 0.1 mm), or a two-point reference length scales the photo as-is;
 //! 3. **mask** — the ONNX saliency model (`birefnet-v2` default, `birefnet-v2-lite` fast)
-//!    returns a soft mask, normalised and resized back to the photo;
+//!    returns a soft mask, normalised and resized back to the photo — traced as returned
+//!    (no trim: the V2 mask already excludes a cast shadow);
 //! 4. **contours** — close/open the mask, trace its outer rings and holes, drop regions under
 //!    the minimum area, smooth each ring at the caller's level (`0.3 + 1.2 * level` mm
 //!    Douglas-Peucker, Chaikin with a 2 mm corner span, a 0.05 mm clean), and return outlines
@@ -19,13 +20,11 @@ use std::path::Path;
 pub mod contours;
 pub mod model;
 pub mod paper;
-pub mod shadow;
 pub mod warp;
 
 pub use contours::{Outline, TraceOutlineError, trace_mask};
 pub use model::{MODELS_ENV, Masker, ModelChoice, ModelMasker, ModelSlot, model_path};
 pub use paper::{PaperSize, Quad, detect_corners, order_corners, suggest_sheet};
-pub use shadow::{Trimmed, trim_shadow};
 pub use warp::{Homography, homography, warp_to_sheet};
 
 /// The corrected photo's fixed resolution, px per millimetre (the legacy 10).
@@ -178,19 +177,19 @@ pub fn min_tool_area_px(mm_per_px: f64) -> f64 {
     (150.0 / (mm_per_px * mm_per_px)).min(5000.0)
 }
 
-/// Trace outlines from a corrected photo and its mask: trim the cast shadow, then
-/// mask -> rings -> mm (smoothed at `level`), centred on each outline's bounding box. Returns
-/// the trimmed mask too, so the overlay the user sees is the geometry the outline was taken
-/// from.
+/// Trace outlines from a corrected photo and its mask: mask -> rings -> mm (smoothed at
+/// `level`), centred on each outline's bounding box. Returns the mask beside the outlines,
+/// so the overlay the user sees is the geometry the outline was taken from: the model's own
+/// mask, unmodified (the r20 shadow trim was removed in r26 — it fired on the tool's steel
+/// and shredded the mask).
 pub fn trace_corrected_mask(
     corrected: &Corrected,
     mask: &GrayImage,
     level: f64,
     symmetrize: bool,
 ) -> Result<(Vec<Outline>, GrayImage), TraceOutlineError> {
-    let trimmed = trim_shadow(&corrected.photo, mask, corrected.mm_per_px);
-    let outlines = trace_trimmed_mask(&trimmed.mask, corrected.mm_per_px, level, symmetrize)?;
-    Ok((outlines, trimmed.mask))
+    let outlines = trace_trimmed_mask(mask, corrected.mm_per_px, level, symmetrize)?;
+    Ok((outlines, mask.clone()))
 }
 
 /// Trace outlines from a mask that has already been trimmed: rings -> mm, smoothed at `level`.
@@ -210,7 +209,7 @@ pub fn trace_trimmed_mask(
     )
 }
 
-/// Trace outlines from a corrected photo and its mask (the trimmed mask is dropped).
+/// Trace outlines from a corrected photo and its mask (the mask is dropped).
 pub fn trace_corrected(
     corrected: &Corrected,
     mask: &GrayImage,
@@ -314,6 +313,36 @@ mod tests {
 
     /// The mask PNG is RGBA the mask's size: the accent tint with the mask as alpha, so the UI
     /// can lay it over the corrected photo as a translucent wash.
+    #[test]
+    fn the_traced_mask_is_the_model_mask_unmodified() {
+        // r26: no shadow trim. The served mask is the model's mask, byte for byte, even
+        // where its edge sits on shadow-coloured pixels — the r20 trim stripped those and
+        // shredded the outline (179 pts / 4176 deg turning against 86 pts / 1048 deg).
+        let mut photo = image::RgbImage::new(200, 120);
+        for (x, _y, p) in photo.enumerate_pixels_mut() {
+            *p = image::Rgb([205, 200, 188]); // paper
+            if (40..90).contains(&x) {
+                *p = image::Rgb([60, 55, 58]); // shadow-coloured: dark, bluish
+            }
+        }
+        let corrected = Corrected {
+            photo,
+            mm_per_px: 0.5,
+            sheet_mm: None,
+        };
+        let mut mask = GrayImage::new(200, 120);
+        for (x, _y, p) in mask.enumerate_pixels_mut() {
+            *p = image::Luma([if (40..120).contains(&x) { 255 } else { 0 }]);
+        }
+        let (outlines, served) = trace_corrected_mask(&corrected, &mask, 0.5, false).unwrap();
+        assert_eq!(
+            served.as_raw(),
+            mask.as_raw(),
+            "the served mask must be the model's mask, unmodified"
+        );
+        assert_eq!(outlines.len(), 1, "the mask still traces to one outline");
+    }
+
     #[test]
     fn a_mask_png_is_the_tint_with_the_mask_as_alpha() {
         let mut mask = GrayImage::new(4, 3);
