@@ -63,7 +63,10 @@ size). There is no step bar; the brand in the header returns to the home library
    row; with exactly one candidate no picker is shown. With an outline picked, the inspector
    ends in one action row: **Edit outline points** and **Continue to bin →** (while the
    point editor is on they become **Done** and **Save outline**, and Continue is not offered
-   with unsaved edits).
+   with unsaved edits). With the point editor on, a dock floats centred over the canvas: one
+   row of buttons, each **icon + label + key badge** (**Move** `V`, **Add point** `A`,
+   **Remove point** `X`, **Undo**, **Redo**, **Reset**, **Keys** `?`), the active mode lit;
+   `?` or **Keys** opens the full shortcut list.
 4. **Bin & 3D** — name the tool, press **Create tool & build bin**: the tool is stored from the
    chosen outline and its bin is generated with the defaults straight away, then the panel shows
    the volume, triangle count, grid and watertightness, the STL link and the 3D view. **← Back

@@ -1,0 +1,10 @@
+# Design — r34-editor-dock
+
+| # | Decision | Options rejected | Falsifier / measurement |
+| --- | --- | --- | --- |
+| 1 | One table (`editorTools.ts`) drives the dock: groups, icon, label, test id, and the key badge read from `POINT_SHORTCUTS` | Hard-coding labels and keys per button (a badge could drift from the key that acts) | `editorTools.test.ts`: every tool with `shortcutId` has `chord === POINT_SHORTCUTS(row).chords[0]`; 96 vitest tests pass |
+| 2 | Undo / Redo are icon-only (label is `aria-label` + title, no drawn label or badge), like Tracefinity's arrows; modes keep key badges; Reset and Keys keep labels (`Keys ?`) | Drawing `Undo Ctrl+Z` and `Redo Ctrl+Shift+Z` as text (the dock wrapped to three rows at 1280 px: 349 px wide, height 64 → rows 2) | browser at 1280×800: dock 568 × 35, one row; `iconOnly` = Undo, Redo |
+| 3 | The dock is centred over the canvas with `left: 0; right: 0; margin-inline: auto; width: max-content` inside a `position: relative` `.canvas-area` that wraps the result view | `left: 50%; transform: translateX(-50%)` (a shrink-to-fit box is capped at half the containing block: the first build wrapped to 3 rows, 568 px → 349 px and 64 px tall) | browser: dock centre offset from pane centre `0`; top gap 46 px; height 35 px |
+| 4 | Keyboard behaviour unchanged: the same one handler over `POINT_SHORTCUTS`; the dock's buttons only set the mode / act through `runTool` | Re-binding keys per button | browser: `A` then `V` moves the lit button Add point → Move; `?` opens the 8-row list and lights Keys; Esc closes it; pressing a dock button does not pan (`.stage` style unchanged) |
+| 5 | Colours from tokens (`--panel`, `--glass`, `--accent-muted`, `color-mix`), a translucent panel over the canvas | Literal rgba fills | `grep -c 'rgba' ` in the dock CSS block: 1 (only the drop shadow) |
+| 6 | `aria-pressed` on the mode buttons only, `aria-keyshortcuts` on every button with a chord (Control, not Ctrl), `aria-expanded` on Keys | Skipping ARIA (badges alone) | browser: mode buttons `pressed=true/false`; `keyshortcuts` = V, A, X, Control+Z, Control+Shift+Z, ?; Keys `aria-expanded` true when open |

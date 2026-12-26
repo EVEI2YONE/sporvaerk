@@ -48,6 +48,8 @@
     type ZoomState,
   } from '../lib/zoom';
   import { outlineActionRow, scaleViewLabel, showCandidatePicker } from '../lib/outlineActions';
+  import { EDITOR_TOOL_GROUPS, ariaShortcut, chordLabel, type EditorToolId } from '../lib/editorTools';
+  import Icon from './Icon.svelte';
 
   let {
     uploaded,
@@ -514,11 +516,52 @@
   const EDIT_HIT_PX = 16;
   const editHint = $derived(
     editMode === 'move'
-      ? 'Drag a point to move it · arrows nudge the selected point 0.5 mm (Shift 2 mm) · Delete removes it · ? lists the keys.'
+      ? 'drag a point to move it · arrows nudge 0.5 mm (Shift 2 mm) · Delete removes the selected point'
       : editMode === 'add'
-        ? 'Click the outline to add a point on the nearest edge.'
-        : 'Click a point to remove it (an outline keeps at least three).',
+        ? 'click the outline to add a point on its nearest edge'
+        : 'click a point to remove it (an outline keeps at least three)',
   );
+
+  /** The dock's one click handler: modes switch, the rest act. */
+  function runTool(id: EditorToolId) {
+    switch (id) {
+      case 'move':
+        editMode = 'move';
+        break;
+      case 'add':
+        editMode = 'add';
+        break;
+      case 'remove':
+        editMode = 'remove';
+        break;
+      case 'undo':
+        undoEdit();
+        break;
+      case 'redo':
+        redoEdit();
+        break;
+      case 'reset':
+        resetEdit();
+        break;
+      case 'keys':
+        helpOpen = !helpOpen;
+        break;
+    }
+  }
+
+  /** A dock button is disabled when its action has nothing to do. */
+  function toolDisabled(id: EditorToolId): boolean {
+    if (id === 'undo') return !canUndoEdit;
+    if (id === 'redo') return !canRedoEdit;
+    if (id === 'reset') return !editDirty && editHistory === null;
+    return false;
+  }
+
+  /** A dock button is lit when its mode is on (or the key list is open). */
+  function toolActive(id: EditorToolId, mode?: 'move' | 'add' | 'remove'): boolean {
+    if (mode) return editMode === mode;
+    return id === 'keys' && helpOpen;
+  }
 
   /** A pointer position in the result view's own units: photo millimetres. */
   function toResultMm(event: { clientX: number; clientY: number }): Point | null {
@@ -780,101 +823,44 @@
           </div>
         </div>
 
-        {#if traced && correctedUrl && view === 'result' && pickedOutline}
-          {#if editing}
-            <div class="edit-bar">
-              <button
-                class={editMode === 'move' ? 'active' : ''}
-                onclick={() => (editMode = 'move')}
-                title="Move (V)"
-                data-testid="edit-mode-move"
-              >
-                Move
-              </button>
-              <button
-                class={editMode === 'add' ? 'active' : ''}
-                onclick={() => (editMode = 'add')}
-                title="Add point (A)"
-                data-testid="edit-mode-add"
-              >
-                Add point
-              </button>
-              <button
-                class={editMode === 'remove' ? 'active' : ''}
-                onclick={() => (editMode = 'remove')}
-                title="Remove point (X)"
-                data-testid="edit-mode-remove"
-              >
-                Remove point
-              </button>
-              <button onclick={undoEdit} disabled={!canUndoEdit} title="Undo (Ctrl+Z)" data-testid="edit-undo">
-                Undo
-              </button>
-              <button onclick={redoEdit} disabled={!canRedoEdit} title="Redo (Ctrl+Shift+Z)" data-testid="edit-redo">
-                Redo
-              </button>
-              <button
-                onclick={resetEdit}
-                disabled={!editDirty && editHistory === null}
-                data-testid="edit-reset"
-              >
-                Reset
-              </button>
-              <button
-                class={helpOpen ? 'active' : ''}
-                onclick={() => (helpOpen = !helpOpen)}
-                aria-expanded={helpOpen}
-                title="Keyboard shortcuts (?)"
-                data-testid="edit-keys"
-              >
-                Keys ?
-              </button>
-            </div>
-          {/if}
-          {#if editing}
-            <p class="muted small edit-hint">
-              {shownPoints.length} points · {editHint}
-              {#if editDirty}· a smoothing change or a retrace discards unsaved edits{/if}
-              {#if pickedOutline.holes.length > 0}· {pickedOutline.holes.length} hole(s) are not edited here{/if}
-            </p>
-          {/if}
-          {#if editing && helpOpen}
-            <div
-              class="shortcut-help"
-              role="dialog"
-              aria-label="Point editor keyboard shortcuts"
-              data-testid="shortcut-help"
-            >
-              <table>
-                <tbody>
-                  {#each POINT_SHORTCUTS as s (s.id)}
-                    <tr>
-                      <th scope="row">
-                        {#each s.chords as chord, ci (ci)}
-                          {#if ci > 0}<span class="muted"> or </span>{/if}
-                          {#each chord as key, ki (ki)}{#if ki > 0}+{/if}<kbd>{key}</kbd>{/each}
-                        {/each}
-                      </th>
-                      <td>{s.label}</td>
-                      <td class="muted">{s.description}</td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
-            </div>
-          {/if}
-          {#if editError}
-            <p class="error" role="alert" data-testid="edit-error">{editError}</p>
-          {/if}
-        {/if}
-
         {#if traced && correctedUrl && view === 'result'}
-          <div
-            class="wrap {panning ? 'panning' : ''}"
-            bind:this={wrapEl}
-            data-testid="corrected-wrap"
-            style="aspect-ratio: {photoMmW} / {photoMmH}"
-          >
+          <div class="canvas-area">
+            {#if editing}
+              <div class="editor-dock" role="toolbar" aria-label="Point editor" data-testid="editor-dock">
+                {#each EDITOR_TOOL_GROUPS as group, gi (gi)}
+                  {#if gi > 0}<span class="dock-sep" aria-hidden="true"></span>{/if}
+                  <div class="dock-group">
+                    {#each group as tool (tool.id)}
+                      <button
+                        class="dock-btn {toolActive(tool.id, tool.mode) ? 'active' : ''}{tool.iconOnly
+                          ? ' icon-only'
+                          : ''}"
+                        onclick={() => runTool(tool.id)}
+                        disabled={toolDisabled(tool.id)}
+                        aria-pressed={tool.mode ? editMode === tool.mode : undefined}
+                        aria-keyshortcuts={ariaShortcut(tool.chord)}
+                        aria-expanded={tool.id === 'keys' ? helpOpen : undefined}
+                        title={tool.chord.length > 0 ? `${tool.label} (${chordLabel(tool.chord)})` : tool.label}
+                        aria-label={tool.iconOnly ? tool.label : undefined}
+                        data-testid={tool.testId}
+                      >
+                        <Icon name={tool.icon} />
+                        {#if !tool.iconOnly}
+                          <span>{tool.label}</span>
+                          {#if tool.chord.length > 0}<kbd>{chordLabel(tool.chord)}</kbd>{/if}
+                        {/if}
+                      </button>
+                    {/each}
+                  </div>
+                {/each}
+              </div>
+            {/if}
+            <div
+              class="wrap {panning ? 'panning' : ''}"
+              bind:this={wrapEl}
+              data-testid="corrected-wrap"
+              style="aspect-ratio: {photoMmW} / {photoMmH}"
+            >
             <div class="stage" style="transform: {stageTransform(zoom)}">
               <img src={correctedUrl} alt="" draggable="false" data-testid="corrected-img" />
               {#if showMask && maskUrl}
@@ -923,6 +909,42 @@
                 {/each}
               </svg>
             </div>
+            </div>
+            {#if editing}
+              <p class="muted small edit-hint">
+                {shownPoints.length} points · {editHint}
+                {#if editDirty}· unsaved edits — a smoothing change or a retrace discards them{/if}
+                {#if pickedOutline && pickedOutline.holes.length > 0}· {pickedOutline.holes.length} hole(s) are not edited here{/if}
+              </p>
+            {/if}
+            {#if editing && helpOpen}
+              <div
+                class="shortcut-help"
+                role="dialog"
+                aria-label="Point editor keyboard shortcuts"
+                data-testid="shortcut-help"
+              >
+                <table>
+                  <tbody>
+                    {#each POINT_SHORTCUTS as s (s.id)}
+                      <tr>
+                        <th scope="row">
+                          {#each s.chords as chord, ci (ci)}
+                            {#if ci > 0}<span class="muted"> or </span>{/if}
+                            {#each chord as key, ki (ki)}{#if ki > 0}+{/if}<kbd>{key}</kbd>{/each}
+                          {/each}
+                        </th>
+                        <td>{s.label}</td>
+                        <td class="muted">{s.description}</td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              </div>
+            {/if}
+            {#if editError}
+              <p class="error" role="alert" data-testid="edit-error">{editError}</p>
+            {/if}
           </div>
         {:else}
           <div
@@ -1008,8 +1030,7 @@
         {/if}
         <p class="muted small note">
           {#if showResult}
-            The sheet rectified, the mask laid over the photo · scroll to zoom, drag to pan
-            {#if editing}· ? lists the keys{/if}.
+            The sheet rectified, the mask laid over the photo · scroll to zoom, drag to pan.
           {:else}
             Scroll to zoom about the cursor · drag the photo to pan · drag a handle to move it, or
             focus it and nudge with the arrow keys (Shift = 10 px).
@@ -1407,25 +1428,99 @@
   .edit-point.add {
     pointer-events: none;
   }
-  .edit-bar {
+  .canvas-area {
+    position: relative;
+  }
+  /* The point editor's dock: centred over the canvas, Tracefinity-style: icon + label + key
+     badge per button, grouped modes | history | utility, active = accent-muted pill. */
+  .editor-dock {
+    position: absolute;
+    top: 0.6rem;
+    left: 0;
+    right: 0;
+    margin-inline: auto;
+    width: max-content;
+    max-width: calc(100% - 1rem);
+    z-index: 5;
     display: flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: 2px;
+    padding: 3px;
+    background: color-mix(in srgb, var(--panel) 92%, transparent);
+    border: 1px solid var(--line-2);
+    border-radius: 9px;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
     flex-wrap: wrap;
-    margin-bottom: 0.4rem;
+    justify-content: center;
   }
-  .edit-bar button.active {
-    border-color: var(--accent);
+  .dock-group {
+    display: flex;
+    align-items: center;
+    gap: 1px;
+  }
+  .dock-sep {
+    width: 1px;
+    height: 18px;
+    background: var(--line-2);
+    margin: 0 3px;
+  }
+  .dock-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.2;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .dock-btn:hover:not(:disabled) {
+    color: var(--text);
+    background: var(--elevated);
+    border-color: transparent;
+  }
+  .dock-btn.active {
+    background: var(--accent-muted);
     color: var(--accent);
   }
+  .dock-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .dock-btn:disabled kbd {
+    color: var(--muted);
+  }
+  .dock-btn.icon-only {
+    padding: 5px 6px;
+  }
+  .dock-btn kbd {
+    font-family: ui-monospace, monospace;
+    font-size: 9px;
+    line-height: 1;
+    padding: 2px 4px;
+    border-radius: 4px;
+    background: var(--glass);
+    border: 1px solid var(--line);
+    color: var(--dim);
+  }
+  .dock-btn.active kbd {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+    background: var(--accent-muted);
+  }
   .edit-hint {
-    margin-bottom: 0.4rem;
+    margin: 0.4rem 0 0.2rem;
   }
   .shortcut-help {
     border: 1px solid var(--line);
     border-radius: 6px;
     padding: 0.35rem 0.6rem;
-    margin-bottom: 0.4rem;
+    margin: 0.4rem 0 0.2rem;
   }
   .shortcut-help table {
     border-collapse: collapse;

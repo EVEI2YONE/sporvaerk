@@ -23,6 +23,8 @@ lib/edit.ts             pure outline point edits (move, add on an edge, delete, 
 lib/history.ts          undo/redo ring history
 lib/shortcuts.ts        the point editor's key table and matcher
 lib/outlineActions.ts   pure rules for the action row, the candidate picker and the view label
+lib/editorTools.ts      the point editor dock: groups, icons, labels, key badges (from shortcuts.ts)
+  Icon.svelte           the small lucide-style stroke icons the dock buttons draw
 lib/trace.ts, outline.ts, stations.ts, home.ts   the remaining pure helpers
 ```
 
