@@ -3,12 +3,10 @@
 ### Requirement: The trace step overlays the chosen outline on the corrected photo
 
 After a trace the UI MUST show the corrected photo with every candidate outline drawn at its
-position in the sheet (its origin plus its points, holes as rings), and let the user pick one
-when there is a choice. The candidate picker MUST be rendered only when the trace answered more
-than one candidate; with one candidate it MUST NOT be rendered, and with none a line MUST say
-the model found nothing. The picked row MUST be marked as a selection (a check mark and a
-neutral raised fill), never with the accent colour reserved for actions. The overlay's viewBox
-MUST be the corrected photo's size in millimetres as the API reported it.
+position in the sheet (origin plus points, holes as rings), and offer the picker only when the
+trace answered more than one candidate, styled as a neutral selection (check mark, never the
+accent). With none a line MUST say the model found nothing, and the overlay's viewBox MUST be
+the corrected photo's size in millimetres as the API reported it.
 
 #### Scenario: A ring is drawn at its origin
 
@@ -34,14 +32,11 @@ MUST be the corrected photo's size in millimetres as the API reported it.
 
 ### Requirement: A trace's result is shown in the editor pane
 
-After a trace succeeds the Trace step MUST show the corrected (rectified) photo with the picked
-candidate's outline drawn over it, in the outline's own frame, without the user scrolling, and
-MUST let the user switch back to the scale view with the handles and zoom intact. The canvas
-toolbar MUST offer exactly one view control, labelled with what it takes the user to —
-"Adjust the scale" in the result view, "← Back to the traced result" in the scale view — and
-MUST NOT render a "Traced result" button. Switching to the scale view MUST open the Scale
-inspector section. The candidate picker, when the trace answered more than one candidate, MUST
-be in the controls column beside the pane, visible when the trace lands.
+After a trace the Trace step MUST show the corrected photo with the picked outline drawn over
+it, in the outline's own frame, without the user scrolling, and MUST let the user return to the
+scale view with its handles and zoom intact. The canvas toolbar MUST offer one view control
+labelled with where it goes, never a "Traced result" button; the scale view MUST open the Scale
+section. With several candidates the picker MUST sit in the controls column when the trace lands.
 
 #### Scenario: The corrected photo with the outline is shown after a trace
 
@@ -84,13 +79,12 @@ separate zoom and pan state so switching views is lossless, zoom by 1.15 per not
 
 ### Requirement: The trace step offers an outline point editor
 
-Once an outline is picked, the inspector MUST end with one action row offering "Edit outline
-points" beside "Continue to bin →"; the action row MUST NOT be in the canvas toolbar. With the
-editor on, every vertex of the picked candidate's ring MUST be a draggable handle in the
-corrected photo's millimetres, sized in CSS pixels whatever the zoom, and the row's buttons
-MUST become "Done" and "Save outline" (Save disabled until a point has moved). The editor MUST
-offer Move, Add point and Remove point modes, Undo, Redo, Reset and the ? key list, and MUST
-refuse removal with a message when the ring holds `MIN_OUTLINE_POINTS` (3) points.
+Once an outline is picked the inspector MUST end in one action row — "Edit outline points"
+beside "Continue to bin →", never in the canvas toolbar. With the editor on, each vertex MUST
+be a draggable handle in the corrected photo's millimetres, sized in CSS pixels, and the row
+MUST read "Done" and "Save outline" (Save disabled until a point moves). The editor MUST offer
+Move, Add and Remove modes, Undo, Redo, Reset and ?, and refuse removal below
+`MIN_OUTLINE_POINTS`.
 
 #### Scenario: The editor shows a handle per vertex
 

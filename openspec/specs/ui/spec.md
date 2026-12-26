@@ -138,9 +138,10 @@ stay inside the photo.
 ### Requirement: The trace step overlays the chosen outline on the corrected photo
 
 After a trace the UI MUST show the corrected photo with every candidate outline drawn at its
-position in the sheet (its origin plus its points, holes as rings), list each candidate with its
-size, and let the user pick one. The overlay's viewBox MUST be the corrected photo's size in
-millimetres as the API reported it.
+position in the sheet (origin plus points, holes as rings), and offer the picker only when the
+trace answered more than one candidate, styled as a neutral selection (check mark, never the
+accent). With none a line MUST say the model found nothing, and the overlay's viewBox MUST be
+the corrected photo's size in millimetres as the API reported it.
 
 #### Scenario: A ring is drawn at its origin
 
@@ -151,6 +152,18 @@ millimetres as the API reported it.
 
 - **WHEN** the trace answers `photo_mm` [210, 297]
 - **THEN** the overlay SVG's viewBox is `0 0 210 297`
+
+#### Scenario: One candidate shows no picker
+
+- **WHEN** a trace answers exactly one candidate
+- **THEN** no candidate list and no "Pick the tool outline" label are in the document, and the
+  candidate is picked without any list interaction
+
+#### Scenario: Several candidates show a neutral picker
+
+- **WHEN** a trace answers four candidates
+- **THEN** the list shows four rows, and the picked row carries a check mark and a border that
+  is not the accent colour
 
 ### Requirement: The bin step creates the tool and shows the bin in 3D
 
@@ -254,26 +267,27 @@ image pixels, and MUST post the two points and the typed millimetre length to
 
 ### Requirement: A trace's result is shown in the editor pane
 
-After a trace succeeds the Trace step MUST show the corrected (rectified) photo with the picked
-candidate's outline drawn over it, in the outline's own frame, without the user scrolling, and
-MUST let the user switch back to the scale view with the handles and zoom intact. The candidate
-list MUST be in the controls column beside the pane, visible when the trace lands.
+After a trace the Trace step MUST show the corrected photo with the picked outline drawn over
+it, in the outline's own frame, without the user scrolling, and MUST let the user return to the
+scale view with its handles and zoom intact. The canvas toolbar MUST offer one view control
+labelled with where it goes, never a "Traced result" button; the scale view MUST open the Scale
+section. With several candidates the picker MUST sit in the controls column when the trace lands.
 
 #### Scenario: The corrected photo with the outline is shown after a trace
 
 - **WHEN** a trace answers one or more candidates
 - **THEN** the editor pane shows the corrected photo with the picked outline drawn on it, and a
-  Result / Adjust the scale tab pair is present with Result active
+  single "Adjust the scale" control is present with no button labelled "Traced result"
 
 #### Scenario: The scale view comes back with its handles
 
-- **WHEN** the user switches to Adjust the scale after a trace
-- **THEN** the original photo with its handles, zoom and pan is shown again, and the trace result
-  still exists
+- **WHEN** the user presses the "Adjust the scale" control after a trace
+- **THEN** the original photo with its handles, zoom and pan is shown again, the control reads
+  "← Back to the traced result", the Scale section is open, and the trace result still exists
 
 #### Scenario: The candidate list is on screen with the image
 
-- **WHEN** the trace lands in a 1440 × 1000 window
+- **WHEN** the trace lands with several candidates in a 1440 × 1000 window
 - **THEN** the first candidate row is inside the viewport
 
 #### Scenario: A new scale drops the stale result
@@ -337,12 +351,13 @@ wash under the outline rings, and MUST offer a checkbox that hides and shows it.
 ### Requirement: Both the scale view and the traced result zoom and pan
 
 The scale view and the traced result view MUST both zoom about the cursor and pan, keep
-separate zoom and pan state so switching tabs is lossless, zoom by 1.15 per notch over 50 % to
+separate zoom and pan state so switching views is lossless, zoom by 1.15 per notch over 50 % to
 2000 %, and centre the photo when zoomed below fit.
 
 #### Scenario: Zoom survives a tab switch
 
-- **WHEN** the result view is zoomed to 162 % and the user switches to Adjust the scale and back
+- **WHEN** the result view is zoomed to 162 % and the user presses "Adjust the scale" and then
+  "← Back to the traced result"
 - **THEN** the result view is still at 162 %, and the scale view has its own zoom untouched
 
 #### Scenario: Zooming out below 100 % centres the photo
@@ -401,16 +416,18 @@ setting.
 
 ### Requirement: The trace step offers an outline point editor
 
-The Trace step's result view MUST offer an "Edit outline points" toggle. With it on, every
-vertex of the picked candidate's ring MUST be a draggable handle in the corrected photo's
-millimetres, sized in CSS pixels whatever the zoom. The editor MUST offer Move, Add point and
-Remove point modes, Undo, Reset and Save outline, and MUST refuse removal with a message when
-the ring holds `MIN_OUTLINE_POINTS` (3) points.
+Once an outline is picked the inspector MUST end in one action row — "Edit outline points"
+beside "Continue to bin →", never in the canvas toolbar. With the editor on, each vertex MUST
+be a draggable handle in the corrected photo's millimetres, sized in CSS pixels, and the row
+MUST read "Done" and "Save outline" (Save disabled until a point moves). The editor MUST offer
+Move, Add and Remove modes, Undo, Redo, Reset and ?, and refuse removal below
+`MIN_OUTLINE_POINTS`.
 
 #### Scenario: The editor shows a handle per vertex
 
-- **WHEN** the user turns the outline editor on with a 56-point candidate picked
-- **THEN** 56 handles are drawn at the ring's vertices and the zoom is unchanged
+- **WHEN** the user presses "Edit outline points" with a 56-point candidate picked
+- **THEN** 56 handles are drawn at the ring's vertices, the zoom is unchanged, and the row
+  reads "Done" and "Save outline"
 
 #### Scenario: Dragging a point moves only that vertex
 
@@ -421,6 +438,12 @@ the ring holds `MIN_OUTLINE_POINTS` (3) points.
 
 - **WHEN** a handle has focus and the user presses ArrowRight, then Delete
 - **THEN** the vertex moves 0.5 mm in x (2 mm with Shift) and the next Delete removes it
+
+#### Scenario: The action row is the only place the toggle lives
+
+- **WHEN** the point editor is off and an outline is picked
+- **THEN** the element with test id `outline-edit-toggle` is inside the inspector's controls
+  column and not inside the canvas pane
 
 ### Requirement: A point is added on the nearest edge
 
@@ -633,8 +656,9 @@ in words.
 
 ### Requirement: The picked outline continues to the bin
 
-While an outline is picked on the workbench, the inspector MUST offer one control that hands
-it to the bin view; with no outline picked that control MUST NOT be offered.
+While an outline is picked on the workbench and the ring has no unsaved edits, the inspector
+MUST offer one control that hands it to the bin view; with no outline picked, or while a hand
+edit is unsaved, that control MUST NOT be offered.
 
 #### Scenario: The picked outline goes on to the bin
 
@@ -645,6 +669,11 @@ it to the bin view; with no outline picked that control MUST NOT be offered.
 
 - **WHEN** no outline is picked yet
 - **THEN** the continue-to-bin control is not in the document
+
+#### Scenario: Unsaved edits replace the hand-off
+
+- **WHEN** a point has been moved in the editor and not saved
+- **THEN** the continue-to-bin control is not offered and "Save outline" is in its place
 
 ### Requirement: The pages around the workbench stay reachable without the step bar
 
