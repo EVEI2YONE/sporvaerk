@@ -4,8 +4,11 @@
 //! Paper is *neutral* bright (its saturation is under ~0.2) while most surfaces under it —
 //! wood, cloth, a desk mat — are coloured. The mask is brightness above a threshold **and**
 //! saturation below one; the largest connected region is closed, its holes filled (a tool
-//! lying on the sheet must not split it), and a minimum-area rectangle closes it into four
-//! corners. The caller can drag those corners; this module only proposes them.
+//! lying on the sheet must not split it). Its four sharpest hull turns give a coarse quad,
+//! each side is then fitted to the full-resolution mask boundary and adjacent sides are
+//! intersected: the corners follow the sheet's edges under perspective, not its bounding
+//! rectangle. The bounding rectangle stays as the fallback. The caller can drag those
+//! corners; this module only proposes them.
 
 use image::{GrayImage, RgbImage};
 
@@ -69,7 +72,8 @@ pub fn detect_corners(photo: &RgbImage) -> Option<Quad> {
     let scale = (w.max(h) as f64 / 800.0).max(1.0);
     let sw = (w as f64 / scale).max(8.0) as u32;
     let sh = (h as f64 / scale).max(8.0) as u32;
-    let mask = downscale(&paper_mask(photo), sw, sh);
+    let full = paper_mask(photo);
+    let mask = downscale(&full, sw, sh);
     let closed = close_and_fill(&mask);
     let (pts, count) = largest_component(&closed)?;
     if pts.len() < 4 {
@@ -79,12 +83,183 @@ pub fn detect_corners(photo: &RgbImage) -> Option<Quad> {
     if (count as f64) < 0.05 * frame {
         return None;
     }
-    let corners = min_area_rect(&pts)?;
-    let mut out = [[0.0; 2]; 4];
-    for (i, c) in corners.iter().enumerate() {
-        out[i] = [c[0] * scale, c[1] * scale];
+    // the bounding rectangle is the fallback; the edge fit is the answer when it holds
+    let rect = min_area_rect(&pts)?;
+    let mut fallback = [[0.0; 2]; 4];
+    for (i, c) in rect.iter().enumerate() {
+        fallback[i] = [c[0] * scale, c[1] * scale];
     }
-    Some(order_corners(out))
+    let coarse = coarse_quad(&pts).map(|q| {
+        let mut out = [[0.0; 2]; 4];
+        for (i, c) in q.iter().enumerate() {
+            out[i] = [c[0] * scale, c[1] * scale];
+        }
+        out
+    });
+    let quad = coarse
+        .and_then(|c| edge_quad(&full, &c))
+        .unwrap_or(fallback);
+    Some(order_corners(quad))
+}
+
+/// The four sharpest turns of the boundary's convex hull, in hull order and at least 5 % of
+/// the perimeter apart (a rounded or noisy corner can put two hull vertices on one corner):
+/// the coarse quad the edge fit starts from. Fewer than four distinct turns gives None.
+fn coarse_quad(pts: &[[f64; 2]]) -> Option<Quad> {
+    let hull = convex_hull(pts);
+    let n = hull.len();
+    if n < 4 {
+        return None;
+    }
+    let mut per = 0.0;
+    for i in 0..n {
+        let a = hull[i];
+        let b = hull[(i + 1) % n];
+        per += ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+    }
+    let min_sep = 0.05 * per;
+    let mut turns: Vec<(f64, usize)> = Vec::with_capacity(n);
+    for i in 0..n {
+        let a = hull[(i + n - 1) % n];
+        let b = hull[i];
+        let c = hull[(i + 1) % n];
+        let (v1x, v1y) = (a[0] - b[0], a[1] - b[1]);
+        let (v2x, v2y) = (c[0] - b[0], c[1] - b[1]);
+        let l1 = (v1x * v1x + v1y * v1y).sqrt();
+        let l2 = (v2x * v2x + v2y * v2y).sqrt();
+        if l1 < 1e-9 || l2 < 1e-9 {
+            continue;
+        }
+        // the cos of the interior angle: the four corners of a sheet have the smallest one
+        turns.push(((v1x * v2x + v1y * v2y) / (l1 * l2), i));
+    }
+    turns.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut chosen: Vec<usize> = Vec::new();
+    for (_, i) in &turns {
+        let far = chosen.iter().all(|&j| {
+            let (a, b) = (hull[*i], hull[j]);
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt() > min_sep
+        });
+        if far {
+            chosen.push(*i);
+        }
+        if chosen.len() == 4 {
+            break;
+        }
+    }
+    if chosen.len() < 4 {
+        return None;
+    }
+    chosen.sort_unstable();
+    Some([
+        hull[chosen[0]],
+        hull[chosen[1]],
+        hull[chosen[2]],
+        hull[chosen[3]],
+    ])
+}
+
+/// Fit a total-least-squares line to each side of the coarse quad and intersect adjacent
+/// lines: a perspective quad, not a bounding rectangle. Each side is measured by scanning
+/// the full-resolution mask along its outward normal at 80 points and taking the OUTERMOST
+/// mask pixel — a tool or an object on the sheet cannot pull the edge in.
+/// None when a side finds too few edge points or a fitted corner wanders more than 8 % of
+/// the frame diagonal from its coarse vertex.
+fn edge_quad(mask: &GrayImage, coarse: &Quad) -> Option<Quad> {
+    let (w, h) = (mask.width() as f64, mask.height() as f64);
+    let cx = (coarse[0][0] + coarse[1][0] + coarse[2][0] + coarse[3][0]) / 4.0;
+    let cy = (coarse[0][1] + coarse[1][1] + coarse[2][1] + coarse[3][1]) / 4.0;
+    let mut lines: Vec<([f64; 2], [f64; 2])> = Vec::with_capacity(4);
+    for i in 0..4 {
+        let a = coarse[i];
+        let b = coarse[(i + 1) % 4];
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < 1e-6 {
+            return None;
+        }
+        let (ux, uy) = (dx / len, dy / len);
+        // the outward normal: away from the quad's centre
+        let (mut nx, mut ny) = (-uy, ux);
+        let mid = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
+        if (mid.0 - cx) * nx + (mid.1 - cy) * ny < 0.0 {
+            nx = -nx;
+            ny = -ny;
+        }
+        let band = 0.03 * len;
+        let steps = (2.0 * band / 0.5).ceil() as i64;
+        let mut pts: Vec<[f64; 2]> = Vec::new();
+        for k in 0..80 {
+            let t = 0.08 + 0.84 * (k as f64) / 79.0;
+            let (bx, by) = (a[0] + t * dx, a[1] + t * dy);
+            let mut found: Option<f64> = None;
+            for j in 0..=steps {
+                let s = -band + 0.5 * (j as f64);
+                let x = (bx + s * nx).round();
+                let y = (by + s * ny).round();
+                if x < 0.0 || y < 0.0 || x >= w || y >= h {
+                    continue;
+                }
+                if mask.get_pixel(x as u32, y as u32).0[0] >= 128 {
+                    found = Some(s);
+                }
+            }
+            if let Some(s) = found {
+                pts.push([bx + s * nx, by + s * ny]);
+            }
+        }
+        if pts.len() < 20 {
+            return None;
+        }
+        let mut line = fit_line(&pts)?;
+        // a second pass drops the points off the first line (a shadow curl or stray pixel)
+        let (m, d) = line;
+        let kept: Vec<[f64; 2]> = pts
+            .iter()
+            .copied()
+            .filter(|p| (-(p[0] - m[0]) * d[1] + (p[1] - m[1]) * d[0]).abs() <= 3.0)
+            .collect();
+        if kept.len() >= 20 {
+            line = fit_line(&kept)?;
+        }
+        lines.push(line);
+    }
+    let diag = (w * w + h * h).sqrt();
+    let mut out: Quad = [[0.0; 2]; 4];
+    for i in 0..4 {
+        let (p1, d1) = lines[(i + 3) % 4];
+        let (p2, d2) = lines[i];
+        let det = -d1[0] * d2[1] + d2[0] * d1[1];
+        if det.abs() < 1e-9 {
+            return None;
+        }
+        let t = ((p2[0] - p1[0]) * -d2[1] + d2[0] * (p2[1] - p1[1])) / det;
+        let c = [p1[0] + t * d1[0], p1[1] + t * d1[1]];
+        if ((c[0] - coarse[i][0]).powi(2) + (c[1] - coarse[i][1]).powi(2)).sqrt() > 0.08 * diag {
+            return None;
+        }
+        out[i] = c;
+    }
+    Some(out)
+}
+
+/// Total-least-squares line through points: the mean and the principal axis.
+fn fit_line(pts: &[[f64; 2]]) -> Option<([f64; 2], [f64; 2])> {
+    if pts.len() < 2 {
+        return None;
+    }
+    let n = pts.len() as f64;
+    let mx = pts.iter().map(|p| p[0]).sum::<f64>() / n;
+    let my = pts.iter().map(|p| p[1]).sum::<f64>() / n;
+    let (mut sxx, mut sxy, mut syy) = (0.0, 0.0, 0.0);
+    for p in pts {
+        let (dx, dy) = (p[0] - mx, p[1] - my);
+        sxx += dx * dx;
+        sxy += dx * dy;
+        syy += dy * dy;
+    }
+    let theta = 0.5 * (2.0 * sxy).atan2(sxx - syy);
+    Some(([mx, my], [theta.cos(), theta.sin()]))
 }
 
 /// A paper mask: pixels that are bright (luma above `PAPER_MIN_LUMA`) and close to grey
@@ -519,6 +694,35 @@ mod tests {
         }
         assert_eq!(PaperSize::A4.mm(), (210.0, 297.0));
         assert_eq!(PaperSize::from_name("nope"), None);
+    }
+
+    /// A sheet photographed as a trapezoid: the edge fit follows the sloping sides to the
+    /// true corners, where the bounding rectangle cuts straight across them.
+    #[test]
+    fn a_perspective_sheet_gets_its_true_corners_not_the_bounding_rectangle() {
+        let (w, h) = (600u32, 800u32);
+        let mut img = RgbImage::new(w, h);
+        let (tl, tr, br, bl) = ([120.0, 80.0], [480.0, 80.0], [560.0, 720.0], [40.0, 720.0]);
+        for (x, y, p) in img.enumerate_pixels_mut() {
+            let (fx, fy) = (x as f64 + 0.5, y as f64 + 0.5);
+            let t = (fy - tl[1]) / (bl[1] - tl[1]);
+            let xl = tl[0] + t * (bl[0] - tl[0]);
+            let xr = tr[0] + t * (br[0] - tr[0]);
+            let inside = fy >= tl[1] && fy <= bl[1] && fx >= xl && fx <= xr;
+            *p = if inside {
+                image::Rgb([250, 250, 250])
+            } else {
+                image::Rgb([60, 45, 30])
+            };
+        }
+        let quad = detect_corners(&img).expect("sheet found");
+        for t in [tl, tr, br, bl] {
+            let d = quad
+                .iter()
+                .map(|c| ((c[0] - t[0]).powi(2) + (c[1] - t[1]).powi(2)).sqrt())
+                .fold(f64::INFINITY, f64::min);
+            assert!(d < 4.0, "corner {t:?} is {d:.1} px from the quad {quad:?}");
+        }
     }
 
     #[test]
