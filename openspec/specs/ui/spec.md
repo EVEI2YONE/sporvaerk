@@ -490,36 +490,6 @@ outline, which the edit replaced.
 - **WHEN** a ring is edited, saved and turned into a tool
 - **THEN** the tool's outline is the edited ring, point for point
 
-### Requirement: The home page drops a photo straight into a traced outline
-
-The Home step MUST show a photo drop zone (click, drag and drop, or the upload button) that
-uploads the photo and, when the API's answer carries detected corners and a sheet name,
-MUST scale the sheet and then trace the outline with no further click before presenting the
-trace step. When no sheet was detected the trace step MUST open asking for the scale.
-
-#### Scenario: A photo with a detected sheet lands on a traced outline
-
-- **WHEN** a photo of a tool on A4 paper is dropped on the Home uploader
-- **THEN** the UI posts the photo, then `/sheet` with the detected corners, then `/trace`, and
-  the trace step shows the traced result with no click in between
-
-#### Scenario: A photo without a sheet asks for the corners
-
-- **WHEN** a photo with no detected sheet is dropped
-- **THEN** the UI uploads it and opens the trace step at the scale step, and no `/trace`
-  request is made until the scale is set
-
-### Requirement: The home page shows the stages while the photo is processed
-
-While the drop is running the uploader MUST list the stages (reading, finding the sheet,
-scaling, tracing, done) in that order and mark the one in progress, then clear the list.
-
-#### Scenario: The stages show what is happening
-
-- **WHEN** the auto path is running
-- **THEN** the uploader marks reading, finding the sheet, scaling and tracing in order, and
-  the strip is gone once the trace step has taken over
-
 ### Requirement: The home page is the tool library
 
 The Home step MUST list the stored tools as cards, each showing the tool's outline drawn from
@@ -565,3 +535,21 @@ variables rather than literal colours.
 
 - **WHEN** `nix build .#checks.x86_64-linux.ui-build` runs
 - **THEN** the built CSS contains `--accent: #3b9ece` and the bundle contains the Home copy
+
+### Requirement: The home page only uploads the photo
+
+The Home step MUST upload the dropped photo and open the Scale & trace step with the detected
+paper corners seeded, and MUST NOT post a scale or a trace request until the user confirms the
+scale.
+
+#### Scenario: A photo lands on the scale step, untraced
+
+- **WHEN** a photo of a tool on A4 paper is dropped on the Home uploader
+- **THEN** the UI posts only the photo, opens the trace step on the paper corners view with the
+  detected corners placed, and no `/sheet` or `/trace` request is made
+
+#### Scenario: Confirming the corners starts the trace
+
+- **WHEN** the user clicks Apply paper scale
+- **THEN** the UI posts `/sheet` with the corners and then `/trace`, and shows the traced
+  result
