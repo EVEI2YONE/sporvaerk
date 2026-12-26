@@ -5,6 +5,7 @@ import {
   MIN_ZOOM,
   clampPan,
   clampZoom,
+  contentBoxOf,
   HANDLE_SCREEN_PX,
   handleRadius,
   imageLength,
@@ -122,6 +123,20 @@ describe('nudgeDelta', () => {
     expect(nudgeDelta('ArrowDown', 1)).toEqual({ dx: 0, dy: 1 });
     expect(nudgeDelta('a', 1)).toBe(null);
     expect(nudgeDelta('Enter', 1)).toBe(null);
+  });
+});
+
+describe('contentBoxOf', () => {
+  it('drops the border from the box the stage covers', () => {
+    // a 792 x 1120 border box with a 1 px border: 790 x 1118 of content, inset by 1 px
+    const b = contentBoxOf({ left: 27, top: 226, width: 792, height: 1120 }, 1, 1, 790, 1118);
+    expect(b).toEqual({ left: 28, top: 227, width: 790, height: 1118 });
+  });
+
+  it('falls back to the border box before the client box is measured', () => {
+    const b = contentBoxOf({ left: 0, top: 0, width: 600, height: 800 }, 1, 1, 0, 0);
+    expect(b.width).toBe(600);
+    expect(b.height).toBe(800);
   });
 });
 

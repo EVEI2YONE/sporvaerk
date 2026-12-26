@@ -88,6 +88,34 @@ export function panBy(
   return clampPan({ scale: v.scale, tx: v.tx + dx, ty: v.ty + dy }, width, height);
 }
 
+/** A box in viewport CSS pixels: where it starts and how big it is. */
+export interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The box an element's content actually covers, from its border box and its border/client
+ * metrics. The stage sits inside the wrap's border, so pointer positions must be measured from
+ * the padding box: measuring from the border box shifted every drag by the border's width.
+ */
+export function contentBoxOf(
+  rect: { left: number; top: number; width: number; height: number },
+  borderLeft: number,
+  borderTop: number,
+  clientWidth: number,
+  clientHeight: number,
+): Box {
+  return {
+    left: rect.left + borderLeft,
+    top: rect.top + borderTop,
+    width: clientWidth > 0 ? clientWidth : rect.width,
+    height: clientHeight > 0 ? clientHeight : rect.height,
+  };
+}
+
 /** A wrap-relative CSS pointer position → image pixels. */
 export function toImagePoint(
   v: ZoomState,
