@@ -151,7 +151,7 @@
 </script>
 
 <section class="step">
-  <h2>Step 3 · Bin &amp; 3D</h2>
+  <h2>Bin &amp; 3D</h2>
 
   {#if !tool}
     {#if candidate}

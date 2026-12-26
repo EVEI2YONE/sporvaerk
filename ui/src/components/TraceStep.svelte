@@ -31,6 +31,7 @@
     undo,
     type History,
   } from '../lib/history';
+  import { outlineSummary, scaleSummary, traceSummaryLine } from '../lib/summary';
   import {
     IDENTITY,
     ZOOM_STEP,
@@ -71,6 +72,7 @@
     onsmooth,
     onsymmetry,
     onoutline,
+    oncontinue,
   }: {
     uploaded: Uploaded | null;
     session: TraceSession | null;
@@ -98,6 +100,8 @@
     onsymmetry: (on: boolean) => void;
     /** Save a hand-edited ring (the frame TracedOutline.points uses); true on success. */
     onoutline: (points: Point[]) => Promise<boolean>;
+    /** Hand the picked outline on to the bin view. */
+    oncontinue: () => void;
   } = $props();
 
   type Mode = 'sheet' | 'reference';
@@ -737,7 +741,6 @@
 </script>
 
 <section class="step">
-  <h2>Step 2 · Scale &amp; trace</h2>
   {#if !uploaded || !photoUrl}
     <p class="muted">Upload a photo first.</p>
   {:else}
@@ -1027,140 +1030,181 @@
       </div>
 
       <div class="controls">
-        {#if mode === 'sheet'}
-          <label for="paper">Sheet size</label>
-          <select id="paper" bind:value={paper} data-testid="paper-select">
-            {#each PAPERS as p (p.id)}
-              <option value={p.id}>{p.label}</option>
-            {/each}
-          </select>
-          <p class="muted small">
-            {uploaded.paper
-              ? `Detected: ${uploaded.paper.toUpperCase()}. Drag the four corners onto the sheet's corners.`
-              : 'No sheet detected — drag the four corners onto the sheet, or use the caliper measure.'}
-          </p>
-          <button class="primary" onclick={applySheet} disabled={busy || tracing || corners.length !== 4} data-testid="apply-sheet">
-            {tracing ? 'Scaling & tracing…' : 'Apply paper scale'}
-          </button>
-        {:else}
-          <label for="ref-length">Measured length (mm)</label>
-          <input id="ref-length" bind:value={refLength} inputmode="decimal" data-testid="ref-length" />
-          <p class="muted small">Drag the two handles onto the ends of the part you measured with a caliper.</p>
-          <p class="span" data-testid="ref-span">
-            {#if refSpan !== null}
-              {refSpan.toFixed(1)} px between the handles
+        <details class="sec" open={mmPerPx === null}>
+          <summary>
+            <span class="sec-name">Scale</span>
+            <span class="sec-val" data-testid="summary-scale">
+              {scaleSummary(mmPerPx, session?.sheet ?? null, session?.mode ?? null)}
+            </span>
+          </summary>
+          <div class="sec-body">
+            {#if mode === 'sheet'}
+              <label for="paper">Sheet size</label>
+              <select id="paper" bind:value={paper} data-testid="paper-select">
+                {#each PAPERS as p (p.id)}
+                  <option value={p.id}>{p.label}</option>
+                {/each}
+              </select>
+              <p class="muted small">
+                {uploaded.paper
+                  ? `Detected: ${uploaded.paper.toUpperCase()}. Drag the four corners onto the sheet's corners.`
+                  : 'No sheet detected — drag the four corners onto the sheet, or use the caliper measure.'}
+              </p>
+              <button class="primary" onclick={applySheet} disabled={busy || tracing || corners.length !== 4} data-testid="apply-sheet">
+                {tracing ? 'Scaling & tracing…' : 'Apply paper scale'}
+              </button>
             {:else}
-              no span yet
+              <label for="ref-length">Measured length (mm)</label>
+              <input id="ref-length" bind:value={refLength} inputmode="decimal" data-testid="ref-length" />
+              <p class="muted small">Drag the two handles onto the ends of the part you measured with a caliper.</p>
+              <p class="span" data-testid="ref-span">
+                {#if refSpan !== null}
+                  {refSpan.toFixed(1)} px between the handles
+                {:else}
+                  no span yet
+                {/if}
+              </p>
+              <button class="primary" onclick={applyReference} disabled={busy || tracing || !refStart || !refEnd} data-testid="apply-reference">
+                {tracing ? 'Scaling & tracing…' : 'Apply caliper scale'}
+              </button>
             {/if}
-          </p>
-          <button class="primary" onclick={applyReference} disabled={busy || tracing || !refStart || !refEnd} data-testid="apply-reference">
-            {tracing ? 'Scaling & tracing…' : 'Apply caliper scale'}
-          </button>
-        {/if}
 
-        <p class="scale" data-testid="mm-per-px">
-          {#if mmPerPx !== null}
-            Scale set: {mmPerPx.toFixed(4)} mm/px
-            {#if session?.mode === 'sheet' && session.sheet}· {session.sheet.toUpperCase()}{/if}
-          {:else}
-            Not scaled yet
-          {/if}
-        </p>
-
-        <hr />
-
-        <label for="model">Trace model</label>
-        <select id="model" value={model} onchange={(e) => onmodel(e.currentTarget.value)} data-testid="model-select">
-          {#each MODELS as m (m.id)}
-            <option value={m.id}>{m.label}</option>
-          {/each}
-        </select>
-        <button
-          class="primary"
-          onclick={() => ontrace(model)}
-          disabled={busy || tracing || !scaled}
-          data-testid="run-trace"
-        >
-          {tracing ? 'Tracing…' : traced ? 'Trace again' : 'Trace the tool'}
-        </button>
-        {#if !scaled}
-          <p class="muted small">Confirm the paper corners (or the caliper measure) — that starts the trace.</p>
-        {/if}
-
-        {#if traced}
-          <p class="trace-status" data-testid="trace-status">
-            {traced.model} · {outlineCount} candidate{outlineCount === 1 ? '' : 's'}
-            {#if traceMs !== null}· {formatSeconds(traceMs)}{/if}
-          </p>
-          <div class="smoothing">
-            <label for="smooth-level">
-              Outline smoothing
-              <span class="value" data-testid="smooth-level-value">{smoothLevelLabel(sliderLevel)}</span>
-            </label>
-            <input
-              id="smooth-level"
-              type="range"
-              min="0"
-              max="1"
-              step="0.05"
-              value={sliderLevel}
-              disabled={smoothing}
-              oninput={onSliderInput}
-              onchange={onSliderChange}
-              data-testid="smooth-level"
-            />
-            <p class="muted small">
-              0 keeps every corner the mask gave; 1 rounds the outline most. The cut follows this
-              outline, so calibrate it here.
+            <p class="scale" data-testid="mm-per-px">
+              {#if mmPerPx !== null}
+                Scale set: {mmPerPx.toFixed(4)} mm/px
+                {#if session?.mode === 'sheet' && session.sheet}· {session.sheet.toUpperCase()}{/if}
+              {:else}
+                Not scaled yet
+              {/if}
             </p>
           </div>
-          <label class="check">
-            <input
-              type="checkbox"
-              checked={symmetrize}
-              disabled={smoothing}
-              onchange={(e) => onsymmetry(e.currentTarget.checked)}
-              data-testid="symmetrize"
-            /> enforce symmetry
-            {#if symmetrize && chosenSymmetry}
-              <span class="muted small symmetry-score" data-testid="symmetry-score">
-                symmetry {symmetryPercent(chosenSymmetry.score)}
-              </span>
-            {/if}
-          </label>
-          <p class="muted small">
-            for a symmetric tool (pliers, scissors, wrenches): fits the mirror axis, averages the
-            two halves and mirrors them. One-sided details are smoothed away.
-          </p>
-          {#if maskUrl}
-            <label class="check">
-              <input type="checkbox" bind:checked={showMask} data-testid="mask-toggle" /> show the mask overlay
-            </label>
-          {/if}
-          <div class="candidates" bind:this={listEl}>
-            <span class="group-label">Pick the tool outline</span>
-            <ul>
-              {#each traced.outlines as o, i (i)}
-                <li>
-                  <button
-                    class={picked === i ? 'active' : ''}
-                    onclick={() => onpick(i)}
-                    data-testid="candidate-{i}"
-                  >
-                    <span>{o.width_mm.toFixed(1)} × {o.height_mm.toFixed(1)} mm</span>
-                    <span class="muted">
-                      {o.points.length} pts{o.holes.length > 0 ? ` · ${o.holes.length} hole(s)` : ''}
-                    </span>
-                  </button>
-                </li>
-              {:else}
-                <li class="muted">The model found nothing — try the other model.</li>
+        </details>
+
+        <details class="sec" open={mmPerPx !== null && !traced}>
+          <summary>
+            <span class="sec-name">Trace</span>
+            <span class="sec-val" data-testid="summary-trace">
+              {traceSummaryLine(traced, scaled)}
+            </span>
+          </summary>
+          <div class="sec-body">
+            <label for="model">Trace model</label>
+            <select id="model" value={model} onchange={(e) => onmodel(e.currentTarget.value)} data-testid="model-select">
+              {#each MODELS as m (m.id)}
+                <option value={m.id}>{m.label}</option>
               {/each}
-            </ul>
+            </select>
+            <button
+              class="primary"
+              onclick={() => ontrace(model)}
+              disabled={busy || tracing || !scaled}
+              data-testid="run-trace"
+            >
+              {tracing ? 'Tracing…' : traced ? 'Trace again' : 'Trace the tool'}
+            </button>
+            {#if !scaled}
+              <p class="muted small">Confirm the paper corners (or the caliper measure) — that starts the trace.</p>
+            {/if}
+            {#if traced}
+              <p class="trace-status" data-testid="trace-status">
+                {traced.model} · {outlineCount} candidate{outlineCount === 1 ? '' : 's'}
+                {#if traceMs !== null}· {formatSeconds(traceMs)}{/if}
+              </p>
+            {/if}
+            {#if error}
+              <p class="error" role="alert">{error}</p>
+            {/if}
           </div>
-        {/if}
-        {#if error}
-          <p class="error" role="alert">{error}</p>
+        </details>
+
+        <details class="sec" open={traced !== null}>
+          <summary>
+            <span class="sec-name">Outline</span>
+            <span class="sec-val" data-testid="summary-outline">
+              {outlineSummary(pickedOutline, traced !== null)}
+            </span>
+          </summary>
+          <div class="sec-body">
+            {#if traced}
+              <div class="smoothing">
+                <label for="smooth-level">
+                  Outline smoothing
+                  <span class="value" data-testid="smooth-level-value">{smoothLevelLabel(sliderLevel)}</span>
+                </label>
+                <input
+                  id="smooth-level"
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={sliderLevel}
+                  disabled={smoothing}
+                  oninput={onSliderInput}
+                  onchange={onSliderChange}
+                  data-testid="smooth-level"
+                />
+                <p class="muted small">
+                  0 keeps every corner the mask gave; 1 rounds the outline most. The cut follows this
+                  outline, so calibrate it here.
+                </p>
+              </div>
+              <label class="check">
+                <input
+                  type="checkbox"
+                  checked={symmetrize}
+                  disabled={smoothing}
+                  onchange={(e) => onsymmetry(e.currentTarget.checked)}
+                  data-testid="symmetrize"
+                /> enforce symmetry
+                {#if symmetrize && chosenSymmetry}
+                  <span class="muted small symmetry-score" data-testid="symmetry-score">
+                    symmetry {symmetryPercent(chosenSymmetry.score)}
+                  </span>
+                {/if}
+              </label>
+              <p class="muted small">
+                for a symmetric tool (pliers, scissors, wrenches): fits the mirror axis, averages the
+                two halves and mirrors them. One-sided details are smoothed away.
+              </p>
+              {#if maskUrl}
+                <label class="check">
+                  <input type="checkbox" bind:checked={showMask} data-testid="mask-toggle" /> show the mask overlay
+                </label>
+              {/if}
+              <div class="candidates" bind:this={listEl}>
+                <span class="group-label">Pick the tool outline</span>
+                <ul>
+                  {#each traced.outlines as o, i (i)}
+                    <li>
+                      <button
+                        class={picked === i ? 'active' : ''}
+                        onclick={() => onpick(i)}
+                        data-testid="candidate-{i}"
+                      >
+                        <span>{o.width_mm.toFixed(1)} × {o.height_mm.toFixed(1)} mm</span>
+                        <span class="muted">
+                          {o.points.length} pts{o.holes.length > 0 ? ` · ${o.holes.length} hole(s)` : ''}
+                        </span>
+                      </button>
+                    </li>
+                  {:else}
+                    <li class="muted">The model found nothing — try the other model.</li>
+                  {/each}
+                </ul>
+              </div>
+            {:else}
+              <p class="muted small">
+                Set the scale, then the trace lands here: smoothing, symmetry, the mask toggle and the
+                outline candidates.
+              </p>
+            {/if}
+          </div>
+        </details>
+
+        {#if pickedOutline}
+          <div class="next-step">
+            <button class="primary" onclick={oncontinue} data-testid="to-bin">Continue to bin →</button>
+          </div>
         {/if}
       </div>
     </div>
@@ -1173,10 +1217,6 @@
     border-radius: 8px;
     padding: 1rem;
     background: var(--panel);
-  }
-  h2 {
-    margin: 0 0 0.5rem;
-    font-size: 1.05rem;
   }
   .muted {
     color: var(--muted);
@@ -1383,10 +1423,51 @@
     flex-direction: column;
     gap: 0.4rem;
   }
-  .controls hr {
-    border: none;
+  .sec {
     border-top: 1px solid var(--line);
-    margin: 0.5rem 0;
+    padding: 0.55rem 0 0.15rem;
+  }
+  .sec summary {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    cursor: pointer;
+    list-style: none;
+  }
+  .sec summary::-webkit-details-marker {
+    display: none;
+  }
+  .sec summary::before {
+    content: '▸';
+    color: var(--muted);
+    font-size: 0.7rem;
+  }
+  .sec[open] summary::before {
+    content: '▾';
+  }
+  .sec-name {
+    font-weight: 600;
+  }
+  .sec-val {
+    margin-left: auto;
+    color: var(--muted);
+    font-family: ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.78rem;
+    text-align: right;
+  }
+  .sec-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding-top: 0.55rem;
+  }
+  .next-step {
+    border-top: 1px solid var(--line);
+    padding-top: 0.6rem;
+    margin-top: 0.2rem;
+  }
+  .next-step button {
     width: 100%;
   }
   .controls select {

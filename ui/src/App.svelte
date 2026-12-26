@@ -20,14 +20,15 @@
     type TracedOutline,
     type Uploaded,
   } from './lib/api';
-  import { canJump, nextStep, prevStep, type FlowState, type Step } from './lib/flow';
   import { largestOutline } from './lib/trace';
   import { outlineBox } from './lib/outline';
-  import StepBar from './components/StepBar.svelte';
   import HomeStep from './components/HomeStep.svelte';
   import TraceStep from './components/TraceStep.svelte';
   import BinStep from './components/BinStep.svelte';
   import ToolDetail from './components/ToolDetail.svelte';
+
+  /** The single page's three views: the library, the trace workbench, the bin. */
+  type Step = 'home' | 'trace' | 'bin';
 
   let tools = $state<Tool[]>([]);
   let selectedId = $state<number | null>(null);
@@ -59,15 +60,6 @@
   let traceError = $state<string | null>(null);
 
   let selected = $derived(tools.find((t) => t.id === selectedId) ?? null);
-  let hasTool = $derived(selected !== null && selected.outline.length >= 3);
-
-  const flow = $derived<FlowState>({
-    step,
-    uploaded: uploaded !== null,
-    scaled: session?.mm_per_px != null,
-    traced: traced !== null,
-    hasTool,
-  });
 
   const correctedUrl = $derived(
     session && session.mm_per_px != null
@@ -103,18 +95,10 @@
     step = 'bin';
   }
 
-  function jump(to: Step) {
-    if (canJump(flow, to)) step = to;
-  }
-
-  function back() {
-    const to = prevStep(flow);
-    if (to) step = to;
-  }
-
-  function next() {
-    const to = nextStep(flow);
-    if (to) step = to;
+  /** The header brand returns to the home library, dropping the photo in play. */
+  function goHome() {
+    step = 'home';
+    uploaded = null;
   }
 
   /**
@@ -293,11 +277,12 @@
   />
 {:else}
   <header>
-    <h1>sporvaerk</h1>
+    <button class="brand" onclick={goHome} data-testid="brand-home" title="Home library">
+      <span class="mark" aria-hidden="true">◈</span>
+      <h1>sporvaerk</h1>
+    </button>
     <span class="muted">tool storage pipeline</span>
   </header>
-
-  <StepBar flow={flow} onjump={jump} onback={back} onnext={next} />
 
   {#if libraryError}
     <p class="error" role="alert">{libraryError}</p>
@@ -322,7 +307,10 @@
           <li class="muted">No tools yet.</li>
         {/each}
       </ul>
-        <button onclick={() => { step = 'home'; uploaded = null; }} data-testid="back-home">Home</button>
+        <button onclick={goHome} data-testid="back-home">Home</button>
+        {#if uploaded}
+          <button onclick={() => (step = 'trace')} data-testid="back-trace">← Back to trace</button>
+        {/if}
       </aside>
     {/if}
     <div class="stack">
@@ -351,6 +339,7 @@
           onsmooth={onsmooth}
           onsymmetry={onsymmetry}
           {onoutline}
+          oncontinue={() => (step = 'bin')}
         />
       {:else}
         <BinStep
@@ -384,6 +373,19 @@
   h1 {
     font-size: 1.05rem;
     margin: 0;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    color: var(--text);
+  }
+  .mark {
+    color: var(--accent);
   }
   .muted {
     color: var(--muted);

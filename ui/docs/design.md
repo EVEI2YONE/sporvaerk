@@ -11,11 +11,18 @@ an endpoint rather than the UI growing a second implementation.
 ## Shape
 
 ```
-App.svelte            header + layout; holds the tool list and the selected id
-  ToolLibrary.svelte  list + create form; emits the new tool
-  ToolDetail.svelte   a tool's stations and the profile form; emits the updated tool
-lib/api.ts            fetch wrappers: listTools, createTool, setThicknessProfile
-lib/stations.ts       parseStations, formatDepths — pure, unit-tested
+App.svelte              the shell: header brand (home), the trace view or the bin view with its library
+  HomeStep.svelte        the photo uploader and the tool library
+  TraceStep.svelte       the trace workbench: canvas over the photo/result, inspector sections Scale/Trace/Outline
+  BinStep.svelte         create the tool from the traced outline, the bin form and the 3D view
+  BinViewer.svelte       the 3D view of a generated STL (Threlte + three's STLLoader)
+  ToolDetail.svelte      a tool's stations and the profile form; emits the updated tool
+lib/api.ts              fetch wrappers: listTools, createTool, setThicknessProfile, the trace calls
+lib/zoom.ts             pure zoom/pan and content-box pointer mapping
+lib/edit.ts             pure outline point edits (move, add on an edge, delete, vertex hit test)
+lib/history.ts          undo/redo ring history
+lib/shortcuts.ts        the point editor's key table and matcher
+lib/trace.ts, outline.ts, stations.ts, home.ts   the remaining pure helpers
 ```
 
 The API base is the page origin. In production axum serves both the static assets and

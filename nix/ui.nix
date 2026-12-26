@@ -140,7 +140,7 @@ in
 
       installPhase = ''
         mkdir -p $out
-        echo "PASS vitest: parseStations, formatDepths, parseOutline, outlineBox, formatBinInfo, stepStates, nextStep, orderCorners, outlinePaths, viewPosition, fitDistance, orbitLimits, gridFor, traceSummary, sizeLabel, toolCardMeta, whenLabel, filterTools; svelte-check clean" > $out/result
+        echo "PASS vitest: parseStations, formatDepths, parseOutline, outlineBox, formatBinInfo, orderCorners, outlinePaths, viewPosition, fitDistance, orbitLimits, gridFor, traceSummary, sizeLabel, toolCardMeta, whenLabel, filterTools, scaleSummary, traceSummaryLine, outlineSummary; svelte-check clean" > $out/result
       '';
     };
 
@@ -157,8 +157,6 @@ in
       grep -rq "/api/tools" ${ui}/assets/*.js
       grep -rq "/outline" ${ui}/assets/*.js
       grep -rq "/api/traces" ${ui}/assets/*.js
-      grep -rq "Scale & trace" ${ui}/assets/*.js
-      grep -rq "Bin & 3D" ${ui}/assets/*.js
       grep -rq "Apply paper scale" ${ui}/assets/*.js
       grep -rq "Caliper measure" ${ui}/assets/*.js
       grep -rq "Generate bin" ${ui}/assets/*.js
