@@ -458,9 +458,7 @@ With the editor on, each vertex MUST be a draggable handle in the corrected phot
 
 ### Requirement: A point is added on the nearest edge
 
-In Add mode a click on or near the ring MUST insert a point on the edge nearest the click,
-clamped to the edge, and the ring's order MUST keep the new point between that edge's two
-vertices. A click farther than the handle reach MUST change nothing.
+In Add mode the editor MUST mark the midpoint of every edge with a smaller suggestion dot, and a click on or near the ring MUST insert a point on the edge nearest the click, keeping the new point between that edge's two vertices; a click beyond the handle reach MUST change nothing. Nodes MUST read by colour: neutral slate for existing vertices, green for a switchable suggestion, red in Remove mode.
 
 #### Scenario: A point is added on the nearest edge
 
@@ -471,6 +469,26 @@ vertices. A click farther than the handle reach MUST change nothing.
 
 - **WHEN** the user clicks the middle of the photo in Add mode
 - **THEN** the ring is unchanged
+
+#### Scenario: Add mode marks every edge midpoint with a green suggestion
+
+- **WHEN** the editor is on and the user presses `A` with a 49-point ring
+- **THEN** 49 midpoint dots appear, each at the midpoint of its edge, smaller than the vertex
+  nodes and filled `#22c55e`; a dot is a suggestion only (`pointer-events: none`) and the
+  ring is unchanged; in Move or Remove mode no midpoint dot is drawn
+
+#### Scenario: Clicking a suggestion dot inserts at that midpoint
+
+- **WHEN** the user clicks a green midpoint dot in Add mode
+- **THEN** a point lands exactly at that midpoint, between its two vertices, and the point
+  count goes up by one
+
+#### Scenario: The node colours say what each mode can do
+
+- **WHEN** the editor is on with a neutral `--node` vertex fill
+- **THEN** Move mode shows neutral slate vertices, Remove mode shows them red
+  (`#ef4444`), and a selected vertex is the lighter neutral with the accent ring — no yellow
+  (`#ffb74d` / `#ffd38a`) remains on any editable node
 
 ### Requirement: Saving an edit stores the ring without re-tracing
 
