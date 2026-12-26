@@ -758,12 +758,8 @@
     <div class="grid">
       <div class="pane">
         <div class="toolbar">
-          <div class="modes">
-            {#if traced && correctedUrl}
-              <button class="view-toggle" onclick={toggleView} data-testid="scale-view-toggle">
-                {scaleViewLabel(view)}
-              </button>
-            {:else}
+          {#if !(traced && correctedUrl)}
+            <div class="modes">
               <button class={mode === 'sheet' ? 'active' : ''} onclick={() => (mode = 'sheet')} data-testid="mode-sheet">
                 Paper corners
               </button>
@@ -774,8 +770,8 @@
               >
                 Caliper measure
               </button>
-            {/if}
-          </div>
+            </div>
+          {/if}
           <div class="zoom">
             <button onclick={zoomOut} disabled={zoom.scale <= 0.5} title="Zoom out" data-testid="zoom-out">−</button>
             <span class="zoom-level" data-testid="zoom-level">{zoomPercent}%</span>
@@ -1028,6 +1024,19 @@
             <span class="sec-val" data-testid="summary-scale">
               {scaleSummary(mmPerPx, session?.sheet ?? null, session?.mode ?? null)}
             </span>
+            {#if traced && correctedUrl}
+              <button
+                class="sec-action"
+                onclick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  toggleView();
+                }}
+                data-testid="scale-view-toggle"
+              >
+                {scaleViewLabel(view)}
+              </button>
+            {/if}
           </summary>
           <div class="sec-body">
             {#if mode === 'sheet'}
@@ -1289,6 +1298,10 @@
     align-items: center;
     gap: 0.4rem;
   }
+  /* The toolbar's only child post-trace: keep the zoom cluster at the right edge. */
+  .zoom {
+    margin-left: auto;
+  }
   .modes button.active {
     border-color: var(--accent);
     color: var(--accent);
@@ -1477,6 +1490,15 @@
     flex-direction: column;
     gap: 0.4rem;
     padding-top: 0.55rem;
+  }
+  /* A quiet section-level action in the summary row; the click must not also toggle the
+     <details> (preventDefault + stopPropagation on the button's handler). */
+  .sec-action {
+    flex: none;
+    padding: 0.1rem 0.45rem;
+    font-size: 0.74rem;
+    line-height: 1.3;
+    white-space: nowrap;
   }
   .dirty-note {
     margin: 0.3rem 0 0;

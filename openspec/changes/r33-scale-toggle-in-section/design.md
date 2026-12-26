@@ -1,0 +1,9 @@
+# Design — r33-scale-toggle-in-section
+
+| # | Decision | Options rejected | Falsifier / measurement |
+| --- | --- | --- | --- |
+| 1 | The view control sits in the Scale **summary row** (`details.sec > summary`), beside the resolved value | In the `<details>` body — the section is closed in the result view (`open={mmPerPx === null \|\| view === 'photo'}`), so the control would be unreachable exactly when it is needed; opening the section in both views would crowd out Outline | browser post-trace: `detailsOpen=false` while the toggle is visible in the summary and its label reads "Adjust the scale" |
+| 2 | Click guarded with `preventDefault()` + `stopPropagation()` on the button's handler | Letting the summary toggle fire too (the click would both flip the view and collapse the section) | browser: a capture listener saw `defaultPrevented=true`, `photo-wrap` shown, and the Scale details open (the bound `open` state moved with the view); clicking the summary text alone still toggles the details (`before false → after true`) |
+| 3 | Post-trace the toolbar renders no `.modes` div at all; `.zoom` gets `margin-left: auto` so it stays at the right edge | Leaving an empty flex child; `justify-content: space-between` with a lone `.zoom` (it jumps to the left) | browser post-trace: `.modes` absent, `.toolbar` buttons `["−", "+", "Fit"]`, zoom cluster offset from the pane's right edge `0` px |
+| 4 | The pre-scale Paper corners / Caliper measure pair stays in the toolbar | Moving it into the Scale section too | only the post-trace lone button was the complaint; the pair is a genuine mode choice and still renders pre-scale: `["Paper corners", "Caliper measure"]` |
+| 5 | `.view-toggle` / `.sec-toggle` styles removed; one `.sec-action` quiet style for the summary button | Keeping the unstyled global-button look | `grep -n 'view-toggle\|sec-toggle' ui/src/components/TraceStep.svelte` → no markup hits (the `scale-view-toggle` test id is unchanged) |

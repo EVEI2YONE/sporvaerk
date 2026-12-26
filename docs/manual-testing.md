@@ -54,9 +54,10 @@ size). There is no step bar; the brand in the header returns to the home library
    in the chosen model — **BiRefNet lite** (most accurate, ~7 s) or **ISNet** (fast, ~0.4 s) —
    so there is no separate trace click; **Trace again** re-runs it (e.g. after switching model).
 3. The result view shows the rectified sheet with the **traced mask washed over the photo** in
-   the accent colour and each candidate outline drawn on top. The canvas toolbar has one
-   quiet view control: **Adjust the scale** (it reads **← Back to the traced result** when
-   pressed), which shows the corner handles again with their own zoom and pan intact. The
+   the accent colour and each candidate outline drawn on top. The **Scale** section's summary
+   carries a quiet **Adjust the scale** control (it reads **← Back to the traced result** when
+   pressed), which shows the corner handles again with their own zoom and pan intact; the
+   canvas toolbar holds only the zoom controls after a trace. The
    **show the mask overlay** checkbox hides the wash to read the outline alone. With more
    than one candidate the **Outline** section lists them with a check mark on the picked
    row; with exactly one candidate no picker is shown. With an outline picked, the inspector
