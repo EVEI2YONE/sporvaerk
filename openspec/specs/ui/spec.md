@@ -419,12 +419,7 @@ setting.
 
 ### Requirement: The trace step offers an outline point editor
 
-Once an outline is picked the inspector MUST end in one action row — "Edit outline points"
-beside "Continue to bin →", never in the canvas toolbar. With the editor on, each vertex MUST
-be a draggable handle in the corrected photo's millimetres, sized in CSS pixels, and the row
-MUST read "Done" and "Save outline" (Save disabled until a point moves). The editor MUST offer
-Move, Add and Remove modes, Undo, Redo, Reset and ?, and refuse removal below
-`MIN_OUTLINE_POINTS`.
+With the editor on, each vertex MUST be a draggable handle in the corrected photo's millimetres, sized in CSS pixels, and the row MUST read "Done" and "Save outline". The editor's controls MUST be a dock centred over the canvas: one row of buttons, each with an icon, a label and its key badge visible without hovering, grouped modes / history / utility, the active one lit; it MUST offer Move, Add point, Remove point, Undo, Redo, Reset and ? (Keys), and refuse removal below `MIN_OUTLINE_POINTS`.
 
 #### Scenario: The editor shows a handle per vertex
 
@@ -447,6 +442,19 @@ Move, Add and Remove modes, Undo, Redo, Reset and ?, and refuse removal below
 - **WHEN** the point editor is off and an outline is picked
 - **THEN** the element with test id `outline-edit-toggle` is inside the inspector's controls
   column and not inside the canvas pane
+
+#### Scenario: The dock is one centred row with every key visible
+
+- **WHEN** the point editor is on at 1280 × 800
+- **THEN** one toolbar dock sits centred over the canvas (zero offset from the pane's centre),
+  its seven buttons share one row, each carries an icon, and the mode buttons show the key
+  badges `V`, `A`, `X` so no shortcut needs hovering to be discovered
+
+#### Scenario: The mode keys light the dock's buttons
+
+- **WHEN** the editor is on and the user presses `A`, then `V`
+- **THEN** the Add point button is lit and pressed, then the Move button is, and the buttons
+  carry `aria-keyshortcuts` (`A`, `V`, `X`, `Control+Z`, `Control+Shift+Z`, `?`)
 
 ### Requirement: A point is added on the nearest edge
 
