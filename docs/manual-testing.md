@@ -80,15 +80,12 @@ tool's own frame (centred on the tool), with the legacy scale factor already app
 | `legacy-120x20` | 119.6 × 19.5 mm | 115 |
 | `legacy-98x66` | 98.4 × 67.3 mm | 224 |
 
-Seed a fresh database through the API (it is the same POST the UI's create form makes):
+Seed a fresh database through the API (the same `POST /api/tools` the trace step makes):
 
 ```bash
 nix run .#demo-seed -- http://127.0.0.1:8787
 # seeded legacy-104x17 → 3 tools
 ```
-
-Or make a tool by hand in the UI: **Add a tool**, tick **use a sample outline**, pick one.
-Then edit its outline in the **Outline** box (see §4 for the shape) and press **Save outline**.
 
 ## 4. Generate a bin
 

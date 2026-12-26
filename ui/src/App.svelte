@@ -281,10 +281,6 @@
     }
   }
 
-  function oncreated(tool: Tool) {
-    upsert(tool);
-    selectTool(tool.id);
-  }
 </script>
 
 {#if step === 'home' && !uploaded}
@@ -294,7 +290,6 @@
     error={photoError}
     onfile={onfile}
     onopen={selectTool}
-    {oncreated}
   />
 {:else}
   <header>

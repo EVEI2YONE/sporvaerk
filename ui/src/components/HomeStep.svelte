@@ -2,7 +2,6 @@
   import type { Tool } from '../lib/api';
   import { filterTools, toolCardMeta } from '../lib/home';
   import ToolThumb from './ToolThumb.svelte';
-  import ToolForm from './ToolForm.svelte';
 
   let {
     tools,
@@ -10,21 +9,18 @@
     error,
     onfile,
     onopen,
-    oncreated,
   }: {
     tools: Tool[];
     busy: boolean;
     error: string | null;
     onfile: (file: File) => void;
     onopen: (id: number) => void;
-    oncreated: (tool: Tool) => void;
   } = $props();
 
   let over = $state(false);
   let inputEl = $state<HTMLInputElement | undefined>();
   let query = $state('');
   let sort = $state<'recent' | 'name'>('recent');
-  let adding = $state(false);
 
   const visible = $derived.by(() => {
     const list = filterTools(tools, query);
@@ -127,9 +123,6 @@
           >
             {busy ? 'Working…' : 'Upload photo'}
           </button>
-          <button type="button" onclick={() => (adding = !adding)} data-testid="add-by-hand">
-            Add a tool by hand
-          </button>
         </div>
 
         {#if error}
@@ -137,16 +130,6 @@
         {/if}
       </div>
     </section>
-
-    {#if adding}
-      <ToolForm
-        oncreated={(t) => {
-          adding = false;
-          oncreated(t);
-        }}
-        oncancel={() => (adding = false)}
-      />
-    {/if}
 
     <section class="tools">
       <div class="sec-head">

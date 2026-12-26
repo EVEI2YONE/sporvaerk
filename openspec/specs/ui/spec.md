@@ -102,9 +102,9 @@ the same mesh in 3D. It MUST NOT compute any of those values itself.
 
 ### Requirement: The UI ships sample outlines and a seeded demo path
 
-The UI MUST carry real traced sample outlines (millimetres, the tool's frame) that the
-create form can use, and the flake MUST expose `nix run .#demo-seed` (posting them through
-the API) and `nix run .#serve` (the binary with the built SPA, flags forwarded).
+The UI MUST carry the traced sample outlines (millimetres, the tool's frame) as fixtures for
+the demo seed, and the flake MUST expose `nix run .#demo-seed` (posting them through the API)
+and `nix run .#serve` (the binary with the built SPA, flags forwarded).
 
 #### Scenario: Seed and serve
 
@@ -508,22 +508,6 @@ card is chosen. With no tools it MUST say so and point at the uploader.
 - **WHEN** the user types part of a tool's name in the filter
 - **THEN** only the tools whose name contains it, case-insensitively, are shown, and a query
   that matches nothing says so
-
-### Requirement: A tool can be added by hand from the home page
-
-The Home step MUST offer "Add a tool by hand", opening a form for the name, the thickness and
-an optional sample outline. Submitting MUST create the tool through `POST /api/tools`; an
-empty name MUST show an error and create nothing.
-
-#### Scenario: A tool is added by hand
-
-- **WHEN** the user opens "Add a tool by hand", types a name and submits
-- **THEN** `POST /api/tools` creates it, the card list includes it, and its bin step opens
-
-#### Scenario: A name is required
-
-- **WHEN** the form is submitted with an empty name
-- **THEN** an error says a name is required and no tool is created
 
 ### Requirement: The home page's colours come from one token set
 

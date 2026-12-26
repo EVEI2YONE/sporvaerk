@@ -151,7 +151,6 @@ in
       test -d ${ui}/assets
       grep -q "<title>sporvaerk</title>" ${ui}/index.html
       grep -Fq "Drop a photo of your tools" ${ui}/assets/*.js
-      grep -Fq "Add a tool by hand" ${ui}/assets/*.js
       grep -Fq "Upload photo" ${ui}/assets/*.js
       grep -Fq "No tools yet" ${ui}/assets/*.js
       grep -rq -- "--accent: #3b9ece" ${ui}/assets/*.css
