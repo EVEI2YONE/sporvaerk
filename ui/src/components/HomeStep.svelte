@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Tool } from '../lib/api';
-  import { STAGES, filterTools, stageIndex, toolCardMeta, type Stage } from '../lib/home';
+  import { filterTools, toolCardMeta } from '../lib/home';
   import ToolThumb from './ToolThumb.svelte';
   import ToolForm from './ToolForm.svelte';
 
@@ -8,7 +8,6 @@
     tools,
     busy,
     error,
-    stage,
     onfile,
     onopen,
     oncreated,
@@ -16,7 +15,6 @@
     tools: Tool[];
     busy: boolean;
     error: string | null;
-    stage: Stage;
     onfile: (file: File) => void;
     onopen: (id: number) => void;
     oncreated: (tool: Tool) => void;
@@ -28,8 +26,6 @@
   let sort = $state<'recent' | 'name'>('recent');
   let adding = $state(false);
 
-  const running = $derived(stage !== 'idle' && stage !== 'done');
-  const current = $derived(stageIndex(stage));
   const visible = $derived.by(() => {
     const list = filterTools(tools, query);
     return sort === 'name' ? [...list].sort((a, b) => a.name.localeCompare(b.name)) : list;
@@ -113,8 +109,8 @@
       <div class="copy">
         <h1>Drop a photo of your tools</h1>
         <p class="lead">
-          Put the tools on a sheet of paper and take a photo straight down. The sheet is found,
-          scaled and traced automatically — you only step in if something looks off.
+          Put the tools on a sheet of paper and take a photo straight down. The sheet corners
+          are found for you; confirm the scale, then the tool is traced.
         </p>
         <ul class="tips">
           <li>A4, Letter, A3 or Tabloid paper, all four corners in frame</li>
@@ -136,19 +132,6 @@
           </button>
         </div>
 
-        {#if busy || stage !== 'idle'}
-          <ol class="stages" data-testid="upload-stages">
-            {#each STAGES as s, i (s.id)}
-              <li
-                class={i < current || stage === 'done' ? 'done' : i === current ? 'now' : ''}
-                data-testid="stage-{s.id}"
-              >
-                <span class="dot"></span>
-                <span class="label">{s.label}</span>
-              </li>
-            {/each}
-          </ol>
-        {/if}
         {#if error}
           <p class="error" role="alert">{error}</p>
         {/if}
@@ -349,49 +332,6 @@
   }
   .big {
     padding: 0.52rem 1.25rem;
-  }
-  .stages {
-    list-style: none;
-    padding: 0;
-    margin: 0.8rem 0 0;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-  }
-  .stages li {
-    display: flex;
-    align-items: center;
-    gap: 0.35rem;
-    font-size: 0.78rem;
-    color: var(--dim);
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    padding: 0.15rem 0.55rem;
-  }
-  .stages .dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--line-2);
-  }
-  .stages li.now {
-    color: var(--accent);
-    border-color: var(--accent);
-  }
-  .stages li.now .dot {
-    background: var(--accent);
-    animation: pulse 1s ease-in-out infinite;
-  }
-  .stages li.done {
-    color: var(--muted);
-  }
-  .stages li.done .dot {
-    background: var(--accent);
-  }
-  @keyframes pulse {
-    50% {
-      opacity: 0.25;
-    }
   }
   .error {
     color: var(--danger);

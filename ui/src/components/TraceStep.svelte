@@ -401,7 +401,7 @@
     const ordered = orderCorners(corners);
     corners = ordered;
     view = 'photo';
-    // Confirming the scale also starts the trace: one confirmation, then the mask arrives.
+    // Confirming the scale starts the trace: the scale posts first, then `/trace`.
     onsheet(cornersToPairs(ordered), paper);
   }
 
@@ -889,9 +889,7 @@
           {tracing ? 'Tracing…' : traced ? 'Trace again' : 'Trace the tool'}
         </button>
         {#if !scaled}
-          <p class="muted small">Set the scale first — the trace starts on its own.</p>
-        {:else if !traced && !tracing}
-          <p class="muted small">Apply the scale to start the trace automatically.</p>
+          <p class="muted small">Confirm the paper corners (or the caliper measure) — that starts the trace.</p>
         {/if}
 
         {#if traced}

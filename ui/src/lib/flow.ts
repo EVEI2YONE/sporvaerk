@@ -1,7 +1,7 @@
 // The three-step workflow as a pure state machine: which chip is current, what to do next.
 //
-// Step 1 is the Home page: the photo uploader and the tool library. The uploader's own
-// stage machine lives in `home.ts`; this file only tracks which of the three pages you are on.
+// Step 1 is the Home page: the photo uploader and the tool library; this file only tracks
+// which of the three pages you are on.
 
 export type Step = 'home' | 'trace' | 'bin';
 

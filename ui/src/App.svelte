@@ -23,7 +23,6 @@
   import { canJump, nextStep, prevStep, type FlowState, type Step } from './lib/flow';
   import { largestOutline } from './lib/trace';
   import { outlineBox } from './lib/outline';
-  import { uploadPath, type Stage } from './lib/home';
   import StepBar from './components/StepBar.svelte';
   import HomeStep from './components/HomeStep.svelte';
   import TraceStep from './components/TraceStep.svelte';
@@ -44,8 +43,6 @@
   let traced = $state<Traced | null>(null);
   let picked = $state<number | null>(null);
   let autoBin = $state<BinResult | null>(null);
-  // What the home uploader is doing right now (its own small progress readout).
-  let stage = $state<Stage>('idle');
   // The trace model, and how long the last trace took (the API does not report it).
   let model = $state('birefnet-v2');
   // The outline smoothing level the traced ring is drawn (and cut) at; the backend's default
@@ -121,15 +118,14 @@
   }
 
   /**
-   * One drop of a photo runs the whole start of the flow: upload, and when the detector found
-   * the sheet, scale and trace it at once. Only a photo with no sheet stops on the trace step
-   * for the corners to be placed by hand.
+   * One drop of a photo uploads it and opens the trace step with the detected corners seeded.
+   * Nothing is scaled or traced until the user confirms the paper corners (or the caliper
+   * measure) on that step.
    */
   async function onfile(file: File) {
     busy = true;
     photoError = null;
     traceError = null;
-    stage = 'reading';
     try {
       if (photoUrl) URL.revokeObjectURL(photoUrl);
       const res = await uploadTrace(file);
@@ -140,29 +136,11 @@
       traced = null;
       picked = null;
       traceMs = null;
-
-      const path = uploadPath(res);
-      if (!path.corners || !path.paper) {
-        // no sheet found: the trace step asks for the scale, as before
-        step = 'trace';
-        stage = 'idle';
-        return;
-      }
-      stage = 'scale';
-      const scaled = await setTraceSheet(session.id, path.corners, path.paper);
-      session = scaled;
-      correctedRev += 1;
-      stage = 'trace';
-      await runTrace(session.id, model);
-      stage = 'done';
       step = 'trace';
-      // let the "Done" pill read for a moment before the trace screen takes over
-      await new Promise((r) => setTimeout(r, 350));
     } catch (e) {
       photoError = e instanceof Error ? e.message : String(e);
     } finally {
       busy = false;
-      if (stage !== 'idle') stage = 'idle';
     }
   }
 
@@ -314,7 +292,6 @@
     {tools}
     busy={busy}
     error={photoError}
-    {stage}
     onfile={onfile}
     onopen={selectTool}
     {oncreated}

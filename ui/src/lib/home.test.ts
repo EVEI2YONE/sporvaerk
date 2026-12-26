@@ -1,33 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Traced, TracedOutline, Uploaded } from './api';
-import {
-  STAGES,
-  filterTools,
-  sizeLabel,
-  stageIndex,
-  toolCardMeta,
-  traceSummary,
-  uploadPath,
-  whenLabel,
-} from './home';
-
-function uploaded(paper: string | null, corners: [number, number][] | null): Uploaded {
-  return {
-    trace: {
-      id: 1,
-      width: 100,
-      height: 100,
-      corners,
-      sheet: paper,
-      mode: paper ? 'sheet' : 'none',
-      reference: null,
-      mm_per_px: null,
-      outline: [],
-    },
-    paper,
-    papers: ['a4', 'letter'],
-  };
-}
+import type { Traced, TracedOutline } from './api';
+import { filterTools, sizeLabel, toolCardMeta, traceSummary, whenLabel } from './home';
 
 const ring = (w: number, h: number, pts: number): TracedOutline => ({
   points: Array.from({ length: pts }, (_, i) => ({ x: (i % 2) * w, y: (i % 2) * h })),
@@ -43,45 +16,6 @@ const traced = (outlines: TracedOutline[]): Traced => ({
   photo_mm: [210, 297],
   outlines,
   symmetrize: false,
-});
-
-describe('the upload stage machine', () => {
-  it('runs reading, sheet, scale, trace, done in that order', () => {
-    expect(STAGES.map((s) => s.id)).toEqual(['reading', 'sheet', 'scale', 'trace', 'done']);
-    expect(stageIndex('idle')).toBe(-1);
-    expect(stageIndex('reading')).toBe(0);
-    expect(stageIndex('done')).toBe(STAGES.length - 1);
-  });
-});
-
-describe('uploadPath', () => {
-  it('is automatic when the detector found a sheet', () => {
-    const u = uploaded('a4', [
-      [0, 0],
-      [100, 0],
-      [100, 100],
-      [0, 100],
-    ]);
-    const p = uploadPath(u);
-    expect(p.automatic).toBe(true);
-    expect(p.detected).toBe(true);
-    expect(p.paper).toBe('a4');
-    expect(p.corners).toHaveLength(4);
-  });
-
-  it('is not automatic when no sheet was found: the corners must be placed by hand', () => {
-    const p = uploadPath(uploaded(null, null));
-    expect(p.automatic).toBe(false);
-    expect(p.detected).toBe(false);
-    expect(p.corners).toBeNull();
-    expect(p.paper).toBeNull();
-  });
-
-  it('does not auto-apply a sheet name that came with no corners', () => {
-    const p = uploadPath(uploaded('a4', null));
-    expect(p.automatic).toBe(false);
-    expect(p.corners).toBeNull();
-  });
 });
 
 describe('traceSummary', () => {

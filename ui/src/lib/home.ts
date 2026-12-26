@@ -1,47 +1,7 @@
-// The home page's stage machine: one drop of a photo runs sheet → scale → trace on its own.
-// Pure, so vitest settles the order and the wording in the node environment.
-import type { Uploaded, Traced } from './api';
-
-/** What the uploader is doing right now, in the order it happens. */
-export type Stage = 'idle' | 'reading' | 'sheet' | 'scale' | 'trace' | 'done';
-
-export const STAGES: { id: Stage; label: string; hint: string }[] = [
-  { id: 'reading', label: 'Reading the photo', hint: 'Decoding it and looking for a sheet of paper.' },
-  { id: 'sheet', label: 'Finding the sheet', hint: 'The four paper corners the detector sees.' },
-  { id: 'scale', label: 'Scaling it', hint: 'Warping the sheet top-down at 0.1 mm per pixel.' },
-  { id: 'trace', label: 'Tracing the tool', hint: 'The model runs here — a few seconds on CPU.' },
-  { id: 'done', label: 'Done', hint: 'The outline is ready to check and save.' },
-];
-
-/** The stages the page is past while `stage` is the one in progress. */
-export function stageIndex(stage: Stage): number {
-  if (stage === 'idle') return -1;
-  return STAGES.findIndex((s) => s.id === stage);
-}
-
-/**
- * What the upload needs next, decided from the API's own answers — no rule of our own:
- * the sheet is only auto-applied when the detector found one, and only a scaled session
- * can be traced.
- */
-export function uploadPath(uploaded: Uploaded): {
-  /** The detected sheet's name, when there is one to use without asking. */
-  paper: string | null;
-  corners: [number, number][] | null;
-  /** Whether a sheet was detected at all (false → the user places the corners by hand). */
-  detected: boolean;
-  /** Whether the photo can be scaled and traced with no input. */
-  automatic: boolean;
-} {
-  const corners = uploaded.trace.corners && uploaded.paper ? (uploaded.trace.corners as [number, number][]) : null;
-  const detected = corners !== null;
-  return {
-    paper: uploaded.paper,
-    corners,
-    detected,
-    automatic: detected,
-  };
-}
+// The home page's pure helpers: the trace summary, the size label, the card meta line,
+// the relative time and the name filter. The uploader itself has no stage machine any more:
+// a drop uploads the photo, and the trace starts only after the scale is confirmed.
+import type { Traced } from './api';
 
 /** The one-line summary of what a finished trace found, for the toast and the card. */
 export function traceSummary(traced: Traced): { count: number; widthMm: number; heightMm: number; points: number } {
