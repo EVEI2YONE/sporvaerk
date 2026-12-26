@@ -363,29 +363,6 @@ trace with the same model on the same server does not exhaust memory.
 - **THEN** both answers are trace results, and the resident set after the second run is no
   larger than after the first
 
-### Requirement: A cast shadow is trimmed off the traced mask
-
-`POST /api/traces/{id}/trace` MUST remove a cast shadow's pixels from the mask before
-tracing the outline and before serving `GET /api/traces/{id}/mask`: a pixel is shadow-hued
-when it is dark relative to the paper and its blue/green ratio is not below the paper's, and
-only shadow-hued pixels connected to the tool's own (hue-shifted) material are removed, at
-most 4 mm deep. A tool whose own hue matches the paper MUST NOT be trimmed.
-
-#### Scenario: A shadow fringe is trimmed off the mask
-
-- **WHEN** a dark tool has paper-hued cast shadow beside it and the model's mask covers both
-- **THEN** the traced mask and the served mask PNG pull back to the tool's edge
-
-#### Scenario: A neutral-black tool is not trimmed
-
-- **WHEN** a tool is the paper's own hue (neutral black, grey or white)
-- **THEN** the mask is unchanged: the shadow rule never fires on it
-
-#### Scenario: A photo with no shadow is unchanged
-
-- **WHEN** the mask covers only the tool and no shadow-hued fringe touches it
-- **THEN** every outline and the served mask are what the model returned
-
 ### Requirement: The trace models are BiRefNet V2
 
 `POST /api/traces/{id}/trace` MUST accept `birefnet-v2` (the default when the body names no
@@ -498,3 +475,20 @@ turns into a tool.
 
 - **WHEN** an outline is posted to an id with no trace session
 - **THEN** the answer is 404
+
+### Requirement: The served mask is the model's mask
+
+`POST /api/traces/{id}/trace` MUST trace the saliency mask the model returned, unmodified,
+and `GET /api/traces/{id}/mask` MUST serve that same mask: no shadow trim, no hue test, no
+region removal. The outline MUST be taken from that mask.
+
+#### Scenario: A shadow-coloured fringe beside a tool stays in the mask
+
+- **WHEN** the model's mask covers a tool and a band beside it whose colour matches a cast
+  shadow
+- **THEN** the served mask and the outline include that band, unchanged
+
+#### Scenario: The served mask is the traced mask
+
+- **WHEN** a trace has run and the mask is fetched
+- **THEN** the mask's pixels are the model's mask pixels and the outline is taken from them
