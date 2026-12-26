@@ -20,7 +20,7 @@
 | Claim | Command | Result |
 | --- | --- | --- |
 | The wizard chrome is gone from source | grep of ui/src for StepBar, lib/flow, hasTool, canJump, stepStates | no matches |
-| UI unit tests | `nix develop -c bash -lc 'cd ui && pnpm test'` | 9 files, 84 passed (summary.test.ts 6 tests included) |
+| UI unit tests | `nix develop -c bash -lc 'cd ui && pnpm test'` | 9 files, 84 passed (summary.test.ts 7 tests included) |
 | Type check | `nix develop -c bash -lc 'cd ui && pnpm check'` | svelte-check 0 errors 0 warnings |
 | No wizard chrome on the trace view (live 5173) | browser after uploading `tests/fixtures/a4-tool.jpg` | stepbar null, step-back null, step-next null, "Step 2" absent, brand-home present |
 | Unset summaries say so | browser before scaling | Scale `not scaled yet`, Trace `scale first`, Outline `no outline yet` |
