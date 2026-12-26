@@ -66,7 +66,9 @@ size). There is no step bar; the brand in the header returns to the home library
    with unsaved edits). With the point editor on, a dock floats centred over the canvas: one
    row of buttons, each **icon + label + key badge** (**Move** `V`, **Add point** `A`,
    **Remove point** `X`, **Undo**, **Redo**, **Reset**, **Keys** `?`), the active mode lit;
-   `?` or **Keys** opens the full shortcut list.
+   `?` or **Keys** opens the full shortcut list. The nodes read by colour: neutral slate
+   for existing vertices, a smaller green dot on every edge midpoint in Add mode (click one
+   to insert there), red in Remove mode.
 4. **Bin & 3D** — name the tool, press **Create tool & build bin**: the tool is stored from the
    chosen outline and its bin is generated with the defaults straight away, then the panel shows
    the volume, triangle count, grid and watertightness, the STL link and the 3D view. **← Back

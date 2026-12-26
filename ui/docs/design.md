@@ -19,7 +19,7 @@ App.svelte              the shell: header brand (home), the trace view or the bi
   ToolDetail.svelte      a tool's stations and the profile form; emits the updated tool
 lib/api.ts              fetch wrappers: listTools, createTool, setThicknessProfile, the trace calls
 lib/zoom.ts             pure zoom/pan and content-box pointer mapping
-lib/edit.ts             pure outline point edits (move, add on an edge, delete, vertex hit test)
+lib/edit.ts             pure outline point edits (move, add on an edge, delete, vertex hit test, edge midpoints)
 lib/history.ts          undo/redo ring history
 lib/shortcuts.ts        the point editor's key table and matcher
 lib/outlineActions.ts   pure rules for the action row, the candidate picker and the view label

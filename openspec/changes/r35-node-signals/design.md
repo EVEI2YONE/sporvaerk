@@ -1,0 +1,11 @@
+# Design — r35-node-signals
+
+| # | Decision | Options rejected | Falsifier / measurement |
+| --- | --- | --- | --- |
+| 1 | Five tokens in `app.css` (`--node #223045`, `--node-edge #d7dee8`, `--node-create #22c55e`, `--node-remove #ef4444`, `--node-selected #7a8ca3`) read by `.edit-point` rules | Literal rgba fills in the component (what was there: `rgba(255,183,77,0.8)`, `#ffd38a`) | `grep -n '\-\-node' ui/src/app.css` shows the five; browser: vertex fill `rgb(34, 48, 69)` |
+| 2 | Green only for a suggestion, red only for removal, neutral slate otherwise — the colours never touch the rest of the canvas | Keeping yellow for vertices (it reads as a warning and clashes with warm tool photos) | browser: Move fill `rgb(34, 48, 69)`, Add midpoint fill `rgb(34, 197, 94)`, Remove fill `rgb(239, 68, 68)` |
+| 3 | Suggestion dots exist only in Add mode, at the midpoint of every edge (`midpoints()` in `edit.ts`), smaller (`editHr * 0.62`), `aria-hidden`, `pointer-events: none` | Drawing a dot on hover near the pointer (Tracefinity's dots are per-edge, 147 of them at r=5); making them clickable separate targets (the plain edge click already inserts at the nearest point) | browser with a 49-point ring: Move 0 midpoint nodes → Add 49 → Remove 0; midpoint radius 0.84 vs vertex 1.36 mm at 100 % zoom |
+| 4 | Clicking a green dot inserts at that midpoint through the existing nearest-edge path (the dot sits on the edge, `nearestEdge` returns the exact midpoint) | A second click handler for dots | `insertPointOnEdge(points, hit.edge, hit.point)` at the midpoint gives a point exactly between its two vertices; `midpoints` unit test fixes the values |
+| 5 | The caliper reference handle uses the neutral node tokens instead of orange | Leaving `.handle.ref` yellow | `grep -n 'ffb74d' ui/src/components/TraceStep.svelte` → only the unpicked candidate ring stroke |
+| 6 | Hint text names the green dot: "click a green dot (or the outline) to add a point on the nearest edge" | Leaving "click the outline …" (the dot is now the visible cue) | `grep -n 'green dot' ui/src/components/TraceStep.svelte` |
+| 7 | `midpoints()` is pure and tested for the closing edge and no mutation | Inline `(a+b)/2` in the template | `edit.test.ts`: `midpoints(rect)` = `[{5,0},{10,5},{5,10},{0,5}]`; 98 vitest tests pass |

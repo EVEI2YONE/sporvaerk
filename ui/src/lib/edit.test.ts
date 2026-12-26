@@ -5,6 +5,7 @@ import {
   closestOnSegment,
   deletePoint,
   insertPointOnEdge,
+  midpoints,
   movePoint,
   nearestEdge,
   vertexAt,
@@ -34,6 +35,26 @@ describe('movePoint', () => {
   it('ignores an out-of-range index', () => {
     expect(movePoint(rect, 9, { x: 1, y: 1 })).toEqual(rect);
     expect(movePoint(rect, -1, { x: 1, y: 1 })).toEqual(rect);
+  });
+});
+
+describe('midpoints', () => {
+  it('gives one midpoint per edge, closing the ring', () => {
+    const m = midpoints(rect);
+    expect(m).toEqual([
+      { x: 5, y: 0 },
+      { x: 10, y: 5 },
+      { x: 5, y: 10 },
+      { x: 0, y: 5 },
+    ]);
+  });
+
+  it('stays a suggestion of the unchanged ring: same count, no mutation', () => {
+    const before = JSON.stringify(rect);
+    const m = midpoints(rect);
+    expect(m).toHaveLength(rect.length);
+    expect(JSON.stringify(rect)).toBe(before);
+    expect(midpoints([])).toEqual([]);
   });
 });
 

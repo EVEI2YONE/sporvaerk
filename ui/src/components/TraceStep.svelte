@@ -14,7 +14,7 @@
     smoothLevelLabel,
     symmetryPercent,
   } from '../lib/trace';
-  import { deletePoint, insertPointOnEdge, movePoint, nearestEdge, vertexAt } from '../lib/edit';
+  import { deletePoint, insertPointOnEdge, midpoints, movePoint, nearestEdge, vertexAt } from '../lib/edit';
   import {
     POINT_SHORTCUTS,
     isTypingTarget,
@@ -509,6 +509,8 @@
   // visible dot is small (a 166-point ring would otherwise be a wall of discs) and the stroke
   // is in the same units as the circle it outlines.
   const editHr = $derived(imageLength(4.5, photoMmW, wrapWidth, zoom.scale));
+  // One green suggestion dot per edge midpoint while Add mode is on (the Python editor's cue).
+  const editMidpoints = $derived(editMode === 'add' ? midpoints(shownPoints) : []);
   const editStroke = $derived(imageLength(1.2, photoMmW, wrapWidth, zoom.scale));
   const editHitMm = $derived(imageLength(12, photoMmW, wrapWidth, zoom.scale));
   // A press within this many CSS px of a vertex grabs it: the same reach at any zoom, the
@@ -518,7 +520,7 @@
     editMode === 'move'
       ? 'drag a point to move it · arrows nudge 0.5 mm (Shift 2 mm) · Delete removes the selected point'
       : editMode === 'add'
-        ? 'click the outline to add a point on its nearest edge'
+        ? 'click a green dot (or the outline) to add a point on the nearest edge'
         : 'click a point to remove it (an outline keeps at least three)',
   );
 
@@ -903,6 +905,17 @@
                         stroke-width={editStroke}
                         onfocus={() => (selected = k)}
                         data-testid="outline-point-{k}"
+                      />
+                    {/each}
+                    {#each editMidpoints as m, k (k)}
+                      <circle
+                        cx={editOrigin.x + m.x}
+                        cy={editOrigin.y + m.y}
+                        r={editHr * 0.62}
+                        class="edit-point midpoint"
+                        stroke-width={editStroke}
+                        aria-hidden="true"
+                        data-testid="outline-midpoint-{k}"
                       />
                     {/each}
                   {/if}
@@ -1409,20 +1422,32 @@
     cursor: grab;
   }
   .handle.ref {
-    fill: rgba(255, 183, 77, 0.6);
+    fill: var(--node);
+    stroke: var(--node-edge);
   }
   .handle:focus {
     outline: none;
     stroke: var(--accent);
   }
+  /* Existing vertices: a neutral slate fill with a light ring, so the node never competes
+     with the photo's own colours. Green means "a point can be created here", red "this one
+     can be removed" — the two colours the app uses nowhere else on the canvas. */
   .edit-point {
-    fill: rgba(255, 183, 77, 0.8);
+    fill: var(--node);
+    stroke: var(--node-edge);
   }
   .edit-point.remove {
-    fill: rgba(239, 68, 68, 0.85);
+    fill: var(--node-remove);
+    stroke: var(--node-edge);
   }
   .edit-point.selected {
-    fill: #ffd38a;
+    fill: var(--node-selected);
+    stroke: var(--accent);
+  }
+  .edit-point.midpoint {
+    fill: var(--node-create);
+    stroke: var(--node);
+    pointer-events: none;
   }
   /* Add mode reads the click on the ring, not on a handle: let the pointer reach the wrap. */
   .edit-point.add {

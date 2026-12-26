@@ -85,3 +85,19 @@ export function vertexAt(points: Point[], at: Point, radius: number): number | n
   });
   return best;
 }
+
+/**
+ * The midpoint of every edge of the closed ring (`i` is the midpoint of vertex `i` →
+ * vertex `i + 1`, wrapping). The Add-mode suggestion dots sit on these.
+ */
+export function midpoints(points: Point[]): Point[] {
+  const n = points.length;
+  if (n === 0) return [];
+  const out: Point[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const a = points[i];
+    const b = points[(i + 1) % n];
+    out.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  }
+  return out;
+}
