@@ -111,31 +111,6 @@ and `nix run .#serve` (the binary with the built SPA, flags forwarded).
 - **WHEN** `nix run .#serve -- --port P --db D` runs and `nix run .#demo-seed -- http://127.0.0.1:P` posts
 - **THEN** `/health` reports 3 tools, each with its outline, and each builds a watertight bin
 
-### Requirement: The app is one three-step page with an always-visible step bar
-
-The UI MUST present the flow as one page with three steps — Home (the photo uploader and the
-tool library), Scale & trace, and Bin & 3D — and a step bar that appears once a photo is in
-play: each step's state (done, current, upcoming), a one-line hint of what to do now and
-next, and Back / Next controls. A step chip MUST be jumpable only when every earlier step is
-satisfied.
-
-#### Scenario: A fresh page is on step one
-
-- **WHEN** the page opens with nothing uploaded
-- **THEN** Home is current and full width with no step bar and no sidebar, and the later
-  steps are not reachable
-
-#### Scenario: The steps advance with the work
-
-- **WHEN** a photo is uploaded, then an outline is traced, then a tool exists
-- **THEN** Home is done and Scale & trace is current, then Scale & trace is done and Bin & 3D
-  is current, and only then is Bin & 3D reachable from its chip
-
-#### Scenario: A stored tool opens the bin step with no photo
-
-- **WHEN** a tool card on the Home library is chosen with nothing uploaded
-- **THEN** the bin step is current, Back returns to Home, and the trace chip stays unreachable
-
 ### Requirement: The trace step scales a photo two ways
 
 The Trace step MUST offer two scale paths: four draggable paper corners with an A4 / Letter / A3 /
@@ -613,3 +588,76 @@ The trace step MUST map pointer positions and size its handles from the wrap's c
 
 - **WHEN** the wrap is 792 × 1120 CSS px with a 1 px border
 - **THEN** the box the mapping uses starts 1 px in from each edge and is 790 × 1118
+
+### Requirement: The trace view is one workbench page
+
+The trace view MUST render one page: the canvas in the centre and an inspector on the right,
+with no step bar, no Back/Next controls and no step heading.
+
+#### Scenario: No wizard chrome on the trace view
+
+- **WHEN** a photo has been uploaded and the trace view is shown
+- **THEN** no step bar, no Back or Next button and no "Step 2" heading exist in the document
+
+#### Scenario: The inspector is the only control column
+
+- **WHEN** the trace view is laid out at 1280 × 800
+- **THEN** the document has no horizontal scrollbar and the canvas takes the width the
+  inspector leaves
+
+### Requirement: A collapsed inspector section keeps its resolved value
+
+Each inspector section (Scale, Trace, Outline) MUST carry its resolved value in its summary so
+a collapsed section still reports what it decided, and a section with no value yet MUST say so
+in words.
+
+#### Scenario: The Scale summary reports the sheet and rate
+
+- **WHEN** a paper scale is confirmed and the Scale section is collapsed
+- **THEN** its summary reads the sheet name and the millimetres per pixel the API returned
+
+#### Scenario: The Trace summary reports the model and candidate count
+
+- **WHEN** a trace has answered and the Trace section is collapsed
+- **THEN** its summary reads the model name and the number of candidates
+
+#### Scenario: The Outline summary reports the traced ring
+
+- **WHEN** a trace has answered and the Outline section is collapsed
+- **THEN** its summary reads the point count and the size in millimetres the API returned
+
+#### Scenario: An unset Scale summary says so
+
+- **WHEN** the photo has not been scaled yet
+- **THEN** the Scale summary reads "not scaled yet"
+
+### Requirement: The picked outline continues to the bin
+
+While an outline is picked on the workbench, the inspector MUST offer one control that hands
+it to the bin view; with no outline picked that control MUST NOT be offered.
+
+#### Scenario: The picked outline goes on to the bin
+
+- **WHEN** a trace has answered and the user presses the continue-to-bin control
+- **THEN** the bin view is shown with the create-tool form for the picked outline
+
+#### Scenario: Nothing picked offers no hand-off
+
+- **WHEN** no outline is picked yet
+- **THEN** the continue-to-bin control is not in the document
+
+### Requirement: The pages around the workbench stay reachable without the step bar
+
+With no step bar, the app MUST still offer a way out of the bin view: the header brand MUST
+return to the home library, and the bin view MUST offer a return to the trace workbench while
+a photo is in play.
+
+#### Scenario: The brand returns home
+
+- **WHEN** the user presses the header brand on the trace or bin view
+- **THEN** the home library is shown
+
+#### Scenario: The bin view returns to the trace
+
+- **WHEN** a photo is in play and the user presses the return-to-trace control on the bin view
+- **THEN** the trace workbench is shown again
