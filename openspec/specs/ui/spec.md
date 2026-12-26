@@ -267,23 +267,26 @@ image pixels, and MUST post the two points and the typed millimetre length to
 
 ### Requirement: A trace's result is shown in the editor pane
 
-After a trace the Trace step MUST show the corrected photo with the picked outline drawn over
-it, in the outline's own frame, without the user scrolling, and MUST let the user return to the
-scale view with its handles and zoom intact. The canvas toolbar MUST offer one view control
-labelled with where it goes, never a "Traced result" button; the scale view MUST open the Scale
-section. With several candidates the picker MUST sit in the controls column when the trace lands.
+After a trace the Trace step MUST show the corrected photo with the picked outline drawn over it, in the outline's own frame, without the user scrolling, and MUST let the user return to the scale view with its handles and zoom intact. The Scale section's summary MUST offer one view control labelled with where it goes, never a "Traced result" button; the canvas toolbar MUST NOT hold it. With several candidates the picker MUST sit in the controls column when the trace lands.
 
 #### Scenario: The corrected photo with the outline is shown after a trace
 
 - **WHEN** a trace answers one or more candidates
 - **THEN** the editor pane shows the corrected photo with the picked outline drawn on it, and a
-  single "Adjust the scale" control is present with no button labelled "Traced result"
+  single "Adjust the scale" control is present in the Scale section's summary with no button
+  labelled "Traced result"
 
 #### Scenario: The scale view comes back with its handles
 
-- **WHEN** the user presses the "Adjust the scale" control after a trace
+- **WHEN** the user presses the "Adjust the scale" control in the Scale summary after a trace
 - **THEN** the original photo with its handles, zoom and pan is shown again, the control reads
   "← Back to the traced result", the Scale section is open, and the trace result still exists
+
+#### Scenario: The canvas toolbar holds only zoom after a trace
+
+- **WHEN** a trace has answered and the result view is shown
+- **THEN** the canvas toolbar holds the zoom controls only — no scale-mode pair and no view
+  control — and the zoom cluster stays at the toolbar's right edge
 
 #### Scenario: The candidate list is on screen with the image
 
