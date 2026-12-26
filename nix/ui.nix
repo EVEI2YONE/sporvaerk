@@ -140,7 +140,7 @@ in
 
       installPhase = ''
         mkdir -p $out
-        echo "PASS vitest: parseStations, formatDepths, parseOutline, outlineBox, formatBinInfo, orderCorners, outlinePaths, viewPosition, fitDistance, orbitLimits, gridFor, traceSummary, sizeLabel, toolCardMeta, whenLabel, filterTools, scaleSummary, traceSummaryLine, outlineSummary; svelte-check clean" > $out/result
+        echo "PASS vitest: parseStations, formatDepths, parseOutline, outlineBox, formatBinInfo, orderCorners, outlinePaths, viewPosition, fitDistance, orbitLimits, gridFor, traceSummary, sizeLabel, toolCardMeta, whenLabel, filterTools, scaleSummary, traceSummaryLine, outlineSummary, outlineActionRow, showCandidatePicker, scaleViewLabel; svelte-check clean" > $out/result
       '';
     };
 

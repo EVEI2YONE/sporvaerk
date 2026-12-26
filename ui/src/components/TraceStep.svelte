@@ -47,6 +47,7 @@
     type Box,
     type ZoomState,
   } from '../lib/zoom';
+  import { outlineActionRow, scaleViewLabel, showCandidatePicker } from '../lib/outlineActions';
 
   let {
     uploaded,
@@ -498,6 +499,8 @@
   const shownPoints = $derived(editedPoints ?? ringBase);
   const shownPath = $derived(ringPath(shownPoints, editOrigin));
   const editDirty = $derived(editedPoints !== null && !samePoints(editedPoints, ringBase));
+  // The inspector's one action row: edit + continue, or done + save while the editor is on.
+  const row = $derived(outlineActionRow({ traced: traced !== null, editing, dirty: editDirty }));
   const canUndoEdit = $derived(editHistory !== null && canUndo(editHistory));
   const canRedoEdit = $derived(editHistory !== null && canRedo(editHistory));
   // Handle sizes in the result view's units (photo millimetres), constant on screen. The
@@ -575,6 +578,12 @@
     editError = null;
   }
 
+  /** One quiet control swaps the canvas between the traced result and the scale view. */
+  function toggleView() {
+    if (editing) toggleEditing();
+    view = view === 'result' ? 'photo' : 'result';
+  }
+
   function toggleEditing() {
     editing = !editing;
     editMode = 'move';
@@ -582,6 +591,8 @@
     helpOpen = false;
     dragPoints = null;
     editError = null;
+    // The handles live on the traced ring: turning the editor on shows the result view.
+    if (editing) view = 'result';
   }
 
   function removeAt(index: number) {
@@ -749,11 +760,8 @@
         <div class="toolbar">
           <div class="modes">
             {#if traced && correctedUrl}
-              <button class={view === 'result' ? 'active' : ''} onclick={() => (view = 'result')} data-testid="tab-result">
-                Traced result
-              </button>
-              <button class={view === 'photo' ? 'active' : ''} onclick={() => (view = 'photo')} data-testid="tab-photo">
-                Adjust the scale
+              <button class="view-toggle" onclick={toggleView} data-testid="scale-view-toggle">
+                {scaleViewLabel(view)}
               </button>
             {:else}
               <button class={mode === 'sheet' ? 'active' : ''} onclick={() => (mode = 'sheet')} data-testid="mode-sheet">
@@ -777,15 +785,8 @@
         </div>
 
         {#if traced && correctedUrl && view === 'result' && pickedOutline}
-          <div class="edit-bar">
-            <button
-              class={editing ? 'active' : ''}
-              onclick={toggleEditing}
-              data-testid="outline-edit-toggle"
-            >
-              {editing ? 'Done' : 'Edit outline points'}
-            </button>
-            {#if editing}
+          {#if editing}
+            <div class="edit-bar">
               <button
                 class={editMode === 'move' ? 'active' : ''}
                 onclick={() => (editMode = 'move')}
@@ -832,17 +833,8 @@
               >
                 Keys ?
               </button>
-              <button class="primary" onclick={saveEdit} disabled={editBusy || !editDirty} data-testid="edit-save">
-                {editBusy ? 'Saving…' : 'Save outline'}
-              </button>
-            {:else if editDirty}
-              <span class="muted small">unsaved point edits</span>
-              <button onclick={resetEdit} data-testid="edit-reset">Reset</button>
-              <button class="primary" onclick={saveEdit} disabled={editBusy} data-testid="edit-save">
-                {editBusy ? 'Saving…' : 'Save outline'}
-              </button>
-            {/if}
-          </div>
+            </div>
+          {/if}
           {#if editing}
             <p class="muted small edit-hint">
               {shownPoints.length} points · {editHint}
@@ -1030,7 +1022,7 @@
       </div>
 
       <div class="controls">
-        <details class="sec" open={mmPerPx === null}>
+        <details class="sec" open={mmPerPx === null || view === 'photo'}>
           <summary>
             <span class="sec-name">Scale</span>
             <span class="sec-val" data-testid="summary-scale">
@@ -1171,27 +1163,30 @@
                   <input type="checkbox" bind:checked={showMask} data-testid="mask-toggle" /> show the mask overlay
                 </label>
               {/if}
-              <div class="candidates" bind:this={listEl}>
-                <span class="group-label">Pick the tool outline</span>
-                <ul>
-                  {#each traced.outlines as o, i (i)}
-                    <li>
-                      <button
-                        class={picked === i ? 'active' : ''}
-                        onclick={() => onpick(i)}
-                        data-testid="candidate-{i}"
-                      >
-                        <span>{o.width_mm.toFixed(1)} × {o.height_mm.toFixed(1)} mm</span>
-                        <span class="muted">
-                          {o.points.length} pts{o.holes.length > 0 ? ` · ${o.holes.length} hole(s)` : ''}
-                        </span>
-                      </button>
-                    </li>
-                  {:else}
-                    <li class="muted">The model found nothing — try the other model.</li>
-                  {/each}
-                </ul>
-              </div>
+              {#if traced.outlines.length === 0}
+                <p class="muted small">The model found nothing — try the other model.</p>
+              {:else if showCandidatePicker(traced.outlines.length)}
+                <div class="candidates" bind:this={listEl}>
+                  <span class="group-label">Pick the tool outline</span>
+                  <ul>
+                    {#each traced.outlines as o, i (i)}
+                      <li>
+                        <button
+                          class={picked === i ? 'picked' : ''}
+                          aria-pressed={picked === i}
+                          onclick={() => onpick(i)}
+                          data-testid="candidate-{i}"
+                        >
+                          <span>{o.width_mm.toFixed(1)} × {o.height_mm.toFixed(1)} mm</span>
+                          <span class="muted">
+                            {o.points.length} pts{o.holes.length > 0 ? ` · ${o.holes.length} hole(s)` : ''}{picked === i ? ' ✓' : ''}
+                          </span>
+                        </button>
+                      </li>
+                    {/each}
+                  </ul>
+                </div>
+              {/if}
             {:else}
               <p class="muted small">
                 Set the scale, then the trace lands here: smoothing, symmetry, the mask toggle and the
@@ -1201,9 +1196,30 @@
           </div>
         </details>
 
-        {#if pickedOutline}
-          <div class="next-step">
-            <button class="primary" onclick={oncontinue} data-testid="to-bin">Continue to bin →</button>
+        {#if pickedOutline && row}
+          {#if editDirty && !editing}
+            <p class="muted small dirty-note" data-testid="edit-dirty-note">
+              unsaved point edits · a smoothing change or a retrace discards them
+            </p>
+          {/if}
+          <div class="action-row" data-testid="outline-actions">
+            <button class="cta-secondary" onclick={toggleEditing} data-testid="outline-edit-toggle">
+              {row.secondary === 'edit' ? 'Edit outline points' : 'Done'}
+            </button>
+            {#if row.primary === 'continue'}
+              <button class="cta-primary" onclick={oncontinue} data-testid="to-bin">
+                Continue to bin →
+              </button>
+            {:else if row.primary === 'save'}
+              <button
+                class="cta-primary"
+                onclick={saveEdit}
+                disabled={editBusy || !editDirty}
+                data-testid="edit-save"
+              >
+                {editBusy ? 'Saving…' : 'Save outline'}
+              </button>
+            {/if}
           </div>
         {/if}
       </div>
@@ -1462,13 +1478,34 @@
     gap: 0.4rem;
     padding-top: 0.55rem;
   }
-  .next-step {
+  .dirty-note {
+    margin: 0.3rem 0 0;
+  }
+  .action-row {
+    display: flex;
+    gap: 0.4rem;
     border-top: 1px solid var(--line);
     padding-top: 0.6rem;
     margin-top: 0.2rem;
   }
-  .next-step button {
-    width: 100%;
+  .action-row button {
+    flex: 1;
+    white-space: nowrap;
+  }
+  .cta-primary:not(:disabled) {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  .cta-primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+  .cta-secondary:not(:disabled) {
+    background: var(--accent-muted);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
   }
   .controls select {
     background: var(--bg);
@@ -1513,8 +1550,9 @@
     gap: 0.5rem;
     text-align: left;
   }
-  ul button.active {
-    border-color: var(--accent);
+  ul button.picked {
+    background: var(--elevated);
+    border-color: var(--line-2);
   }
   @media (max-width: 900px) {
     .grid {

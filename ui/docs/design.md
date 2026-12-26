@@ -22,6 +22,7 @@ lib/zoom.ts             pure zoom/pan and content-box pointer mapping
 lib/edit.ts             pure outline point edits (move, add on an edge, delete, vertex hit test)
 lib/history.ts          undo/redo ring history
 lib/shortcuts.ts        the point editor's key table and matcher
+lib/outlineActions.ts   pure rules for the action row, the candidate picker and the view label
 lib/trace.ts, outline.ts, stations.ts, home.ts   the remaining pure helpers
 ```
 

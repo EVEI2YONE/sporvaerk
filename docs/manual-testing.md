@@ -54,10 +54,15 @@ size). There is no step bar; the brand in the header returns to the home library
    in the chosen model — **BiRefNet lite** (most accurate, ~7 s) or **ISNet** (fast, ~0.4 s) —
    so there is no separate trace click; **Trace again** re-runs it (e.g. after switching model).
 3. The result view shows the rectified sheet with the **traced mask washed over the photo** in
-   the accent colour and each candidate outline drawn on top; the **Outline** section lists the
-   candidates with each size, and the one picked is outlined in blue. **Traced result / Adjust
-   the scale** switch between the result and the corner handles, each keeping its own zoom and
-   pan. The **show the mask overlay** checkbox hides the wash to read the outline alone. With an outline picked, **Continue to bin →** hands it to the bin view.
+   the accent colour and each candidate outline drawn on top. The canvas toolbar has one
+   quiet view control: **Adjust the scale** (it reads **← Back to the traced result** when
+   pressed), which shows the corner handles again with their own zoom and pan intact. The
+   **show the mask overlay** checkbox hides the wash to read the outline alone. With more
+   than one candidate the **Outline** section lists them with a check mark on the picked
+   row; with exactly one candidate no picker is shown. With an outline picked, the inspector
+   ends in one action row: **Edit outline points** and **Continue to bin →** (while the
+   point editor is on they become **Done** and **Save outline**, and Continue is not offered
+   with unsaved edits).
 4. **Bin & 3D** — name the tool, press **Create tool & build bin**: the tool is stored from the
    chosen outline and its bin is generated with the defaults straight away, then the panel shows
    the volume, triangle count, grid and watertightness, the STL link and the 3D view. **← Back
