@@ -44,6 +44,7 @@ own `docs/`. The root holds the flake, the specs and the plans — no source.
 | `RESEARCH.md` | The research reports in `docs/research/` and what changed the design |
 | `docs/workflow.md` | The physical and digital procedure: capture, measure, trace, verify, cut |
 | `docs/manual-testing.md` | How to run against a throwaway db, seed real outlines, generate a bin, and what a defect is |
+| `docs/ui-navigation-and-options.md` | Recorded UI asks (back navigation, per-element options), the audit of how views are left today, and what is still missing |
 | `docs/research/` | Six research reports, kept as the evidence base |
 
 ## Layout
