@@ -27,6 +27,15 @@
   import TraceStep from './components/TraceStep.svelte';
   import BinStep from './components/BinStep.svelte';
   import ToolDetail from './components/ToolDetail.svelte';
+  import {
+    backFrom,
+    backLabel,
+    backTargetFor,
+    pushTrail,
+    stopLabel,
+    viewStops,
+    type Trail,
+  } from './lib/nav';
 
   /** The single page's three views: the library, the trace workbench, the bin. */
   type Step = 'home' | 'trace' | 'bin';
@@ -37,6 +46,8 @@
 
   // The workflow: one upload, its scale, its trace and the tool it becomes.
   let step = $state<Step>('home');
+  // The views left behind, oldest first: what the header's ← Back walks back through.
+  let trail = $state<Trail>([]);
   let uploaded = $state<Uploaded | null>(null);
   let session = $state<TraceSession | null>(null);
   let photoUrl = $state<string | null>(null);
@@ -61,6 +72,9 @@
   let traceError = $state<string | null>(null);
 
   let selected = $derived(tools.find((t) => t.id === selectedId) ?? null);
+  // The header's navigation: where ← Back goes and which Home · Trace · Bin stops exist.
+  const stops = $derived(viewStops(step, uploaded !== null, selectedId !== null));
+  const backTo = $derived(backTargetFor(step, trail));
 
   const correctedUrl = $derived(
     session && session.mm_per_px != null
@@ -90,16 +104,35 @@
     else tools = [...tools, tool];
   }
 
+  /** Move to a view and remember the one left behind (home clears the trail). */
+  function navigate(to: Step) {
+    trail = pushTrail(trail, step, to);
+    step = to;
+  }
+
+  /** ← Back: the last view left behind, or home when nothing is behind this one. */
+  function goBack() {
+    const back = backFrom(trail);
+    if (back) {
+      step = back.to;
+      trail = back.rest;
+      return;
+    }
+    if (step !== 'home') {
+      step = 'home';
+      trail = [];
+    }
+  }
+
+  /** The header brand: the home library, keeping a photo in play recoverable from there. */
+  function goHome() {
+    navigate('home');
+  }
+
   function selectTool(id: number) {
     selectedId = id;
     autoBin = null;
-    step = 'bin';
-  }
-
-  /** The header brand returns to the home library, dropping the photo in play. */
-  function goHome() {
-    step = 'home';
-    uploaded = null;
+    navigate('bin');
   }
 
   /**
@@ -121,7 +154,7 @@
       traced = null;
       picked = null;
       traceMs = null;
-      step = 'trace';
+      navigate('trace');
     } catch (e) {
       photoError = e instanceof Error ? e.message : String(e);
     } finally {
@@ -270,10 +303,10 @@
       upsert(tool);
       autoBin = bin;
       selectedId = tool.id;
-      step = 'bin';
+      navigate('bin');
     } catch (e) {
       photoError = e instanceof Error ? e.message : String(e);
-      step = 'bin';
+      navigate('bin');
     } finally {
       busy = false;
     }
@@ -281,13 +314,15 @@
 
 </script>
 
-{#if step === 'home' && !uploaded}
+{#if step === 'home'}
   <HomeStep
     {tools}
     busy={busy}
     error={photoError}
+    hasTrace={uploaded !== null}
     onfile={onfile}
     onopen={selectTool}
+    onresume={() => navigate('trace')}
   />
 {:else}
   <header>
@@ -296,6 +331,26 @@
       <h1>sporvaerk</h1>
     </button>
     <span class="muted">tool storage pipeline</span>
+    {#if backTo}
+      <button class="back" onclick={goBack} data-testid="nav-back" title="Go back">
+        {backLabel(backTo)}
+      </button>
+    {/if}
+    {#if stops.length > 0}
+      <nav class="stops" aria-label="Views" data-testid="nav-stops">
+        {#each stops as stop (stop)}
+          {#if stop === step}
+            <span class="stop current" aria-current="page" data-testid="nav-stop-{stop}"
+              >{stopLabel(stop)}</span
+            >
+          {:else}
+            <button class="stop" onclick={() => navigate(stop)} data-testid="nav-stop-{stop}"
+              >{stopLabel(stop)}</button
+            >
+          {/if}
+        {/each}
+      </nav>
+    {/if}
   </header>
 
   {#if libraryError}
@@ -321,10 +376,6 @@
           <li class="muted">No tools yet.</li>
         {/each}
       </ul>
-        <button onclick={goHome} data-testid="back-home">Home</button>
-        {#if uploaded}
-          <button onclick={() => (step = 'trace')} data-testid="back-trace">← Back to trace</button>
-        {/if}
       </aside>
     {/if}
     <div class="stack">
@@ -405,6 +456,35 @@
   .error {
     color: var(--danger);
     margin: 0.75rem 1rem 0;
+  }
+  .back {
+    margin-left: 0.75rem;
+    font-size: 0.85rem;
+    padding: 0.25rem 0.6rem;
+  }
+  .stops {
+    margin-left: auto;
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    font-size: 0.85rem;
+  }
+  .stop {
+    background: none;
+    border: none;
+    padding: 0.15rem 0.25rem;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .stop.current {
+    color: var(--text);
+    font-weight: 600;
+    cursor: default;
+  }
+  .stops .stop + .stop::before {
+    content: '·';
+    color: var(--dim);
+    margin-right: 0.45rem;
   }
   main {
     display: grid;

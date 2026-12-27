@@ -7,14 +7,19 @@
     tools,
     busy,
     error,
+    hasTrace = false,
     onfile,
     onopen,
+    onresume,
   }: {
     tools: Tool[];
     busy: boolean;
     error: string | null;
+    /** A photo in play is still on the trace workbench: offer the way back to it. */
+    hasTrace?: boolean;
     onfile: (file: File) => void;
     onopen: (id: number) => void;
+    onresume?: () => void;
   } = $props();
 
   let over = $state(false);
@@ -49,6 +54,12 @@
       <span class="name">sporvaerk</span>
       <span class="tag">tool storage pipeline</span>
     </div>
+    {#if hasTrace && onresume}
+      <span class="grow"></span>
+      <button type="button" class="resume" onclick={onresume} data-testid="resume-trace">
+        ← Return to the trace in play
+      </button>
+    {/if}
   </header>
 
   <main class="inner">
@@ -192,6 +203,10 @@
     padding: 0 1rem;
     background: var(--panel);
     border-bottom: 1px solid var(--line);
+  }
+  .resume {
+    font-size: 0.82rem;
+    padding: 0.25rem 0.6rem;
   }
   .brand {
     display: flex;

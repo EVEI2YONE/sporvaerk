@@ -1,7 +1,9 @@
 # UI asks: back navigation and per-element options
 
-Recorded on request, 2026-12-27, so the two asks survive the session that raised them. Neither
-is built; this page is the record plus what the app does today.
+Recorded on request, 2026-12-27, so the two asks survive the session that raised them. Item 1
+(back navigation) is built — r47, header **← Back** plus the **Home · Trace · Bin** stops; the
+audit below is kept as the record of what it replaced. Item 2 (options for UI elements) is still
+unbuilt and still waits on the missing half of the message.
 
 ## The ask, as received
 

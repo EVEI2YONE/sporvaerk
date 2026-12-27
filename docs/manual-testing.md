@@ -34,7 +34,12 @@ cd ui && pnpm dev        # http://127.0.0.1:5173, proxies /api and /health
 The trace view is one workbench: the photo or its traced result in the centre, and an
 inspector on the right whose sections — **Scale**, **Trace**, **Outline** — collapse to the
 value they resolved (the sheet and mm/px, the model and candidate count, the point count and
-size). There is no step bar; the brand in the header returns to the home library.
+size). There is no step bar: every view but home carries one **← Back** control in the header,
+labelled with where it goes (**← Back to home**, **← Back to the trace**, **← Back to the bin**),
+which returns to the view you came from; beside it the **Home · Trace · Bin** stops jump straight
+to a view, the current one marked. The brand still returns to the home library — and it no
+longer throws the photo away: from home a **← Return to the trace in play** control appears
+while a photo is still on the workbench.
 
 1. **Photo** — drop a photo of the tool lying flat on a sheet (A4, Letter, A3 or Tabloid) with
    the whole sheet in frame, or on any flat surface if you have a caliper measurement. Or drag a
@@ -81,8 +86,9 @@ size). There is no step bar; the brand in the header returns to the home library
    with the defaults and opens the bin view on the result.
 4. **Bin & 3D** — the bin view opens on the new tool with its bin already built: the panel
    shows the volume, triangle count, grid and watertightness, the STL link and the 3D view,
-   and the **Bin** form regenerates it with other options. **← Back to trace**
-   returns to the workbench while the photo is still in play.
+   and the **Bin** form regenerates it with other options. The header's **← Back to the trace**
+   returns to the workbench with the ring intact; a bin opened from the library with no photo in
+   play offers **← Back to home** instead.
 5. The 3D view: drag to orbit, wheel to zoom, **Home / Top / Front / Right / Fit** for the
    camera, **Edges** toggles solid ↔ translucent edges, and the axis gizmo at bottom-right shows
    which way is which. The bin rests on a 10 mm grid floor.
