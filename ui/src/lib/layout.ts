@@ -94,15 +94,38 @@ export function halfExtent(outline: Point[], rotationDeg: number): { x: number; 
   return q === 90 || q === 270 ? { x: h, y: w } : { x: w, y: h };
 }
 
-/** Keep a placement on the board: its centre is clamped so the outline, at its quarter turn,
- *  stays inside the grid. A tool larger than the board is centred. */
-export function clampPlacement(p: Placement, grid: Grid, outline: Point[] = []): Placement {
+/** The pocket keep-out the API reported: the grid shrunk by the wall/lip inset it cut
+ *  with, in millimetres. The inset is the API's number, never re-derived here. */
+export interface Interior {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+/** The interior a pocket must stay inside: the grid shrunk by `insetMm` on every side. */
+export function interiorBounds(grid: Grid, insetMm: number): Interior {
   const { width, height } = gridMm(grid);
+  return { minX: insetMm, minY: insetMm, maxX: width - insetMm, maxY: height - insetMm };
+}
+
+/** Keep a placement inside the area the pockets may occupy: the grid shrunk by the inset
+ *  the API reported (0 reproduces the plain board clamp). A tool larger than the interior
+ *  is centred on that axis. */
+export function clampPlacement(
+  p: Placement,
+  grid: Grid,
+  outline: Point[] = [],
+  insetMm = 0,
+): Placement {
+  const b = interiorBounds(grid, insetMm);
   const half = halfExtent(outline, p.rotation_deg);
-  const loX = Math.min(half.x, width / 2);
-  const hiX = Math.max(width - half.x, width / 2);
-  const loY = Math.min(half.y, height / 2);
-  const hiY = Math.max(height - half.y, height / 2);
+  const w = b.maxX - b.minX;
+  const h = b.maxY - b.minY;
+  const loX = b.minX + Math.min(half.x, w / 2);
+  const hiX = b.maxX - Math.min(half.x, w / 2);
+  const loY = b.minY + Math.min(half.y, h / 2);
+  const hiY = b.maxY - Math.min(half.y, h / 2);
   return {
     ...p,
     x_mm: round(Math.min(Math.max(p.x_mm, loX), hiX)),
@@ -116,9 +139,10 @@ export function turnPlacement(
   delta = 90,
   grid?: Grid,
   outline: Point[] = [],
+  insetMm = 0,
 ): Placement {
   const turned = { ...p, rotation_deg: normaliseDegrees(p.rotation_deg + delta) };
-  return grid ? clampPlacement(turned, grid, outline) : turned;
+  return grid ? clampPlacement(turned, grid, outline, insetMm) : turned;
 }
 
 /** Move a placement by a drag delta in millimetres, clamped so the outline stays on the
@@ -129,8 +153,41 @@ export function dragPlacement(
   dyMm: number,
   grid: Grid,
   outline: Point[] = [],
+  insetMm = 0,
 ): Placement {
-  return clampPlacement({ ...p, x_mm: p.x_mm + dxMm, y_mm: p.y_mm + dyMm }, grid, outline);
+  return clampPlacement({ ...p, x_mm: p.x_mm + dxMm, y_mm: p.y_mm + dyMm }, grid, outline, insetMm);
+}
+
+/** Clamp every placement one at a time, leaving one that already fits identical. */
+export function clampPlacements(
+  placements: Placement[],
+  grid: Grid,
+  outlines: Map<number, Point[]>,
+  insetMm: number,
+): Placement[] {
+  return placements.map((p) =>
+    clampPlacement(p, grid, outlines.get(p.tool_id) ?? [], insetMm),
+  );
+}
+
+/** The API's `x-sporvaerk-inset-mm` header as a non-negative number, or null. */
+export function parseInset(header: string | null | undefined): number | null {
+  if (!header || header.trim() === '') return null;
+  const v = Number(header);
+  return Number.isFinite(v) && v >= 0 ? v : null;
+}
+
+/** The API's `x-sporvaerk-placements` header (`id:x:y:rot,…`) in input order, or null when
+ *  empty or malformed — a caller keeps what it has rather than adopting an empty list. */
+export function parsePlacements(header: string | null | undefined): Placement[] | null {
+  if (!header || header.trim() === '') return null;
+  const out: Placement[] = [];
+  for (const part of header.split(',')) {
+    const f = part.split(':').map(Number);
+    if (f.length !== 4 || f.some((v) => !Number.isFinite(v))) return null;
+    out.push({ tool_id: f[0], x_mm: f[1], y_mm: f[2], rotation_deg: f[3] });
+  }
+  return out.length === 0 ? null : out;
 }
 
 function round(v: number): number {

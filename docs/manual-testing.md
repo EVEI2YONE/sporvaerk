@@ -137,7 +137,7 @@ curl -sS -D - -o bin.stl -X POST \
 curl -sS -D - -o bin.stl -X POST -H 'content-type: application/json' \
   -d '{"grid_x":3,"grid_y":4,"placements":[{"tool_id":1,"x_mm":63,"y_mm":84,"rotation_deg":90}]}' \
   http://127.0.0.1:8787/api/bins/layout
-# the same headers, with -rotations naming each tool's quarter turn
+# the same headers, plus -rotations and -inset-mm (the wall/lip keep-out the cut used)
 ```
 
 A bin is watertight when the header says `true`. A solid that is not watertight is a defect,

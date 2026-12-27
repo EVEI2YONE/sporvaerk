@@ -394,6 +394,7 @@ async fn bin_for_tool(
             "x-sporvaerk-grid",
             format!("{}x{}", spec.grid_x, spec.grid_y),
         ),
+        ("x-sporvaerk-inset-mm", format!("{:.4}", inset)),
     ];
     for (k, v) in headers {
         if let Ok(name) = axum::http::HeaderName::from_bytes(k.as_bytes())
@@ -780,6 +781,7 @@ async fn layout_bin(
         Ok(pockets)
     };
 
+    let inset = bin_interior_inset(1.6, body.stacking_lip);
     let (grid_x, grid_y, pockets) = match named_grid {
         Some((gx, gy)) => (gx, gy, build(&resolved)?),
         None => {
@@ -796,7 +798,6 @@ async fn layout_bin(
                     max_y = max_y.max(pt.y);
                 }
             }
-            let inset = bin_interior_inset(1.6, body.stacking_lip);
             let (gx, gy) = auto_size(max_x - min_x, max_y - min_y, inset, 0.0, false);
             if !sporvaerk_core::grid_fits(gx, gy) {
                 return Err(ApiError::Conflict(format!(
@@ -846,6 +847,7 @@ async fn layout_bin(
         ("x-sporvaerk-grid", format!("{}x{}", grid_x, grid_y)),
         ("x-sporvaerk-rotations", rotations.join(",")),
         ("x-sporvaerk-placements", placed.join(",")),
+        ("x-sporvaerk-inset-mm", format!("{:.4}", inset)),
     ];
     for (k, v) in headers {
         if let Ok(name) = axum::http::HeaderName::from_bytes(k.as_bytes())
@@ -1865,6 +1867,63 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn a_bin_answer_reports_the_inset_its_cut_kept() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        // the layout route reports the inset it actually used: the lip's reach when it has one
+        for (lip, want) in [(true, "2.6000"), (false, "1.6000")] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::post("/api/bins/layout")
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "grid_x": 2.0, "grid_y": 1.0, "stacking_lip": lip,
+                                "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}]
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            assert_eq!(
+                res.headers()
+                    .get("x-sporvaerk-inset-mm")
+                    .expect("x-sporvaerk-inset-mm")
+                    .to_str()
+                    .unwrap(),
+                want,
+                "stacking_lip {lip}"
+            );
+        }
+        // and the single-tool route reports the same number
+        for (query, want) in [("", "2.6000"), ("?stacking_lip=false", "1.6000")] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::post(format!("/api/tools/{a}/bin{query}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            assert_eq!(
+                res.headers()
+                    .get("x-sporvaerk-inset-mm")
+                    .expect("x-sporvaerk-inset-mm")
+                    .to_str()
+                    .unwrap(),
+                want,
+                "bin_for_tool {query}"
+            );
+        }
     }
 
     #[tokio::test]

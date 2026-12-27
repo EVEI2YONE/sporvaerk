@@ -51,6 +51,10 @@ export interface BinInfo {
   watertight: boolean;
   grid: string | null;
   rotations: string | null;
+  /** The placements the pockets were cut at, after any fit: `id:x:y:rot,…` (raw header). */
+  placements: string | null;
+  /** The wall/lip inset the pockets must stay inside, mm (raw header). */
+  inset: string | null;
 }
 
 export interface BinResult extends BinInfo {
@@ -152,6 +156,8 @@ function info(res: Response): BinInfo {
     watertight: (res.headers.get('x-sporvaerk-watertight') ?? 'false') === 'true',
     grid: res.headers.get('x-sporvaerk-grid'),
     rotations: res.headers.get('x-sporvaerk-rotations'),
+    placements: res.headers.get('x-sporvaerk-placements'),
+    inset: res.headers.get('x-sporvaerk-inset-mm'),
   };
 }
 
