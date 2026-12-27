@@ -16,7 +16,7 @@ use sporvaerk_geom::{
     BinSpec, NestTool, Pocket, ToolPocket, ToolProfile, build_bin, nest_placed_tools,
     placed_pocket, pocket_for_tool,
 };
-use sporvaerk_store::{Station, Store, StoreError};
+use sporvaerk_store::{Bin, BinDraft, Station, Store, StoreError, StoredPlacement};
 use std::path::{Component, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -859,6 +859,155 @@ async fn layout_bin(
     Ok(res)
 }
 
+/// The query of `GET /api/bins`: all stored bins, or the ones whose board holds a tool.
+#[derive(Deserialize)]
+pub struct BinListQuery {
+    pub tool_id: Option<i64>,
+}
+
+/// A bin to store: its grid, its options and its placements. The grid is required here — a
+/// stored bin keeps the numbered grid the answer reported, never the "fit" intent (a fit
+/// re-centres the group, so storing it would move a dragged tool on reload).
+#[derive(Deserialize)]
+pub struct BinBody {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub grid_x: Option<f64>,
+    #[serde(default)]
+    pub grid_y: Option<f64>,
+    #[serde(default = "default_height_units")]
+    pub height_units: f64,
+    #[serde(default = "default_true")]
+    pub magnets: bool,
+    #[serde(default = "default_true")]
+    pub stacking_lip: bool,
+    #[serde(default)]
+    pub cutout_depth: Option<f64>,
+    #[serde(default)]
+    pub clearance: Option<f64>,
+    #[serde(default)]
+    pub cutout_chamfer: f64,
+    #[serde(default)]
+    pub placements: Vec<Placement>,
+}
+
+/// Check a bin body with the same rules `POST /api/bins/layout` applies, then read it as a
+/// `BinDraft` for the store.
+fn bin_draft(body: &BinBody) -> Result<BinDraft, ApiError> {
+    let (Some(grid_x), Some(grid_y)) = (body.grid_x, body.grid_y) else {
+        return Err(ApiError::Conflict(
+            "a stored bin needs grid_x and grid_y".into(),
+        ));
+    };
+    if grid_x <= 0.0 || grid_y <= 0.0 || body.height_units <= 0.0 {
+        return Err(ApiError::Conflict(
+            "grid_x, grid_y and height_units must be positive".into(),
+        ));
+    }
+    if !sporvaerk_core::grid_fits(grid_x, grid_y) {
+        return Err(ApiError::Conflict(format!(
+            "a {}x{} grid is larger than the generator supports",
+            grid_x, grid_y
+        )));
+    }
+    if body.placements.is_empty() {
+        return Err(ApiError::Conflict("placements must not be empty".into()));
+    }
+    let mut placements = Vec::with_capacity(body.placements.len());
+    for p in &body.placements {
+        let q = p.rotation_deg.rem_euclid(360.0);
+        if (q - (q / 90.0).round() * 90.0).abs() > 1e-6 {
+            return Err(ApiError::Conflict(format!(
+                "placement of tool {}: rotation_deg {} is not a whole quarter turn",
+                p.tool_id, p.rotation_deg
+            )));
+        }
+        placements.push(StoredPlacement {
+            tool_id: p.tool_id,
+            x_mm: p.x_mm,
+            y_mm: p.y_mm,
+            rotation_deg: q,
+        });
+    }
+    Ok(BinDraft {
+        name: body.name.trim().to_string(),
+        grid_x,
+        grid_y,
+        height_units: body.height_units,
+        magnets: body.magnets,
+        stacking_lip: body.stacking_lip,
+        cutout_depth: body.cutout_depth.unwrap_or(20.0),
+        clearance: body.clearance.unwrap_or(1.0),
+        cutout_chamfer: body.cutout_chamfer,
+        placements,
+    })
+}
+
+/// A store `NotFound` names a bin here, not a tool.
+fn bin_store_err(err: StoreError) -> ApiError {
+    match err {
+        StoreError::NotFound(id) => ApiError::NotFound(format!("no bin with id {id}")),
+        other => ApiError::Internal(other.to_string()),
+    }
+}
+
+/// Store a bin: its grid, options and placements; answers 201 with the stored row.
+async fn create_bin(
+    State(state): State<AppState>,
+    Json(body): Json<BinBody>,
+) -> Result<(StatusCode, Json<Bin>), ApiError> {
+    let draft = bin_draft(&body)?;
+    let mut store = state.lock_store()?;
+    let bin = store.create_bin(&draft).map_err(bin_store_err)?;
+    Ok((StatusCode::CREATED, Json(bin)))
+}
+
+/// Every stored bin, oldest first; `?tool_id=` keeps the ones whose board holds that tool.
+async fn list_bins(
+    State(state): State<AppState>,
+    Query(q): Query<BinListQuery>,
+) -> Result<Json<Vec<Bin>>, ApiError> {
+    let mut store = state.lock_store()?;
+    let bins = store.list_bins(q.tool_id).map_err(bin_store_err)?;
+    Ok(Json(bins))
+}
+
+/// One stored bin by id; a missing id is 404.
+async fn get_bin(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Bin>, ApiError> {
+    let mut store = state.lock_store()?;
+    let bin = store.get_bin(id).map_err(bin_store_err)?;
+    Ok(Json(bin))
+}
+
+/// Replace a stored bin's grid, options and placements; the id and created_at stay.
+async fn replace_bin(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(body): Json<BinBody>,
+) -> Result<Json<Bin>, ApiError> {
+    let draft = bin_draft(&body)?;
+    let mut store = state.lock_store()?;
+    let bin = store.replace_bin(id, &draft).map_err(bin_store_err)?;
+    Ok(Json(bin))
+}
+
+/// Delete a stored bin; a missing id is 404.
+async fn delete_bin(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    let mut store = state.lock_store()?;
+    if store.delete_bin(id).map_err(bin_store_err)? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::NotFound(format!("no bin with id {id}")))
+    }
+}
+
 /// Generate a Gridfinity bin and return it as a binary STL. The headers carry what was
 /// proven about the solid: its volume, its triangle count and whether the mesh is closed.
 async fn generate_bin(Json(body): Json<GenerateBin>) -> Result<Response, ApiError> {
@@ -899,6 +1048,11 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/tools/{id}/bin", post(bin_for_tool))
         .route("/api/bins/nest", post(nest_bin))
         .route("/api/bins/layout", post(layout_bin))
+        .route("/api/bins", get(list_bins).post(create_bin))
+        .route(
+            "/api/bins/{id}",
+            get(get_bin).put(replace_bin).delete(delete_bin),
+        )
         .route("/api/traces", post(trace_api::create_trace))
         .route(
             "/api/traces/{id}",
@@ -1922,6 +2076,124 @@ mod tests {
                     .unwrap(),
                 want,
                 "bin_for_tool {query}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_bin_is_stored_read_replaced_and_deleted() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        let b = create_outlined(&app, "b", 40.0, 20.0).await;
+        let body = serde_json::json!({
+            "name": "board", "grid_x": 4.0, "grid_y": 5.0,
+            "placements": [
+                {"tool_id": a, "x_mm": 63.0, "y_mm": 84.0, "rotation_deg": 0.0},
+                {"tool_id": b, "x_mm": 108.0, "y_mm": 84.0, "rotation_deg": 90.0}
+            ]
+        });
+        let (status, made) = send(&app, "POST", "/api/bins", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let id = made["id"].as_i64().unwrap();
+        assert_eq!(made["placements"].as_array().unwrap().len(), 2);
+
+        let (status, read) = send(&app, "GET", &format!("/api/bins/{id}"), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(read["grid_x"], 4.0);
+        assert_eq!(read["placements"][1]["rotation_deg"], 90.0);
+
+        // find by tool
+        let (_, list) = send(&app, "GET", &format!("/api/bins?tool_id={a}"), None).await;
+        assert_eq!(list.as_array().unwrap().len(), 1);
+        assert_eq!(list[0]["id"], id);
+
+        // replace the placements
+        let (status, next) = send(
+            &app,
+            "PUT",
+            &format!("/api/bins/{id}"),
+            Some(serde_json::json!({
+                "name": "board", "grid_x": 3.0, "grid_y": 4.0,
+                "placements": [{"tool_id": b, "x_mm": 50.0, "y_mm": 60.0, "rotation_deg": 180.0}]
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(next["grid_x"], 3.0);
+        assert_eq!(next["placements"].as_array().unwrap().len(), 1);
+
+        let (status, _) = send(&app, "DELETE", &format!("/api/bins/{id}"), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, _) = send(&app, "GET", &format!("/api/bins/{id}"), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn a_bin_with_no_placements_or_a_bad_grid_is_refused() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        for body in [
+            serde_json::json!({"name": "x", "grid_x": 3.0, "grid_y": 4.0, "placements": []}),
+            serde_json::json!({"name": "x", "grid_x": 0.0, "grid_y": 4.0,
+                "placements": [{"tool_id": a, "x_mm": 1.0, "y_mm": 1.0, "rotation_deg": 0.0}]}),
+            serde_json::json!({"name": "x", "grid_x": 3.0, "grid_y": 4.0,
+                "placements": [{"tool_id": a, "x_mm": 1.0, "y_mm": 1.0, "rotation_deg": 45.0}]}),
+        ] {
+            let (status, _) = send(&app, "POST", "/api/bins", Some(body)).await;
+            assert_eq!(status, StatusCode::CONFLICT);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stored_bin_rebuilds_the_same_stl() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        let body = serde_json::json!({
+            "grid_x": 3.0, "grid_y": 4.0, "height_units": 4.0, "magnets": true, "stacking_lip": true,
+            "cutout_depth": 20.0, "clearance": 1.0, "cutout_chamfer": 0.0,
+            "placements": [{"tool_id": a, "x_mm": 63.0, "y_mm": 84.0, "rotation_deg": 0.0}]
+        });
+        let direct = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/layout")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(direct.status(), StatusCode::OK);
+        let (_, made) = send(&app, "POST", "/api/bins", Some(body)).await;
+        let id = made["id"].as_i64().unwrap();
+        let (_, restored) = send(&app, "GET", &format!("/api/bins/{id}"), None).await;
+        let replay = serde_json::json!({
+            "grid_x": restored["grid_x"], "grid_y": restored["grid_y"],
+            "height_units": restored["height_units"], "magnets": restored["magnets"],
+            "stacking_lip": restored["stacking_lip"], "cutout_depth": restored["cutout_depth"],
+            "clearance": restored["clearance"], "cutout_chamfer": restored["cutout_chamfer"],
+            "placements": restored["placements"]
+        });
+        let again = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/layout")
+                    .header("content-type", "application/json")
+                    .body(Body::from(replay.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(again.status(), StatusCode::OK);
+        for h in [
+            "x-sporvaerk-volume-mm3",
+            "x-sporvaerk-triangles",
+            "x-sporvaerk-grid",
+        ] {
+            assert_eq!(
+                direct.headers().get(h).unwrap(),
+                again.headers().get(h).unwrap(),
+                "{h} differs after a round trip through the store"
             );
         }
     }

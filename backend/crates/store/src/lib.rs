@@ -104,6 +104,50 @@ fn default_trace_level() -> f64 {
     0.5
 }
 
+/// One placed tool on a stored bin's board: the pocket's bounding-box centre in the bin's
+/// layout frame (mm from the top-left) and the quarter turn it sits at.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StoredPlacement {
+    pub tool_id: i64,
+    pub x_mm: f64,
+    pub y_mm: f64,
+    #[serde(default)]
+    pub rotation_deg: f64,
+}
+
+/// Everything a bin is stored from: its grid, its options and its placements in order.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BinDraft {
+    #[serde(default)]
+    pub name: String,
+    pub grid_x: f64,
+    pub grid_y: f64,
+    pub height_units: f64,
+    pub magnets: bool,
+    pub stacking_lip: bool,
+    pub cutout_depth: f64,
+    pub clearance: f64,
+    pub cutout_chamfer: f64,
+    pub placements: Vec<StoredPlacement>,
+}
+
+/// A stored bin: the draft's fields flat, plus the row's id and creation time.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Bin {
+    pub id: i64,
+    pub name: String,
+    pub grid_x: f64,
+    pub grid_y: f64,
+    pub height_units: f64,
+    pub magnets: bool,
+    pub stacking_lip: bool,
+    pub cutout_depth: f64,
+    pub clearance: f64,
+    pub cutout_chamfer: f64,
+    pub placements: Vec<StoredPlacement>,
+    pub created_at: String,
+}
+
 /// A store created from a file path. `:memory:` works for tests.
 pub struct Store {
     conn: Connection,
@@ -178,6 +222,24 @@ const MIGRATIONS: &[&str] = &[
     // 7 -> 8: whether the stored outline was enforced mirror-symmetric.
     "
     ALTER TABLE traces ADD COLUMN symmetrize INTEGER NOT NULL DEFAULT 0;
+    ",
+    // 8 -> 9: saved bins: their grid, options and placements (one JSON column, always written
+    // and read whole).
+    "
+    CREATE TABLE bins (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        grid_x REAL NOT NULL,
+        grid_y REAL NOT NULL,
+        height_units REAL NOT NULL,
+        magnets INTEGER NOT NULL,
+        stacking_lip INTEGER NOT NULL,
+        cutout_depth REAL NOT NULL,
+        clearance REAL NOT NULL,
+        cutout_chamfer REAL NOT NULL,
+        placements TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
     ",
 ];
 
@@ -399,6 +461,31 @@ impl Store {
     /// Delete a tool and its stations. Returns whether a row was removed.
     pub fn delete_tool(&mut self, id: i64) -> Result<bool, StoreError> {
         let n = self.conn.execute("DELETE FROM tools WHERE id = ?1", [id])?;
+        if n > 0 {
+            // a stored bin's placements are its own: drop the deleted tool's placement and
+            // delete the bin when nothing is left on its board
+            let bins = self.list_bins(None)?;
+            for b in bins {
+                if !b.placements.iter().any(|p| p.tool_id == id) {
+                    continue;
+                }
+                let left: Vec<StoredPlacement> = b
+                    .placements
+                    .into_iter()
+                    .filter(|p| p.tool_id != id)
+                    .collect();
+                if left.is_empty() {
+                    self.conn
+                        .execute("DELETE FROM bins WHERE id = ?1", [b.id])?;
+                } else {
+                    let json = serde_json::to_string(&left).unwrap_or_else(|_| "[]".to_string());
+                    self.conn.execute(
+                        "UPDATE bins SET placements = ?1 WHERE id = ?2",
+                        rusqlite::params![json, b.id],
+                    )?;
+                }
+            }
+        }
         Ok(n > 0)
     }
 
@@ -579,6 +666,117 @@ impl Store {
         let n = self
             .conn
             .execute("DELETE FROM traces WHERE id = ?1", [id])?;
+        Ok(n > 0)
+    }
+}
+
+impl Store {
+    fn row_to_bin(row: &rusqlite::Row<'_>) -> rusqlite::Result<Bin> {
+        let placements_json: String = row.get(10)?;
+        let placements: Vec<StoredPlacement> =
+            serde_json::from_str(&placements_json).unwrap_or_default();
+        Ok(Bin {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            grid_x: row.get(2)?,
+            grid_y: row.get(3)?,
+            height_units: row.get(4)?,
+            magnets: row.get::<_, i64>(5)? != 0,
+            stacking_lip: row.get::<_, i64>(6)? != 0,
+            cutout_depth: row.get(7)?,
+            clearance: row.get(8)?,
+            cutout_chamfer: row.get(9)?,
+            placements,
+            created_at: row.get(11)?,
+        })
+    }
+
+    const BIN_COLUMNS: &'static str = "id, name, grid_x, grid_y, height_units, magnets, \
+        stacking_lip, cutout_depth, clearance, cutout_chamfer, placements, created_at";
+
+    /// Store a new bin from its draft; its placements keep the order given.
+    pub fn create_bin(&mut self, draft: &BinDraft) -> Result<Bin, StoreError> {
+        let placements = serde_json::to_string(&draft.placements).unwrap_or_else(|_| "[]".into());
+        self.conn.execute(
+            "INSERT INTO bins (name, grid_x, grid_y, height_units, magnets, stacking_lip, \
+             cutout_depth, clearance, cutout_chamfer, placements) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            rusqlite::params![
+                draft.name,
+                draft.grid_x,
+                draft.grid_y,
+                draft.height_units,
+                draft.magnets as i64,
+                draft.stacking_lip as i64,
+                draft.cutout_depth,
+                draft.clearance,
+                draft.cutout_chamfer,
+                placements
+            ],
+        )?;
+        let id = self.conn.last_insert_rowid();
+        self.get_bin(id)
+    }
+
+    /// One stored bin by id; a missing id is `NotFound`.
+    pub fn get_bin(&mut self, id: i64) -> Result<Bin, StoreError> {
+        let sql = format!("SELECT {} FROM bins WHERE id = ?1", Self::BIN_COLUMNS);
+        let mut stmt = self.conn.prepare(&sql)?;
+        let mut rows = stmt.query([id])?;
+        match rows.next()? {
+            Some(row) => Self::row_to_bin(row).map_err(StoreError::from),
+            None => Err(StoreError::NotFound(id)),
+        }
+    }
+
+    /// Every stored bin, oldest first; with a tool id only the bins whose board holds it.
+    pub fn list_bins(&mut self, tool_id: Option<i64>) -> Result<Vec<Bin>, StoreError> {
+        let sql = format!("SELECT {} FROM bins ORDER BY id", Self::BIN_COLUMNS);
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([], Self::row_to_bin)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let b = row?;
+            if let Some(t) = tool_id
+                && !b.placements.iter().any(|p| p.tool_id == t)
+            {
+                continue;
+            }
+            out.push(b);
+        }
+        Ok(out)
+    }
+
+    /// Replace a stored bin's grid, options and placements; a missing id is `NotFound`.
+    pub fn replace_bin(&mut self, id: i64, draft: &BinDraft) -> Result<Bin, StoreError> {
+        let placements = serde_json::to_string(&draft.placements).unwrap_or_else(|_| "[]".into());
+        let n = self.conn.execute(
+            "UPDATE bins SET name = ?1, grid_x = ?2, grid_y = ?3, height_units = ?4, \
+             magnets = ?5, stacking_lip = ?6, cutout_depth = ?7, clearance = ?8, \
+             cutout_chamfer = ?9, placements = ?10 WHERE id = ?11",
+            rusqlite::params![
+                draft.name,
+                draft.grid_x,
+                draft.grid_y,
+                draft.height_units,
+                draft.magnets as i64,
+                draft.stacking_lip as i64,
+                draft.cutout_depth,
+                draft.clearance,
+                draft.cutout_chamfer,
+                placements,
+                id
+            ],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(id));
+        }
+        self.get_bin(id)
+    }
+
+    /// Delete a stored bin; false when the id did not exist.
+    pub fn delete_bin(&mut self, id: i64) -> Result<bool, StoreError> {
+        let n = self.conn.execute("DELETE FROM bins WHERE id = ?1", [id])?;
         Ok(n > 0)
     }
 }
@@ -866,6 +1064,32 @@ mod tests {
     }
 
     #[test]
+    fn a_version_eight_store_gains_the_bins_table() {
+        let dir =
+            std::env::temp_dir().join(format!("sporvaerk-store-mig-bins-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("v8.db");
+        let _ = std::fs::remove_file(&path);
+        {
+            // a version-8 database: every table except bins
+            let store = Store::open(&path).unwrap();
+            store
+                .conn
+                .execute_batch("DROP TABLE bins; PRAGMA user_version = 8;")
+                .unwrap();
+        }
+        let mut store = Store::open(&path).unwrap();
+        assert_eq!(store.version().unwrap(), MIGRATIONS.len() as i64);
+        // the migrated table is usable
+        let tool = store.create_tool("a", None, &[], &[]).unwrap();
+        let bin = store
+            .create_bin(&draft(vec![place(tool.id, 63.0, 84.0, 0.0)]))
+            .unwrap();
+        assert_eq!(store.get_bin(bin.id).unwrap().placements.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn an_outline_is_set_on_a_stored_tool() {
         let mut store = Store::open_in_memory().unwrap();
         let tool = store.create_tool("bare", None, &[], &[]).unwrap();
@@ -991,6 +1215,103 @@ mod tests {
         assert!(matches!(
             store.set_trace_mask(99, &[0u8]),
             Err(StoreError::NotFound(99))
+        ));
+    }
+
+    fn draft(placements: Vec<StoredPlacement>) -> BinDraft {
+        BinDraft {
+            name: "board".into(),
+            grid_x: 3.0,
+            grid_y: 4.0,
+            height_units: 4.0,
+            magnets: true,
+            stacking_lip: true,
+            cutout_depth: 20.0,
+            clearance: 1.0,
+            cutout_chamfer: 0.0,
+            placements,
+        }
+    }
+
+    fn place(tool_id: i64, x: f64, y: f64, rot: f64) -> StoredPlacement {
+        StoredPlacement {
+            tool_id,
+            x_mm: x,
+            y_mm: y,
+            rotation_deg: rot,
+        }
+    }
+
+    #[test]
+    fn a_bin_round_trips_with_its_placements_in_order() {
+        let mut store = Store::open_in_memory().unwrap();
+        let a = store.create_tool("a", None, &[], &[]).unwrap().id;
+        let b = store.create_tool("b", None, &[], &[]).unwrap().id;
+        let made = store
+            .create_bin(&draft(vec![
+                place(a, 63.0, 84.0, 0.0),
+                place(b, 108.0, 84.0, 90.0),
+            ]))
+            .unwrap();
+        assert!(made.id > 0);
+        let got = store.get_bin(made.id).unwrap();
+        assert_eq!(got.grid_x, 3.0);
+        assert_eq!(got.grid_y, 4.0);
+        assert_eq!(
+            got.placements,
+            vec![place(a, 63.0, 84.0, 0.0), place(b, 108.0, 84.0, 90.0)]
+        );
+
+        // replace: options and placements swap, order kept
+        let mut next = draft(vec![place(b, 50.0, 60.0, 180.0)]);
+        next.grid_x = 2.0;
+        let replaced = store.replace_bin(made.id, &next).unwrap();
+        assert_eq!(replaced.id, made.id);
+        assert_eq!(replaced.grid_x, 2.0);
+        assert_eq!(replaced.placements, vec![place(b, 50.0, 60.0, 180.0)]);
+
+        // list with and without a tool filter
+        assert_eq!(store.list_bins(None).unwrap().len(), 1);
+        assert_eq!(store.list_bins(Some(b)).unwrap().len(), 1);
+        assert_eq!(
+            store.list_bins(Some(a)).unwrap().len(),
+            0,
+            "a left the board"
+        );
+
+        // delete, and a missing id is NotFound
+        assert!(store.delete_bin(made.id).unwrap());
+        assert!(matches!(
+            store.get_bin(made.id),
+            Err(StoreError::NotFound(_))
+        ));
+        assert!(matches!(
+            store.replace_bin(made.id, &draft(vec![place(a, 1.0, 1.0, 0.0)])),
+            Err(StoreError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn deleting_a_tool_drops_its_placement_and_an_empty_bin() {
+        let mut store = Store::open_in_memory().unwrap();
+        let a = store.create_tool("a", None, &[], &[]).unwrap().id;
+        let b = store.create_tool("b", None, &[], &[]).unwrap().id;
+        let two = store
+            .create_bin(&draft(vec![
+                place(a, 63.0, 84.0, 0.0),
+                place(b, 108.0, 84.0, 0.0),
+            ]))
+            .unwrap();
+        let one = store
+            .create_bin(&draft(vec![place(a, 63.0, 84.0, 0.0)]))
+            .unwrap();
+        assert!(store.delete_tool(a).unwrap());
+        // the two-tool bin keeps b; the one-tool bin is gone entirely
+        let left = store.get_bin(two.id).unwrap();
+        assert_eq!(left.placements, vec![place(b, 108.0, 84.0, 0.0)]);
+        assert!(matches!(
+            store.get_bin(one.id),
+            Err(StoreError::NotFound(_))
         ));
     }
 }
