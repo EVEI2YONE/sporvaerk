@@ -406,40 +406,6 @@ setting.
 - **WHEN** the user unticks Enforce symmetry
 - **THEN** the UI posts `symmetrize: false` and the drawn outline is the unsymmetrised one
 
-### Requirement: A point is added on the nearest edge
-
-In Add mode the editor MUST mark the midpoint of every edge with a smaller suggestion dot, and a click on or near the ring MUST insert a point on the edge nearest the click, keeping the new point between that edge's two vertices; a click beyond the handle reach MUST change nothing. Nodes MUST read by colour: neutral slate for existing vertices, green for a switchable suggestion, red in Remove mode.
-
-#### Scenario: A point is added on the nearest edge
-
-- **WHEN** the user clicks 4 mm from the middle of an edge in Add mode
-- **THEN** a point is inserted between that edge's two vertices at the closest point on it
-
-#### Scenario: A click away from the ring adds nothing
-
-- **WHEN** the user clicks the middle of the photo in Add mode
-- **THEN** the ring is unchanged
-
-#### Scenario: Add mode marks every edge midpoint with a green suggestion
-
-- **WHEN** the editor is on and the user presses `A` with a 49-point ring
-- **THEN** 49 midpoint dots appear, each at the midpoint of its edge, smaller than the vertex
-  nodes and filled `#22c55e`; a dot is a suggestion only (`pointer-events: none`) and the
-  ring is unchanged; in Move or Remove mode no midpoint dot is drawn
-
-#### Scenario: Clicking a suggestion dot inserts at that midpoint
-
-- **WHEN** the user clicks a green midpoint dot in Add mode
-- **THEN** a point lands exactly at that midpoint, between its two vertices, and the point
-  count goes up by one
-
-#### Scenario: The node colours say what each mode can do
-
-- **WHEN** the editor is on with a neutral `--node` vertex fill
-- **THEN** Move mode shows neutral slate vertices, Remove mode shows them red
-  (`#ef4444`), and a selected vertex is the lighter neutral with the accent ring — no yellow
-  (`#ffb74d` / `#ffd38a`) remains on any editable node
-
 ### Requirement: An edited outline becomes the tool
 
 The stored tool MUST cut the edited ring: `POST /api/traces/{id}/to-tool` stores the session's
@@ -502,13 +468,13 @@ scale.
 
 In the outline point editor a press within 16 CSS px of a vertex MUST grab that vertex and
 MUST NOT pan the photo, whatever the zoom and whether or not the press landed on the drawn dot.
-The drag MUST keep the offset at which the vertex was grabbed, and MUST land one undo entry
-when the pointer is released.
+A vertex MUST win over any edge nearer than it. The drag MUST keep the offset at which the
+vertex was grabbed, and MUST land one undo entry when the pointer is released.
 
 #### Scenario: A drag pressed 7 px off the dot moves the point, not the photo
 
 - **WHEN** the editor is on and the user presses 7 CSS px to the right of a point's centre and
-  drags by (40, 25) CSS px in Move mode
+  drags by (40, 25) CSS px in Edit mode
 - **THEN** that point's centre ends 7 px left of the cursor and 0 px down (the grab offset) and
   the view transform does not change
 
@@ -531,15 +497,15 @@ on the point last pressed or focused, whatever element holds focus.
 
 ### Requirement: The point editor's shortcuts map to its actions
 
-`V` MUST select Move mode, `A` Add point, `X` Remove point, `Del` and `Backspace` MUST remove
+`V` and `A` MUST select Edit mode, `X` Remove point, `Del` and `Backspace` MUST remove
 the selected point, the arrows MUST nudge it 0.5 mm (2 mm with Shift), `Ctrl+Z` MUST undo,
 `Ctrl+Shift+Z` and `Ctrl+Y` MUST redo, `Esc` MUST close the shortcut list, else clear the
-selection, else return to Move mode, and `?` MUST show or hide the list.
+selection, else return to Edit mode, and `?` MUST show or hide the list.
 
 #### Scenario: The mode keys switch mode
 
 - **WHEN** the editor is on and the user presses `A`, then `X`, then `V`
-- **THEN** the toolbar's Add point, Remove point and Move buttons are active in that order
+- **THEN** the toolbar's Edit, Remove point and Edit buttons are active in that order
 
 #### Scenario: The arrow keys and Delete act on the selected point
 
@@ -645,7 +611,7 @@ pixels, the moment a traced ring is shown: there is no Edit toggle and no Save c
 
 #### Scenario: Dragging a point moves only that vertex
 
-- **WHEN** the user drags outline point 3 by 2 mm in Move mode
+- **WHEN** the user drags outline point 3 by 2 mm in Edit mode
 - **THEN** only vertex 3 differs from the traced ring and the drawn path goes through it
 
 #### Scenario: Arrow keys and Delete act on a focused point
@@ -657,21 +623,21 @@ pixels, the moment a traced ring is shown: there is no Edit toggle and no Save c
 
 The editor's controls MUST be a dock centred over the canvas: one row of buttons, each with an
 icon, a label and its key badge visible without hovering, grouped modes / history / utility and
-the active one lit. It MUST offer Move, Add point, Remove point, Undo, Redo, Reset and ? (Keys)
-and refuse removal below `MIN_OUTLINE_POINTS`.
+the active one lit. It MUST offer Edit, Remove point, Undo, Redo, Reset and ? (Keys), with Edit
+the default mode, and refuse removal below `MIN_OUTLINE_POINTS`.
 
 #### Scenario: The dock is one centred row with every key visible
 
 - **WHEN** the editor is shown at 1280 × 800
 - **THEN** one toolbar dock sits centred over the canvas (zero offset from the pane's centre),
-  its seven buttons share one row, each carries an icon, and the mode buttons show the key
-  badges `V`, `A`, `X` so no shortcut needs hovering to be discovered
+  its six buttons share one row, each carries an icon, Edit shows the badges `V` and `A` and
+  Remove point shows `X`, so no shortcut needs hovering to be discovered
 
 #### Scenario: The mode keys light the dock's buttons
 
-- **WHEN** the editor is shown and the user presses `A`, then `V`
-- **THEN** the Add point button is lit and pressed, then the Move button is, and the buttons
-  carry `aria-keyshortcuts` (`A`, `V`, `X`, `Control+Z`, `Control+Shift+Z`, `?`)
+- **WHEN** the editor is shown and the user presses `X`, then `Escape`
+- **THEN** the Remove point button is lit and pressed, then the Edit button is, and the buttons
+  carry `aria-keyshortcuts` (`V`, `A`, `X`, `Control+Z`, `Control+Shift+Z`, `?`)
 
 ### Requirement: Every committed edit is stored without re-tracing
 
@@ -919,3 +885,31 @@ placeholder. With no stored row it MUST only clear the board.
 
 - **WHEN** the user presses New bin on a saved board
 - **THEN** `DELETE /api/bins/{id}` is made, the board is empty and the placeholder is shown
+
+### Requirement: One press edits: a point moves, the ring inserts
+
+In Edit mode a press within 16 CSS px of a vertex MUST move that vertex, and otherwise a press
+within 10 CSS px of the ring MUST insert a point at the closest point on the nearest edge and
+drag it in the same gesture as one history entry and one save. A press farther from the ring
+MUST pan the view without changing the ring. Remove mode MUST cut only on a vertex press.
+
+#### Scenario: A press on the ring inserts and drags in one gesture
+
+- **WHEN** the user presses the middle of an edge in Edit mode and drags by (18, 18) CSS px
+- **THEN** one point is added there and follows the pointer to where it is released, the ring
+  holds one more point, one outline save is posted, and one undo restores the ring
+
+#### Scenario: A press inside the pocket pans the view
+
+- **WHEN** the user presses well inside the ring and drags
+- **THEN** the view transform changes, the point count is unchanged and no outline save is made
+
+#### Scenario: A press beside a vertex moves it instead of inserting
+
+- **WHEN** the user presses 6 CSS px along the ring from a vertex in Edit mode
+- **THEN** that vertex moves and the point count is unchanged
+
+#### Scenario: Remove mode cuts only on a vertex press
+
+- **WHEN** Remove mode is armed and the user presses a point
+- **THEN** the point is removed; a press on an edge adds and removes nothing
