@@ -165,17 +165,6 @@ the corrected photo's size in millimetres as the API reported it.
 - **THEN** the list shows four rows, and the picked row carries a check mark and a border that
   is not the accent colour
 
-### Requirement: The bin step creates the tool and shows the bin in 3D
-
-With a picked outline the Bin & 3D step MUST create the tool from that outline, generate the bin
-with the backend's defaults, and show the volume, triangle count, grid and watertightness the API
-reported, the STL download and the 3D view. It MUST NOT compute the volume, the grid or the depth.
-
-#### Scenario: The traced tool's bin is reported as the API returned it
-
-- **WHEN** the tool is created from the chosen outline and its bin is requested
-- **THEN** the step shows the `x-sporvaerk-*` header values the API answered, and the download link
-
 ### Requirement: The 3D view matches the legacy bin preview
 
 The 3D view MUST draw the bin centred and resting on a grid floor, rotated from the STL's z-up
@@ -730,3 +719,28 @@ the control MUST NOT be offered.
 - **WHEN** a point was dragged less than 400 ms before the user presses Generate bin
 - **THEN** the edited ring is posted before the tool is created, and the tool's outline is the
   edited ring point for point
+
+### Requirement: The bin view is a 2D layout beside the 3D solid
+
+The bin view MUST render two panes side by side: a 2D plane of the bin on the left, drawing the
+grid, every placed tool's pocket outline and a drag and a quarter-turn handle, and the 3D view of
+the generated mesh on the right. Dragging a tool or turning it MUST post the new placement to
+`/api/bins/layout` and replace the 3D mesh with the answer. The volume, triangle count, grid and
+watertightness MUST be the `x-sporvaerk-*` header values, never computed in the UI.
+
+#### Scenario: The bin opens on the placed tool
+
+- **WHEN** a tool's bin is generated
+- **THEN** the left pane shows the bin grid and that tool's pocket at its placed centre, and the
+  right pane shows the mesh the API answered
+
+#### Scenario: A drag moves the pocket and the mesh follows
+
+- **WHEN** the user drags a placed tool 10 mm right in the 2D plane and releases it
+- **THEN** the UI posts the new centre to `/api/bins/layout` and the 3D view shows the new mesh
+
+#### Scenario: A quarter turn rotates the pocket
+
+- **WHEN** the user presses the rotate handle
+- **THEN** the placement's rotation goes up by 90 degrees, is posted, and the drawn pocket and
+  the 3D mesh both show the turned tool
