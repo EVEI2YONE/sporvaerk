@@ -1,11 +1,16 @@
 <script lang="ts">
   import {
+    createBin,
+    deleteBin,
     generateBinForTool,
     layoutBin,
+    listBins,
     setOutline,
+    updateBin,
     type BinOptions,
     type BinResult,
     type Placement,
+    type SavedBin,
     type Tool,
   } from '../lib/api';
   import { formatBinInfo, outlineBox, parseOutline } from '../lib/outline';
@@ -18,11 +23,14 @@
   import {
     SNAP_STEPS,
     addPlacement,
+    binBody,
     gridFor,
     modeFor,
     removePlacement,
+    sameBoard,
     seedPlacement,
     upsertPlacement,
+    type BoardSnapshot,
   } from '../lib/layoutState';
   import BinViewer from './BinViewer.svelte';
   import LayoutPlane from './LayoutPlane.svelte';
@@ -59,6 +67,14 @@
   /** An arrow-key burst coalesces into one request (trailing debounce). */
   let nudgeTimer: ReturnType<typeof setTimeout> | null = null;
 
+  /** The stored bin this board is (null until the first change is written) and its write state. */
+  let savedBinId = $state<number | null>(null);
+  let saveState = $state<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  let writeSeq = 0;
+  /** What the stored row holds: a board identical to this is not written again. */
+  let lastSaved: BoardSnapshot | null = null;
+
   // Bin options: the defaults are the backend's (lip + magnets on, depth 20, clearance 1).
   let heightUnits = $state('4');
   let cutoutDepth = $state('20');
@@ -76,9 +92,10 @@
   );
 
   /** Post the board. `fit` omits the grid (the API sizes it and centres the group); `keep`
-   *  names the grid so the placements are honoured exactly as sent. */
-  async function request(mode: 'fit' | 'keep') {
-    if (placements.length === 0 || generating) return;
+   *  names the grid so the placements are honoured exactly as sent. A user change is queued
+   *  for the store; a board that was just loaded is not. */
+  async function request(mode: 'fit' | 'keep', save = true) {
+    if (placements.length === 0) return;
     const opts = options();
     if (!validateOptions(opts)) return;
     const mine = ++seq;
@@ -97,6 +114,7 @@
       // adopt where the API actually cut: after a fit the group has been re-centred
       const answered = parsePlacements(res.placements);
       if (answered && answered.length === placements.length) placements = answered;
+      if (save) queueSave();
     } catch (e) {
       if (mine === seq) error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -104,7 +122,120 @@
     }
   }
 
-  // A different tool joins the board; one already on it is simply selected.
+  /** The board as it would be stored, or null when there is nothing to store. The stored grid
+   *  is the numbered one the answer reported, never the "fit" intent: a fit re-centres the
+   *  group, so storing it would move a dragged tool on reload. */
+  function snapshot(): BoardSnapshot | null {
+    if (!grid || placements.length === 0) return null;
+    const opts = options();
+    return {
+      grid,
+      placements,
+      height_units: opts.height_units ?? 0,
+      cutout_depth: opts.cutout_depth ?? 0,
+      cutout_chamfer: opts.cutout_chamfer ?? 0,
+      magnets: opts.magnets ?? true,
+      stacking_lip: opts.stacking_lip ?? true,
+      clearance: opts.clearance ?? 1,
+    };
+  }
+
+  /** Write the board: POST the first time, PUT after. A stale write is dropped; a board
+   *  identical to the stored row is not written at all. */
+  async function saveNow() {
+    const snap = snapshot();
+    if (!snap) return;
+    if (lastSaved && sameBoard(snap, lastSaved)) return;
+    const body = binBody(snap);
+    const mine = ++writeSeq;
+    saveState = 'saving';
+    try {
+      const row = savedBinId === null ? await createBin(body) : await updateBin(savedBinId, body);
+      if (mine !== writeSeq) return;
+      savedBinId = row.id;
+      lastSaved = snap;
+      saveState = 'saved';
+    } catch {
+      if (mine !== writeSeq) return;
+      saveState = 'failed';
+    }
+  }
+
+  /** Store the board about 400 ms after the last change lands. */
+  function queueSave() {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      void saveNow();
+    }, 400);
+  }
+
+  /** Write a pending save now (a pending one only; a clean board costs nothing). */
+  async function flushSave() {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+      await saveNow();
+    }
+  }
+
+  /** Show a stored bin: its grid, placements and options, and the mesh rebuilt from them. */
+  function adopt(row: SavedBin) {
+    savedBinId = row.id;
+    grid = { x: row.grid_x, y: row.grid_y };
+    placements = row.placements;
+    heightUnits = String(row.height_units);
+    cutoutDepth = String(row.cutout_depth);
+    chamfer = String(row.cutout_chamfer);
+    magnets = row.magnets;
+    lip = row.stacking_lip;
+    saveState = 'idle';
+    lastSaved = snapshot();
+    void request('keep', false);
+  }
+
+  /** Selecting a tool opens the bin that holds it; with none it starts a fresh board with
+   *  that tool alone. Nothing is written on load — a row appears on the first change. */
+  async function loadTool(t: Tool) {
+    await flushSave();
+    if (shownId !== t.id) return;
+    let rows: SavedBin[] = [];
+    try {
+      rows = await listBins(t.id);
+    } catch {
+      rows = [];
+    }
+    if (shownId !== t.id) return;
+    if (rows.length > 0) {
+      adopt(rows[0]);
+      return;
+    }
+    savedBinId = null;
+    lastSaved = null;
+    saveState = 'idle';
+    if (initialBin) {
+      // the bin built right after the trace: show it as it is, centred on its grid
+      binResult = initialBin;
+      const g = parseGrid(initialBin.grid);
+      grid = g;
+      placements =
+        t.outline.length >= 3
+          ? [seedPlacement(t.id, g, t.outline, parseInset(initialBin.inset) ?? 0)]
+          : [];
+      return;
+    }
+    if (binResult) {
+      URL.revokeObjectURL(binResult.url);
+      binResult = null;
+    }
+    grid = null;
+    placements = [];
+    if (t.outline.length < 3) return;
+    placements = [seedPlacement(t.id, null, t.outline, insetMm)];
+    void request('keep', false);
+  }
+
+  // A different tool opens its bin; the board is no longer whatever the last tool showed.
   let shownId: number | null | undefined = undefined;
   $effect(() => {
     const id = tool?.id ?? null;
@@ -114,26 +245,7 @@
     error = null;
     outlineError = null;
     if (!tool) return;
-    if (placements.some((p) => p.tool_id === tool.id)) return;
-    if (placements.length === 0 && initialBin) {
-      // the bin built right after the trace: show it as it is, centred on its grid
-      binResult = initialBin;
-      const g = parseGrid(initialBin.grid);
-      grid = g;
-      if (tool.outline.length >= 3) {
-        placements = [
-          seedPlacement(tool.id, g, tool.outline, parseInset(initialBin.inset) ?? 0),
-        ];
-      }
-      return;
-    }
-    if (tool.outline.length >= 3) {
-      placements = addPlacement(placements, tool.id, tool.outline, toolMap, grid, insetMm);
-      const pending = tool.id;
-      queueMicrotask(() => {
-        if (shownId === pending) void request('fit');
-      });
-    }
+    void loadTool(tool);
   });
 
   const box = $derived(tool && tool.outline.length > 0 ? outlineBox(tool.outline) : null);
@@ -217,7 +329,7 @@
     await request('fit');
   }
 
-  /** Take a tool off the board; the last one leaves an empty view (the API refuses no tools). */
+  /** Take a tool off the board; the last one deletes the stored bin and clears the view. */
   async function removePlaced(toolId: number) {
     flushNudge();
     placements = removePlacement(placements, toolId);
@@ -225,9 +337,49 @@
       if (binResult) URL.revokeObjectURL(binResult.url);
       binResult = null;
       error = null;
+      const id = savedBinId;
+      savedBinId = null;
+      lastSaved = null;
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      saveState = 'idle';
+      if (id !== null) {
+        try {
+          await deleteBin(id);
+        } catch {
+          // the row is already gone
+        }
+      }
       return;
     }
     await request('fit');
+  }
+
+  /** Discard the board: delete its stored row, if any, and clear the view. */
+  async function newBin() {
+    flushNudge();
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    const id = savedBinId;
+    savedBinId = null;
+    lastSaved = null;
+    saveState = 'idle';
+    if (id !== null) {
+      try {
+        await deleteBin(id);
+      } catch {
+        // the row is already gone
+      }
+    }
+    if (binResult) URL.revokeObjectURL(binResult.url);
+    binResult = null;
+    placements = [];
+    grid = null;
+    error = null;
   }
 
   async function fit() {
@@ -311,6 +463,13 @@
     <div class="board-bar" data-testid="board-bar">
       <span class="muted placed-count">
         {placements.length} {placements.length === 1 ? 'tool' : 'tools'} on the board
+        {#if saveState === 'saving'}
+          · saving…
+        {:else if saveState === 'saved'}
+          · saved
+        {:else if saveState === 'failed'}
+          · not saved
+        {/if}
       </span>
       {#each unplaced as t (t.id)}
         <button type="button" onclick={() => add(t.id)} disabled={generating} data-testid={`add-tool-${t.id}`}>
@@ -320,6 +479,9 @@
       {#if placements.length > 0}
         <button type="button" onclick={fit} disabled={generating} data-testid="fit-grid" title="Fit the grid to the placed tools">
           Fit grid
+        </button>
+        <button type="button" onclick={newBin} disabled={generating} data-testid="new-bin" title="Discard this board and start a new bin">
+          New bin
         </button>
       {/if}
       <label class="snap-pick">

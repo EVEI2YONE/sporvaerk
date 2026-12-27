@@ -127,8 +127,14 @@ view** on the right.
   the group); a drag sends the current grid so only the dragged tool moves; a turn fits again,
   since a turned pocket can need a wider bin. Every answer's `x-sporvaerk-placements` and
   `x-sporvaerk-grid` are what the plane draws next.
-- Opening a stored tool builds its bin straight away with the backend defaults (the auto-sized
-  grid) and centres the tool on it; opening another tool adds it to the board.
+- Selecting a stored tool opens its bin: `GET /api/bins?tool_id=` — with a stored row its grid,
+  placements and options come back and the mesh is rebuilt from them; with none the tool starts
+  alone at the centre. Opening another tool opens **that tool's** board; adding to the current
+  one is the explicit `+ <name>` control. Nothing is written on open.
+- The board saves itself: a change is stored about 400 ms after it lands (`POST /api/bins` the
+  first time, `PUT /api/bins/{id}` after) and the bar reports **saving… / saved / not saved**.
+  An unchanged board is not written again. **New bin** deletes the stored row and clears the
+  board; removing the last tool does the same.
 
 **Generate bin** re-posts the placed layout with the options above: volume, triangle count, the
 grid and watertightness are what the API answered, never computed in the browser.

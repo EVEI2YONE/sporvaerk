@@ -231,6 +231,48 @@ export function layoutBin(
   return stl('/api/bins/layout', { ...(grid ?? {}), ...opts, placements });
 }
 
+/** The body a stored bin is saved with: numeric grid, options and placements. */
+export interface BinSaveBody {
+  grid_x: number;
+  grid_y: number;
+  height_units: number;
+  magnets: boolean;
+  stacking_lip: boolean;
+  cutout_depth: number;
+  clearance: number;
+  cutout_chamfer: number;
+  placements: Placement[];
+}
+
+/** A stored bin row (`GET /api/bins`). */
+export interface SavedBin extends BinSaveBody {
+  id: number;
+  name: string;
+  created_at: string;
+}
+
+/** Stored bins, oldest first; with a tool id only the ones whose board holds it. */
+export function listBins(toolId?: number): Promise<SavedBin[]> {
+  const s = toolId === undefined ? '' : `?tool_id=${toolId}`;
+  return request<SavedBin[]>(`/api/bins${s}`);
+}
+
+/** Store a new bin. */
+export function createBin(body: BinSaveBody): Promise<SavedBin> {
+  return request<SavedBin>('/api/bins', { method: 'POST', body: JSON.stringify(body) });
+}
+
+/** Replace a stored bin's grid, options and placements. */
+export function updateBin(id: number, body: BinSaveBody): Promise<SavedBin> {
+  return request<SavedBin>(`/api/bins/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+}
+
+/** Delete a stored bin; a 204 has no body, so this does not go through `request`. */
+export async function deleteBin(id: number): Promise<void> {
+  const res = await fetch(`/api/bins/${id}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(await failure(res));
+}
+
 /** Nest several stored tools into one bin. */
 export function nestBins(
   toolIds: number[],

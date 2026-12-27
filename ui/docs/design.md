@@ -18,10 +18,10 @@ App.svelte              the shell: header brand (home), the trace view or the bi
   LayoutPlane.svelte     the 2D plane: grid, placed pockets, drag and quarter-turn handles
   BinViewer.svelte       the 3D view of a generated STL (Threlte + three's STLLoader)
   ToolDetail.svelte      a tool's stations and the profile form; emits the updated tool
-lib/api.ts              fetch wrappers: listTools, createTool, setThicknessProfile, the trace calls
+lib/api.ts              fetch wrappers: listTools, createTool, setThicknessProfile, the trace calls, the stored bins (listBins, createBin, updateBin, deleteBin)
 lib/zoom.ts             pure zoom/pan and content-box pointer mapping
 lib/layout.ts           pure 2D layout geometry: grid/inset/placements headers, placed points, turns, clamp, drag
-lib/layoutState.ts      the board's transitions: add/remove/upsert a placement, seed, fit vs keep, snap, nudge
+lib/layoutState.ts      the board's transitions: add/remove/upsert a placement, seed, fit vs keep, snap, nudge, the stored-board snapshot and equality
 lib/edit.ts             pure outline point edits (move, add on an edge, delete, vertex hit test, edge midpoints)
 lib/history.ts          undo/redo ring history
 lib/shortcuts.ts        the point editor's key table and matcher

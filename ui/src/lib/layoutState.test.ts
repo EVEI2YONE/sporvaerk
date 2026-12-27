@@ -2,15 +2,19 @@ import { describe, expect, it } from 'vitest';
 import type { Placement, Point } from './api';
 import {
   addPlacement,
+  binBody,
   gridFor,
   modeFor,
   nudgePlacement,
   removePlacement,
+  sameBoard,
+  samePlacements,
   seedPlacement,
   snapAndClamp,
   snapPlacement,
   snapValue,
   upsertPlacement,
+  type BoardSnapshot,
 } from './layoutState';
 
 const rect = (w: number, h: number): Point[] => [
@@ -195,5 +199,58 @@ describe('nudgePlacement', () => {
   it('a non-arrow key changes nothing', () => {
     const input = p(1, 63, 84);
     expect(nudgePlacement(input, 'a', false, grid, o, 2.6)).toBe(input);
+  });
+});
+
+describe('samePlacements', () => {
+  it('treats a replayed placement within 0.01 mm as the same', () => {
+    expect(samePlacements([p(1, 63, 84)], [p(1, 63.005, 84)])).toBe(true);
+    expect(samePlacements([p(1, 63, 84)], [p(1, 63.02, 84)])).toBe(false);
+  });
+
+  it('order, tool and turn all matter', () => {
+    expect(samePlacements([p(1, 1, 1), p(2, 2, 2)], [p(2, 2, 2), p(1, 1, 1)])).toBe(false);
+    expect(samePlacements([p(1, 1, 1, 0)], [p(1, 1, 1, 90)])).toBe(false);
+    expect(samePlacements([p(1, 1, 1)], [p(2, 1, 1)])).toBe(false);
+    expect(samePlacements([p(1, 1, 1)], [])).toBe(false);
+  });
+});
+
+const board = (): BoardSnapshot => ({
+  grid: { x: 3, y: 4 },
+  placements: [p(1, 63, 84)],
+  height_units: 4,
+  cutout_depth: 20,
+  cutout_chamfer: 0,
+  magnets: true,
+  stacking_lip: true,
+  clearance: 1,
+});
+
+describe('sameBoard', () => {
+  it('an identical board is the same', () => {
+    expect(sameBoard(board(), board())).toBe(true);
+  });
+
+  it('a moved placement, a grid or an option differs', () => {
+    expect(sameBoard(board(), { ...board(), placements: [p(1, 63, 90)] })).toBe(false);
+    expect(sameBoard(board(), { ...board(), grid: { x: 3, y: 5 } })).toBe(false);
+    expect(sameBoard(board(), { ...board(), height_units: 5 })).toBe(false);
+    expect(sameBoard(board(), { ...board(), magnets: false })).toBe(false);
+    expect(sameBoard(board(), { ...board(), clearance: 0.5 })).toBe(false);
+  });
+});
+
+describe('binBody', () => {
+  it('names the numeric grid and copies every option and placement', () => {
+    const s: BoardSnapshot = { ...board(), placements: [p(1, 63, 84, 90)] };
+    const body = binBody(s);
+    expect(body.grid_x).toBe(3);
+    expect(body.grid_y).toBe(4);
+    expect(body.height_units).toBe(4);
+    expect(body.cutout_depth).toBe(20);
+    expect(body.clearance).toBe(1);
+    expect(body.magnets).toBe(true);
+    expect(body.placements).toEqual([p(1, 63, 84, 90)]);
   });
 });

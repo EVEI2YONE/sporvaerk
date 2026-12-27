@@ -2,7 +2,7 @@
 // first one, and which requests omit the grid (a fit) versus keep it. Pinned by vitest so the
 // fit-vs-keep rule is not buried in a component.
 
-import type { Placement, Point } from './api';
+import type { BinSaveBody, Placement, Point } from './api';
 import { clampPlacement, gridCentre, halfExtent, type Grid } from './layout';
 import { NUDGE_MM, NUDGE_MM_SHIFT, nudgeDelta } from './zoom';
 
@@ -144,4 +144,63 @@ export function nudgePlacement(
     outline,
     insetMm,
   );
+}
+
+/** The board as it is written to the store: the numeric grid (never the "fit" intent — a fit
+ *  re-centres the group), the options and the placements. */
+export interface BoardSnapshot {
+  grid: Grid;
+  placements: Placement[];
+  height_units: number;
+  cutout_depth: number;
+  cutout_chamfer: number;
+  magnets: boolean;
+  stacking_lip: boolean;
+  clearance: number;
+}
+
+/** Two placements lists are the same when every entry matches within 0.01 mm — the API answers
+ *  four-decimal coordinates, so an exact compare would call an unchanged board dirty. */
+export function samePlacements(a: Placement[], b: Placement[]): boolean {
+  if (a.length !== b.length) return false;
+  const eps = 0.01;
+  return a.every((p, i) => {
+    const q = b[i];
+    return (
+      p.tool_id === q.tool_id &&
+      Math.abs(p.x_mm - q.x_mm) <= eps &&
+      Math.abs(p.y_mm - q.y_mm) <= eps &&
+      p.rotation_deg === q.rotation_deg
+    );
+  });
+}
+
+/** Whether two boards would store the same row: grid, options and placements. */
+export function sameBoard(a: BoardSnapshot, b: BoardSnapshot): boolean {
+  return (
+    a.grid.x === b.grid.x &&
+    a.grid.y === b.grid.y &&
+    a.height_units === b.height_units &&
+    a.cutout_depth === b.cutout_depth &&
+    a.cutout_chamfer === b.cutout_chamfer &&
+    a.magnets === b.magnets &&
+    a.stacking_lip === b.stacking_lip &&
+    a.clearance === b.clearance &&
+    samePlacements(a.placements, b.placements)
+  );
+}
+
+/** The request body a board is saved with (POST /api/bins or PUT /api/bins/{id}). */
+export function binBody(s: BoardSnapshot): BinSaveBody {
+  return {
+    grid_x: s.grid.x,
+    grid_y: s.grid.y,
+    height_units: s.height_units,
+    magnets: s.magnets,
+    stacking_lip: s.stacking_lip,
+    cutout_depth: s.cutout_depth,
+    clearance: s.clearance,
+    cutout_chamfer: s.cutout_chamfer,
+    placements: s.placements,
+  };
 }
