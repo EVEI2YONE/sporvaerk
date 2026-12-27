@@ -475,8 +475,12 @@ pub struct Placement {
 /// A bin the caller lays out: the grid and options, plus one placement per pocket.
 #[derive(Deserialize)]
 pub struct LayoutRequest {
-    pub grid_x: f64,
-    pub grid_y: f64,
+    /// Omitted (both) = fit the grid to the placed pockets with `auto_size` and centre the
+    /// group in it; both present = the caller's grid, honoured as given.
+    #[serde(default)]
+    pub grid_x: Option<f64>,
+    #[serde(default)]
+    pub grid_y: Option<f64>,
     #[serde(default = "default_height_units")]
     pub height_units: f64,
     #[serde(default = "default_true")]
@@ -670,16 +674,8 @@ async fn layout_bin(
     State(state): State<AppState>,
     Json(body): Json<LayoutRequest>,
 ) -> Result<Response, ApiError> {
-    if body.grid_x <= 0.0 || body.grid_y <= 0.0 || body.height_units <= 0.0 {
-        return Err(ApiError::Conflict(
-            "grid_x, grid_y and height_units must be positive".into(),
-        ));
-    }
-    if !sporvaerk_core::grid_fits(body.grid_x, body.grid_y) {
-        return Err(ApiError::Conflict(format!(
-            "a {}x{} grid is larger than the generator supports",
-            body.grid_x, body.grid_y
-        )));
+    if body.height_units <= 0.0 {
+        return Err(ApiError::Conflict("height_units must be positive".into()));
     }
     if body.placements.is_empty() {
         return Err(ApiError::Conflict("placements must not be empty".into()));
@@ -693,6 +689,28 @@ async fn layout_bin(
             )));
         }
     }
+    let named_grid = match (body.grid_x, body.grid_y) {
+        (Some(x), Some(y)) => {
+            if x <= 0.0 || y <= 0.0 {
+                return Err(ApiError::Conflict(
+                    "grid_x, grid_y and height_units must be positive".into(),
+                ));
+            }
+            if !sporvaerk_core::grid_fits(x, y) {
+                return Err(ApiError::Conflict(format!(
+                    "a {}x{} grid is larger than the generator supports",
+                    x, y
+                )));
+            }
+            Some((x, y))
+        }
+        (None, None) => None,
+        _ => {
+            return Err(ApiError::Conflict(
+                "grid_x and grid_y go together: give both or neither".into(),
+            ));
+        }
+    };
 
     let tools: Vec<sporvaerk_store::Tool> = {
         let store = state.lock_store()?;
@@ -713,53 +731,94 @@ async fn layout_bin(
     let clearance = body.clearance.unwrap_or(1.0);
     let cutout_depth = body.cutout_depth.unwrap_or(20.0);
 
-    let mut pockets: Vec<Pocket> = Vec::with_capacity(tools.len());
-    for (tool, placement) in tools.iter().zip(body.placements.iter()) {
-        let stations: Vec<sporvaerk_core::ThicknessStation> = tool
-            .stations
-            .iter()
-            .map(|s| sporvaerk_core::ThicknessStation {
-                u: s.u,
-                thickness_mm: s.thickness_mm,
-            })
-            .collect();
-        let profile = if stations.is_empty() {
-            None
-        } else {
-            Some(ToolProfile {
-                axis_deg: tool.profile_axis_deg.unwrap_or(0.0),
-                step_mm: tool.profile_step_mm.unwrap_or(0.1),
-                stations: &stations,
-                rotation_deg: placement.rotation_deg,
-            })
-        };
-        let tp = ToolPocket {
-            outline: &tool.outline,
-            holes: &[],
-            clearance,
-            depth_override: sporvaerk_core::effective_depth_override(None, tool.thickness_mm),
-            profile,
-            finger_holes: &tool.finger_holes,
-            smoothed: tool.smoothed,
-            smooth_level: tool.smooth_level,
-        };
-        let pocket = placed_pocket(
-            &tp,
-            (placement.x_mm, placement.y_mm),
-            placement.rotation_deg,
-        )
-        .ok_or_else(|| {
-            ApiError::Conflict(format!(
-                "tool {} produced no pocket at that placement",
-                tool.id
-            ))
-        })?;
-        pockets.push(pocket);
-    }
+    // The resolved placements: the caller's centres, after a fit has centred the group.
+    let mut resolved: Vec<(i64, f64, f64, f64)> = body
+        .placements
+        .iter()
+        .map(|p| (p.tool_id, p.x_mm, p.y_mm, p.rotation_deg.rem_euclid(360.0)))
+        .collect();
+
+    let build = |resolved: &[(i64, f64, f64, f64)]| -> Result<Vec<Pocket>, ApiError> {
+        let mut pockets: Vec<Pocket> = Vec::with_capacity(tools.len());
+        for (tool, (_, x, y, rot)) in tools.iter().zip(resolved.iter()) {
+            let stations: Vec<sporvaerk_core::ThicknessStation> = tool
+                .stations
+                .iter()
+                .map(|s| sporvaerk_core::ThicknessStation {
+                    u: s.u,
+                    thickness_mm: s.thickness_mm,
+                })
+                .collect();
+            let profile = if stations.is_empty() {
+                None
+            } else {
+                Some(ToolProfile {
+                    axis_deg: tool.profile_axis_deg.unwrap_or(0.0),
+                    step_mm: tool.profile_step_mm.unwrap_or(0.1),
+                    stations: &stations,
+                    rotation_deg: *rot,
+                })
+            };
+            let tp = ToolPocket {
+                outline: &tool.outline,
+                holes: &[],
+                clearance,
+                depth_override: sporvaerk_core::effective_depth_override(None, tool.thickness_mm),
+                profile,
+                finger_holes: &tool.finger_holes,
+                smoothed: tool.smoothed,
+                smooth_level: tool.smooth_level,
+            };
+            let pocket = placed_pocket(&tp, (*x, *y), *rot).ok_or_else(|| {
+                ApiError::Conflict(format!(
+                    "tool {} produced no pocket at that placement",
+                    tool.id
+                ))
+            })?;
+            pockets.push(pocket);
+        }
+        Ok(pockets)
+    };
+
+    let (grid_x, grid_y, pockets) = match named_grid {
+        Some((gx, gy)) => (gx, gy, build(&resolved)?),
+        None => {
+            // Fit the grid to the placed pockets with the same rule the nest route uses
+            // (auto_size over the pocket bounds, with the interior inset and no padding).
+            let first = build(&resolved)?;
+            let (mut min_x, mut min_y) = (f64::INFINITY, f64::INFINITY);
+            let (mut max_x, mut max_y) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+            for pocket in &first {
+                for pt in &pocket.points {
+                    min_x = min_x.min(pt.x);
+                    min_y = min_y.min(pt.y);
+                    max_x = max_x.max(pt.x);
+                    max_y = max_y.max(pt.y);
+                }
+            }
+            let inset = bin_interior_inset(1.6, body.stacking_lip);
+            let (gx, gy) = auto_size(max_x - min_x, max_y - min_y, inset, 0.0, false);
+            if !sporvaerk_core::grid_fits(gx, gy) {
+                return Err(ApiError::Conflict(format!(
+                    "the placed tools need a {}x{} grid, larger than the generator supports",
+                    gx, gy
+                )));
+            }
+            // centre the group in the fitted grid and rebuild the pockets there
+            let dx = gx * sporvaerk_core::GRID_MM / 2.0 - (min_x + max_x) / 2.0;
+            let dy = gy * sporvaerk_core::GRID_MM / 2.0 - (min_y + max_y) / 2.0;
+            for r in resolved.iter_mut() {
+                r.1 += dx;
+                r.2 += dy;
+            }
+            let pockets = build(&resolved)?;
+            (gx, gy, pockets)
+        }
+    };
 
     let spec = BinSpec {
-        grid_x: body.grid_x,
-        grid_y: body.grid_y,
+        grid_x,
+        grid_y,
         height_units: body.height_units,
         magnets: body.magnets,
         stacking_lip: body.stacking_lip,
@@ -769,10 +828,14 @@ async fn layout_bin(
     };
     let bin = build_bin(&spec, &pockets).map_err(|e| ApiError::Internal(e.to_string()))?;
     let stl = bin.stl().map_err(|e| ApiError::Internal(e.to_string()))?;
-    let rotations: Vec<String> = body
-        .placements
+    let rotations: Vec<String> = resolved
         .iter()
-        .map(|p| format!("{}:{}", p.tool_id, p.rotation_deg.rem_euclid(360.0)))
+        .map(|(id, _, _, rot)| format!("{id}:{rot}"))
+        .collect();
+    // what the API actually built: the placements after a fit has centred the group
+    let placed: Vec<String> = resolved
+        .iter()
+        .map(|(id, x, y, rot)| format!("{id}:{x:.4}:{y:.4}:{rot}"))
         .collect();
     let mut res = stl.into_response();
     let headers = [
@@ -780,11 +843,9 @@ async fn layout_bin(
         ("x-sporvaerk-volume-mm3", format!("{:.4}", bin.volume())),
         ("x-sporvaerk-triangles", bin.num_tri().to_string()),
         ("x-sporvaerk-watertight", bin.is_watertight().to_string()),
-        (
-            "x-sporvaerk-grid",
-            format!("{}x{}", body.grid_x, body.grid_y),
-        ),
+        ("x-sporvaerk-grid", format!("{}x{}", grid_x, grid_y)),
         ("x-sporvaerk-rotations", rotations.join(",")),
+        ("x-sporvaerk-placements", placed.join(",")),
     ];
     for (k, v) in headers {
         if let Ok(name) = axum::http::HeaderName::from_bytes(k.as_bytes())
@@ -1635,6 +1696,175 @@ mod tests {
         );
         let bytes = res.into_body().collect().await.unwrap().to_bytes();
         assert!(bytes.len() > 84);
+    }
+
+    fn placement_header(res: &axum::http::Response<Body>) -> Vec<Vec<String>> {
+        res.headers()
+            .get("x-sporvaerk-placements")
+            .expect("x-sporvaerk-placements header")
+            .to_str()
+            .unwrap()
+            .split(',')
+            .map(|p| p.split(':').map(|s| s.to_string()).collect())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_fitted_grid_holds_two_placed_tools() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        let b = create_outlined(&app, "b", 40.0, 20.0).await;
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/layout")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "placements": [
+                                {"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0},
+                                {"tool_id": b, "x_mm": 86.0, "y_mm": 21.0, "rotation_deg": 0.0}
+                            ]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers().get("content-type").unwrap().to_str().unwrap(),
+            "model/stl"
+        );
+        // two 42 x 22 pockets spanning x 21..107 (86 mm): 86 + 2*2.6 + 0.5 = 91.7 -> 3 units,
+        // and 22 + 5.7 = 27.7 -> 1 unit
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-grid")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "3x1"
+        );
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-watertight")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "true"
+        );
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-rotations")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            format!("{a}:0,{b}:0")
+        );
+        // the group (centre x 64) is centred in the 126 mm grid (centre 63): shifted by -1
+        let placed = placement_header(&res);
+        assert_eq!(placed.len(), 2);
+        assert_eq!(placed[0][0], a.to_string());
+        assert_eq!(placed[1][0], b.to_string());
+        assert!(
+            (placed[0][1].parse::<f64>().unwrap() - 41.0).abs() < 0.01,
+            "a x {}",
+            placed[0][1]
+        );
+        assert!(
+            (placed[1][1].parse::<f64>().unwrap() - 85.0).abs() < 0.01,
+            "b x {}",
+            placed[1][1]
+        );
+        for row in &placed {
+            assert!(
+                (row[2].parse::<f64>().unwrap() - 21.0).abs() < 0.01,
+                "y {}",
+                row[2]
+            );
+            assert_eq!(row[3], "0");
+        }
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        assert!(bytes.len() > 84);
+    }
+
+    #[tokio::test]
+    async fn an_explicit_grid_overrides_the_fit() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        let b = create_outlined(&app, "b", 40.0, 20.0).await;
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/layout")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "grid_x": 4.0, "grid_y": 1.0,
+                            "placements": [
+                                {"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0},
+                                {"tool_id": b, "x_mm": 86.0, "y_mm": 21.0, "rotation_deg": 0.0}
+                            ]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-grid")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "4x1"
+        );
+        // a named grid is not fitted: the placements stay exactly where the caller put them
+        let placed = placement_header(&res);
+        assert!((placed[0][1].parse::<f64>().unwrap() - 42.0).abs() < 0.01);
+        assert!((placed[1][1].parse::<f64>().unwrap() - 86.0).abs() < 0.01);
+    }
+
+    #[tokio::test]
+    async fn a_fit_beyond_the_generator_is_refused() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        let b = create_outlined(&app, "b", 40.0, 20.0).await;
+        // pockets span 1132 mm: 1132 + 5.7 = 1137.7 -> 28 units, past the 25-unit cap
+        let (status, _) = send(
+            &app,
+            "POST",
+            "/api/bins/layout",
+            Some(serde_json::json!({
+                "placements": [
+                    {"tool_id": a, "x_mm": 10.0, "y_mm": 10.0, "rotation_deg": 0.0},
+                    {"tool_id": b, "x_mm": 1100.0, "y_mm": 10.0, "rotation_deg": 0.0}
+                ]
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn one_grid_number_without_the_other_is_refused() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        let (status, _) = send(
+            &app,
+            "POST",
+            "/api/bins/layout",
+            Some(serde_json::json!({
+                "grid_x": 2.0,
+                "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}]
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
     }
 
     #[tokio::test]
