@@ -22,7 +22,7 @@ lib/api.ts              fetch wrappers: listTools, createTool, setThicknessProfi
 lib/zoom.ts             pure zoom/pan and content-box pointer mapping
 lib/layout.ts           pure 2D layout geometry: grid/inset/placements headers, placed points, turns, clamp, drag
 lib/layoutState.ts      the board's transitions: add/remove/upsert a placement, seed, fit vs keep, snap, nudge, the stored-board snapshot and equality
-lib/edit.ts             pure outline point edits (move, add on an edge, delete, vertex hit test, press target: vertex before edge)
+lib/edit.ts             pure outline point edits (move, add on an edge, delete, vertex hit test, edge midpoints, press target: vertex before edge)
 lib/history.ts          undo/redo ring history
 lib/shortcuts.ts        the point editor's key table and matcher
 lib/outlineActions.ts   pure rules for the action row (one Generate bin control), the candidate picker and the view label

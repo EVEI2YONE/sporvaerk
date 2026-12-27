@@ -18,10 +18,11 @@
   --accent-muted: #0d2a3a;
   --danger: #ff8a80;
   /* Outline point-editor nodes: neutral slate for existing vertices (never competing with the
-     photo), red for one that can be removed. The signal colour appears nowhere else on the
-     canvas. */
+     photo), green for a point that can be created (Edit mode's midpoint dots), red for one
+     that can be removed. The two signal colours appear nowhere else on the canvas. */
   --node: #223045;
   --node-edge: #d7dee8;
+  --node-create: #22c55e;
   --node-remove: #ef4444;
   --node-selected: #7a8ca3;
   --glass: rgba(255, 255, 255, 0.035);

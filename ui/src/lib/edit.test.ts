@@ -6,6 +6,7 @@ import {
   deletePoint,
   insertPointOnEdge,
   movePoint,
+  midpoints,
   nearestEdge,
   pressTarget,
   vertexAt,
@@ -153,5 +154,54 @@ describe('pressTarget', () => {
     expect(tri.length).toBe(3);
     const t = pressTarget(tri, { x: 5, y: 0.2 }, 1, 1);
     expect(t).toEqual({ kind: 'edge', index: 0, at: { x: 5, y: 0 } });
+  });
+});
+
+describe('pressTarget with midpoint dots', () => {
+  it('a press on an edge midpoint dot inserts exactly at the midpoint', () => {
+    const t = pressTarget(rect, { x: 5, y: 0.3 }, 2, 1.5, 5);
+    expect(t).toEqual({ kind: 'midpoint', index: 0, at: { x: 5, y: 0 } });
+  });
+
+  it('a midpoint dot beats a vertex only when it is the nearer target', () => {
+    // a short two-unit edge: its midpoint is one unit from either vertex
+    const short: Point[] = [
+      { x: 0, y: 0 },
+      { x: 2, y: 0 },
+      { x: 2, y: 10 },
+      { x: 0, y: 10 },
+    ];
+    expect(pressTarget(short, { x: 1, y: 0 }, 16, 10, 5)?.kind).toBe('midpoint');
+    expect(pressTarget(short, { x: 0, y: 0 }, 16, 10, 5)).toEqual({ kind: 'vertex', index: 0 });
+  });
+
+  it('with no dot reach the vertex keeps its priority', () => {
+    const short: Point[] = [
+      { x: 0, y: 0 },
+      { x: 2, y: 0 },
+      { x: 2, y: 10 },
+      { x: 0, y: 10 },
+    ];
+    expect(pressTarget(short, { x: 1, y: 0 }, 16, 10)?.kind).toBe('vertex');
+  });
+});
+
+describe('midpoints', () => {
+  it('gives one midpoint per edge, closing the ring', () => {
+    const m = midpoints(rect);
+    expect(m).toEqual([
+      { x: 5, y: 0 },
+      { x: 10, y: 5 },
+      { x: 5, y: 10 },
+      { x: 0, y: 5 },
+    ]);
+  });
+
+  it('stays a suggestion of the unchanged ring: same count, no mutation', () => {
+    const before = JSON.stringify(rect);
+    const m = midpoints(rect);
+    expect(m).toHaveLength(rect.length);
+    expect(JSON.stringify(rect)).toBe(before);
+    expect(midpoints([])).toEqual([]);
   });
 });

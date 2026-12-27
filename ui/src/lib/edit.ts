@@ -87,13 +87,16 @@ export function vertexAt(points: Point[], at: Point, radius: number): number | n
 }
 
 /**
- * What a press on the ring means. A vertex within `vertexReach` always wins (moving the point
- * you pressed is the reversible intent), so a dense ring never inserts a neighbour when you
- * meant to grab. Otherwise the nearest edge within `edgeReach` takes an insert at the closest
- * point on it. Away from the ring → null (the view pans).
+ * What a press on the ring means. A midpoint dot within `dotReach` inserts at that midpoint,
+ * and a vertex within `vertexReach` grabs that vertex; when both are in reach the nearer one
+ * wins, so a press on a dot inserts there while a press on the vertex still moves it. With no
+ * dot reach a vertex always wins (moving the point you pressed is the reversible intent).
+ * Otherwise the nearest edge within `edgeReach` takes an insert at the closest point on it.
+ * Away from the ring → null (the view pans).
  */
 export type PressTarget =
   | { kind: 'vertex'; index: number }
+  | { kind: 'midpoint'; index: number; at: Point }
   | { kind: 'edge'; index: number; at: Point };
 
 export function pressTarget(
@@ -101,10 +104,53 @@ export function pressTarget(
   at: Point,
   vertexReach: number,
   edgeReach: number,
+  dotReach = 0,
 ): PressTarget | null {
-  const v = vertexAt(points, at, vertexReach);
-  if (v !== null) return { kind: 'vertex', index: v };
+  // nearest vertex inside its reach
+  let vIndex: number | null = null;
+  let vDist = Infinity;
+  points.forEach((q, i) => {
+    const d = Math.hypot(q.x - at.x, q.y - at.y);
+    if (d <= vertexReach && d < vDist) {
+      vIndex = i;
+      vDist = d;
+    }
+  });
+  // nearest edge midpoint inside the dot reach
+  let mDots: Point[] = [];
+  let mIndex: number | null = null;
+  let mDist = Infinity;
+  if (dotReach > 0) {
+    mDots = midpoints(points);
+    mDots.forEach((q, i) => {
+      const d = Math.hypot(q.x - at.x, q.y - at.y);
+      if (d <= dotReach && d < mDist) {
+        mIndex = i;
+        mDist = d;
+      }
+    });
+  }
+  if (mIndex !== null && (vIndex === null || mDist < vDist)) {
+    return { kind: 'midpoint', index: mIndex, at: mDots[mIndex] };
+  }
+  if (vIndex !== null) return { kind: 'vertex', index: vIndex };
   const e = nearestEdge(points, at);
   if (!e || e.distance > edgeReach) return null;
   return { kind: 'edge', index: e.edge, at: e.point };
+}
+
+/**
+ * The midpoint of every edge of the closed ring (`i` is the midpoint of vertex `i` →
+ * vertex `i + 1`, wrapping). The Edit-mode suggestion dots sit on these.
+ */
+export function midpoints(points: Point[]): Point[] {
+  const n = points.length;
+  if (n === 0) return [];
+  const out: Point[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const a = points[i];
+    const b = points[(i + 1) % n];
+    out.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  }
+  return out;
 }

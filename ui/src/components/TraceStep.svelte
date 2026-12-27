@@ -14,7 +14,14 @@
     smoothLevelLabel,
     symmetryPercent,
   } from '../lib/trace';
-  import { deletePoint, insertPointOnEdge, movePoint, pressTarget, type PressTarget } from '../lib/edit';
+  import {
+    deletePoint,
+    insertPointOnEdge,
+    midpoints,
+    movePoint,
+    pressTarget,
+    type PressTarget,
+  } from '../lib/edit';
   import {
     POINT_SHORTCUTS,
     isTypingTarget,
@@ -534,11 +541,16 @@
   // is in the same units as the circle it outlines.
   const editHr = $derived(imageLength(4.5, photoMmW, wrapWidth, zoom.scale));
   const editStroke = $derived(imageLength(1.2, photoMmW, wrapWidth, zoom.scale));
+  // One green suggestion dot per edge midpoint while Edit mode is armed (the Python editor's
+  // cue). The dots are cues only: a press falls through to the ring beneath them.
+  const editMidpoints = $derived(editMode === 'edit' ? midpoints(shownPoints) : []);
   // A press within this many CSS px of a vertex grabs it: the same reach at any zoom, the
   // legacy point editor's 16 px vertex hit target. Within the edge reach of the ring a press
   // inserts there; farther in it pans the view.
   const EDIT_HIT_PX = 16;
   const EDIT_EDGE_PX = 10;
+  // A press within this many CSS px of a midpoint dot inserts at that dot's midpoint.
+  const EDIT_DOT_PX = 8;
   const editHint = $derived(
     editMode === 'remove'
       ? 'click a point to remove it (an outline keeps at least three)'
@@ -668,11 +680,13 @@
     if (!at) return null;
     const vertexReach = imageLength(EDIT_HIT_PX, photoMmW, wrapWidth, zoom.scale);
     const edgeReach = imageLength(EDIT_EDGE_PX, photoMmW, wrapWidth, zoom.scale);
+    const dotReach = editMode === 'edit' ? imageLength(EDIT_DOT_PX, photoMmW, wrapWidth, zoom.scale) : 0;
     return pressTarget(
       shownPoints,
       { x: at.x - editOrigin.x, y: at.y - editOrigin.y },
       vertexReach,
       edgeReach,
+      dotReach,
     );
   }
 
@@ -711,7 +725,7 @@
 
   /**
    * One press rule for both modes: a point is grabbed (Remove cuts it), and in Edit mode a
-   * press on an edge inserts a point there and starts dragging it at once.
+   * press on a midpoint dot or on an edge inserts a point there and starts dragging it at once.
    */
   function beginPointEdit(event: PointerEvent, target: PressTarget) {
     event.preventDefault();
@@ -979,6 +993,17 @@
                         stroke-width={editStroke}
                         onfocus={() => (selected = k)}
                         data-testid="outline-point-{k}"
+                      />
+                    {/each}
+                    {#each editMidpoints as m, k (k)}
+                      <circle
+                        cx={editOrigin.x + m.x}
+                        cy={editOrigin.y + m.y}
+                        r={editHr * 0.62}
+                        class="edit-point midpoint"
+                        stroke-width={editStroke}
+                        aria-hidden="true"
+                        data-testid="outline-midpoint-{k}"
                       />
                     {/each}
                   {/if}
@@ -1474,8 +1499,8 @@
     stroke: var(--accent);
   }
   /* Existing vertices: a neutral slate fill with a light ring, so the node never competes
-     with the photo's own colours. Red means "this one can be removed" — the colour the app
-     uses nowhere else on the canvas. */
+     with the photo's own colours. Green means "a point can be created here", red "this one
+     can be removed" — the two colours the app uses nowhere else on the canvas. */
   .edit-point {
     fill: var(--node);
     stroke: var(--node-edge);
@@ -1487,6 +1512,11 @@
   .edit-point.selected {
     fill: var(--node-selected);
     stroke: var(--accent);
+  }
+  .edit-point.midpoint {
+    fill: var(--node-create);
+    stroke: var(--node);
+    pointer-events: none;
   }
   .canvas-area {
     position: relative;
