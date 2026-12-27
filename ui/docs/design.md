@@ -21,7 +21,7 @@ App.svelte              the shell: header brand (home), the trace view or the bi
 lib/api.ts              fetch wrappers: listTools, createTool, setThicknessProfile, the trace calls
 lib/zoom.ts             pure zoom/pan and content-box pointer mapping
 lib/layout.ts           pure 2D layout geometry: grid/inset/placements headers, placed points, turns, clamp, drag
-lib/layoutState.ts      the board's transitions: add/remove/upsert a placement, seed, fit vs keep
+lib/layoutState.ts      the board's transitions: add/remove/upsert a placement, seed, fit vs keep, snap, nudge
 lib/edit.ts             pure outline point edits (move, add on an edge, delete, vertex hit test, edge midpoints)
 lib/history.ts          undo/redo ring history
 lib/shortcuts.ts        the point editor's key table and matcher

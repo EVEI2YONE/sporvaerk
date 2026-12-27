@@ -161,6 +161,11 @@ export function handleRadius(imgW: number, wrapCssWidth: number, zoom: number): 
   return imageLength(HANDLE_SCREEN_PX, imgW, wrapCssWidth, zoom);
 }
 
+/** Arrow-nudge steps in millimetres: 0.5 mm, 2 mm with Shift — shared by the trace point
+ *  editor and the bin layout plane so both editors feel alike. */
+export const NUDGE_MM = 0.5;
+export const NUDGE_MM_SHIFT = 2;
+
 export type NudgeKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
 
 /** The image-pixel delta for an arrow key, or null when the key is not an arrow. */

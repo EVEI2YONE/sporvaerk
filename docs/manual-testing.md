@@ -120,7 +120,9 @@ view** on the right.
   outline to move it; the placement is clamped inside the keep-out. Press the rotate handle to
   turn the tool 90 degrees; press the red X to take it off the board.
 - The board bar reads **N tools on the board** and lists a `+ <name>` control for every stored
-  tool not yet placed, plus **Fit grid**. Adding, removing and Fit grid send
+  tool not yet placed, plus **Fit grid**. **Snap** (Off / 1 mm / 5 mm) rounds a dropped tool's
+  centre to that step before the keep-out clamp. With a placed tool focused (click it), the
+  arrow keys nudge it 0.5 mm, 2 mm with Shift; a burst of presses posts one request. Adding, removing and Fit grid send
   `POST /api/bins/layout` with **no** grid (the API sizes it to the placed pockets and centres
   the group); a drag sends the current grid so only the dragged tool moves; a turn fits again,
   since a turned pocket can need a wider bin. Every answer's `x-sporvaerk-placements` and

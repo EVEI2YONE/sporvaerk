@@ -4,8 +4,12 @@ import {
   addPlacement,
   gridFor,
   modeFor,
+  nudgePlacement,
   removePlacement,
   seedPlacement,
+  snapAndClamp,
+  snapPlacement,
+  snapValue,
   upsertPlacement,
 } from './layoutState';
 
@@ -116,5 +120,80 @@ describe('modeFor', () => {
   it('a drag keeps the grid and a turn fits it', () => {
     expect(modeFor(p(1, 10, 10, 0), p(1, 40, 10, 0))).toBe('keep');
     expect(modeFor(p(1, 10, 10, 0), p(1, 10, 10, 90))).toBe('fit');
+  });
+});
+
+describe('snapValue', () => {
+  it('snaps to the nearest multiple of the step', () => {
+    expect(snapValue(63.4, 1)).toBe(63);
+    expect(snapValue(63.4, 5)).toBe(65);
+    expect(snapValue(63.0, 5)).toBe(65);
+    expect(snapValue(2.5, 5)).toBe(5);
+  });
+
+  it('step 0 and a negative step leave the value alone', () => {
+    expect(snapValue(63.4, 0)).toBe(63.4);
+    expect(snapValue(0.123, 0)).toBe(0.123);
+    expect(snapValue(63.4, -1)).toBe(63.4);
+  });
+});
+
+describe('snapPlacement', () => {
+  it('snaps both axes and keeps the id and turn', () => {
+    const out = snapPlacement(p(2, 63.4, 84.6, 90), 5);
+    expect(out).toEqual(p(2, 65, 85, 90));
+  });
+
+  it('returns a new object and leaves the input untouched', () => {
+    const input = p(1, 63.4, 84.6);
+    const out = snapPlacement(input, 1);
+    expect(out).not.toBe(input);
+    expect(input.x_mm).toBe(63.4);
+  });
+});
+
+describe('snapAndClamp', () => {
+  const grid = { x: 3, y: 4 }; // 126 x 168
+  const o = rect(40, 20);
+
+  it('snaps then clamps: at the wall the clamp wins', () => {
+    // interior max x for a 40-wide tool is 123.4 - 20 = 103.4; 104 snaps to 105 then clamps
+    expect(snapAndClamp(p(1, 104, 84), grid, o, 2.6, 5)).toMatchObject({ x_mm: 103.4 });
+  });
+
+  it('a snapped placement inside the interior stays on the step', () => {
+    expect(snapAndClamp(p(1, 62, 83), grid, o, 2.6, 5)).toMatchObject({ x_mm: 60, y_mm: 85 });
+  });
+
+  it('step 0 is the plain inset clamp', () => {
+    expect(snapAndClamp(p(1, 62.34, 83.21), grid, o, 2.6, 0)).toMatchObject({ x_mm: 62.34, y_mm: 83.21 });
+  });
+
+  it('a tool wider than the interior is centred through the snap path', () => {
+    expect(snapAndClamp(p(1, 10, 10), grid, rect(200, 20), 2.6, 5).x_mm).toBe(63);
+  });
+});
+
+describe('nudgePlacement', () => {
+  const grid = { x: 3, y: 4 };
+  const o = rect(40, 20);
+
+  it('moves 0.5 mm, 2 mm with Shift, in the y-down frame', () => {
+    expect(nudgePlacement(p(1, 63, 84), 'ArrowRight', false, grid, o, 2.6)).toMatchObject({ x_mm: 63.5, y_mm: 84 });
+    expect(nudgePlacement(p(1, 63, 84), 'ArrowRight', true, grid, o, 2.6)).toMatchObject({ x_mm: 65, y_mm: 84 });
+    expect(nudgePlacement(p(1, 63, 84), 'ArrowUp', false, grid, o, 2.6)).toMatchObject({ x_mm: 63, y_mm: 83.5 });
+    expect(nudgePlacement(p(1, 63, 84), 'ArrowDown', false, grid, o, 2.6)).toMatchObject({ x_mm: 63, y_mm: 84.5 });
+    expect(nudgePlacement(p(1, 63, 84), 'ArrowLeft', false, grid, o, 2.6).y_mm).toBe(84);
+  });
+
+  it('stops at the keep-out instead of leaving the interior', () => {
+    // interior max x 103.4, min y 12.6
+    expect(nudgePlacement(p(1, 103.4, 84), 'ArrowRight', true, grid, o, 2.6).x_mm).toBe(103.4);
+    expect(nudgePlacement(p(1, 63, 12.6), 'ArrowUp', true, grid, o, 2.6).y_mm).toBe(12.6);
+  });
+
+  it('a non-arrow key changes nothing', () => {
+    const input = p(1, 63, 84);
+    expect(nudgePlacement(input, 'a', false, grid, o, 2.6)).toBe(input);
   });
 });

@@ -4,6 +4,12 @@
 
 import type { Placement, Point } from './api';
 import { clampPlacement, gridCentre, halfExtent, type Grid } from './layout';
+import { NUDGE_MM, NUDGE_MM_SHIFT, nudgeDelta } from './zoom';
+
+export { NUDGE_MM, NUDGE_MM_SHIFT };
+
+/** The snap choices the board offers: off, or 1 mm / 5 mm cells. */
+export const SNAP_STEPS = [0, 1, 5] as const;
 
 /** Replace the placement for that tool, or append it when the tool is not on the board. */
 export function upsertPlacement(list: Placement[], p: Placement): Placement[] {
@@ -89,4 +95,53 @@ export function gridFor(
  *  room the pocket needs, so it fits — a pocket turned 90 degrees can be wider than the bin. */
 export function modeFor(prev: Placement, next: Placement): RequestMode {
   return prev.rotation_deg === next.rotation_deg ? 'keep' : 'fit';
+}
+
+function round2(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
+/** Snap one coordinate to the nearest multiple of `step`. Step 0 (or an invalid step) leaves
+ *  the value free. */
+export function snapValue(v: number, step: number): number {
+  if (!Number.isFinite(step) || step <= 0) return v;
+  return round2(Math.round(v / step) * step);
+}
+
+/** Snap both axes of a placement to the step; the id and the quarter turn are kept. */
+export function snapPlacement(p: Placement, step: number): Placement {
+  return { ...p, x_mm: snapValue(p.x_mm, step), y_mm: snapValue(p.y_mm, step) };
+}
+
+/** Snap, then clamp to the interior keep-out. Never the reverse: the clamp must have the last
+ *  word at the wall, so a snapped value that lands past the keep-out stops at the keep-out
+ *  (off the step) rather than leaving the bin. */
+export function snapAndClamp(
+  p: Placement,
+  grid: Grid,
+  outline: Point[],
+  insetMm: number,
+  step: number,
+): Placement {
+  return clampPlacement(snapPlacement(p, step), grid, outline, insetMm);
+}
+
+/** An arrow key's move for the y-down board frame: 0.5 mm, 2 mm with Shift, clamped to the
+ *  keep-out. A key that is not an arrow returns the same placement untouched. */
+export function nudgePlacement(
+  p: Placement,
+  key: string,
+  shift: boolean,
+  grid: Grid,
+  outline: Point[],
+  insetMm: number,
+): Placement {
+  const d = nudgeDelta(key, shift ? NUDGE_MM_SHIFT : NUDGE_MM);
+  if (!d) return p;
+  return clampPlacement(
+    { ...p, x_mm: p.x_mm + d.dx, y_mm: p.y_mm + d.dy },
+    grid,
+    outline,
+    insetMm,
+  );
 }

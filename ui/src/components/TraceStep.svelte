@@ -38,6 +38,8 @@
     contentBoxOf,
     handleRadius,
     imageLength,
+    NUDGE_MM,
+    NUDGE_MM_SHIFT,
     nudgeDelta,
     panBy,
     stageTransform,
@@ -769,7 +771,7 @@
         removeAt(selected);
         return;
       }
-      const step = nudgeDelta(event.key, event.shiftKey ? 2 : 0.5);
+      const step = nudgeDelta(event.key, event.shiftKey ? NUDGE_MM_SHIFT : NUDGE_MM);
       if (step) {
         const i = selected;
         if (i === null) return;

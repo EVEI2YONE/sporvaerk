@@ -11,6 +11,7 @@
     type Grid,
   } from '../lib/layout';
   import { ringPath } from '../lib/trace';
+  import { nudgePlacement, snapAndClamp } from '../lib/layoutState';
 
   /**
    * The 2D layout plane: the bin's grid drawn to scale, every placed tool as its own pocket
@@ -24,8 +25,10 @@
     placements,
     tools,
     insetMm = 0,
+    snapStep = 0,
     busy = false,
     onplace,
+    onnudge,
     onremove,
   }: {
     grid: Grid;
@@ -34,8 +37,12 @@
     tools: Map<number, Point[]>;
     /** The interior inset the API reported: the keep-out a pocket must stay inside, mm. */
     insetMm?: number;
+    /** Snap a dropped pocket to this step in mm; 0 leaves it where it was released. */
+    snapStep?: number;
     busy?: boolean;
     onplace: (placement: Placement) => void;
+    /** An arrow-key nudge: the parent coalesces a burst into one request. */
+    onnudge?: (placement: Placement) => void;
     onremove?: (toolId: number) => void;
   } = $props();
 
@@ -80,6 +87,7 @@
   function startDrag(e: PointerEvent, placement: Placement) {
     if (busy) return;
     e.preventDefault();
+    (e.currentTarget as SVGElement).focus?.();
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     dragging = {
       toolId: placement.tool_id,
@@ -109,12 +117,37 @@
     const d = dragging;
     if (!d) return;
     (e.currentTarget as Element).releasePointerCapture?.(e.pointerId);
-    const final = dragPreview;
+    const released = dragPreview;
     dragging = null;
     dragPreview = null;
-    if (final && (final.x_mm !== d.startPlacement.x_mm || final.y_mm !== d.startPlacement.y_mm)) {
+    if (!released) return;
+    // snap at the drop, then clamp: the clamp has the last word at the wall
+    const final = snapAndClamp(
+      released,
+      grid,
+      tools.get(d.toolId) ?? [],
+      insetMm,
+      snapStep,
+    );
+    if (final.x_mm !== d.startPlacement.x_mm || final.y_mm !== d.startPlacement.y_mm) {
       onplace(final);
     }
+  }
+
+  /** Arrows nudge the focused placed tool: 0.5 mm, 2 mm with Shift, clamped to the keep-out. */
+  function nudgeKey(e: KeyboardEvent, placement: Placement) {
+    if (busy) return;
+    const next = nudgePlacement(
+      placement,
+      e.key,
+      e.shiftKey,
+      grid,
+      tools.get(placement.tool_id) ?? [],
+      insetMm,
+    );
+    if (next === placement) return;
+    e.preventDefault();
+    (onnudge ?? onplace)(next);
   }
 
   /** The handles hug the tool's own bounding box, both on its right edge, a quarter and
@@ -171,12 +204,14 @@
             class={dragging?.toolId === it.p.tool_id ? 'pocket dragging' : 'pocket'}
             role="button"
             tabindex="0"
-            aria-label="Move the placed tool"
+            aria-label={`Move the placed tool at ${it.p.x_mm.toFixed(1)}, ${it.p.y_mm.toFixed(1)} mm`}
+            aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
             data-testid={`pocket-${it.p.tool_id}`}
             onpointerdown={(e) => startDrag(e, it.p)}
             onpointermove={moveDrag}
             onpointerup={endDrag}
             onpointercancel={endDrag}
+            onkeydown={(e) => nudgeKey(e, it.p)}
           />
         {/if}
         <!-- the grip: the whole pocket is the handle, this marks its centre -->

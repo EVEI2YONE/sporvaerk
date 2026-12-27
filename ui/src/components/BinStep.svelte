@@ -16,6 +16,7 @@
     type Grid,
   } from '../lib/layout';
   import {
+    SNAP_STEPS,
     addPlacement,
     gridFor,
     modeFor,
@@ -53,6 +54,10 @@
   let placements = $state<Placement[]>([]);
   /** A request sequence number: a stale answer must not overwrite a newer board. */
   let seq = 0;
+  /** Snap a dropped tool to this step (0 = off). */
+  let snapStep = $state(0);
+  /** An arrow-key burst coalesces into one request (trailing debounce). */
+  let nudgeTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Bin options: the defaults are the backend's (lip + magnets on, depth 20, clearance 1).
   let heightUnits = $state('4');
@@ -177,15 +182,35 @@
     }
   }
 
+  /** Drop a pending nudge burst: whatever action comes next posts the board itself. */
+  function flushNudge() {
+    if (nudgeTimer) {
+      clearTimeout(nudgeTimer);
+      nudgeTimer = null;
+    }
+  }
+
   /** A drag keeps the grid; a turn can need a wider one, so it fits (see modeFor). */
   async function place(next: Placement) {
+    flushNudge();
     const prev = placements.find((p) => p.tool_id === next.tool_id);
     placements = upsertPlacement(placements, next);
     await request(prev ? modeFor(prev, next) : 'keep');
   }
 
+  /** An arrow nudge moves the board at once; the request lands once the burst settles. */
+  function nudge(next: Placement) {
+    placements = upsertPlacement(placements, next);
+    if (nudgeTimer) clearTimeout(nudgeTimer);
+    nudgeTimer = setTimeout(() => {
+      nudgeTimer = null;
+      void request('keep');
+    }, 300);
+  }
+
   /** Add a stored tool to the board; the grid fits the group again. */
   async function add(toolId: number) {
+    flushNudge();
     const t = tools.find((x) => x.id === toolId);
     if (!t || placements.some((p) => p.tool_id === toolId)) return;
     placements = addPlacement(placements, toolId, t.outline, toolMap, grid, insetMm);
@@ -194,6 +219,7 @@
 
   /** Take a tool off the board; the last one leaves an empty view (the API refuses no tools). */
   async function removePlaced(toolId: number) {
+    flushNudge();
     placements = removePlacement(placements, toolId);
     if (placements.length === 0) {
       if (binResult) URL.revokeObjectURL(binResult.url);
@@ -205,6 +231,7 @@
   }
 
   async function fit() {
+    flushNudge();
     await request('fit');
   }
 
@@ -295,6 +322,14 @@
           Fit grid
         </button>
       {/if}
+      <label class="snap-pick">
+        Snap
+        <select bind:value={snapStep} data-testid="snap-step" title="Snap a dropped tool to this step">
+          {#each SNAP_STEPS as s (s)}
+            <option value={s}>{s === 0 ? 'Off' : `${s} mm`}</option>
+          {/each}
+        </select>
+      </label>
     </div>
 
     {#if error}
@@ -317,8 +352,10 @@
             {placements}
             tools={toolMap}
             {insetMm}
+            {snapStep}
             busy={generating}
             onplace={place}
+            onnudge={nudge}
             onremove={removePlaced}
           />
         {:else}
@@ -429,6 +466,19 @@
   .board-bar button {
     font-size: 0.8rem;
     padding: 0.25rem 0.55rem;
+  }
+  .snap-pick {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin: 0;
+  }
+  .snap-pick select {
+    font-size: 0.75rem;
+    padding: 0.15rem 0.3rem;
+    width: auto;
   }
   .split {
     display: grid;
