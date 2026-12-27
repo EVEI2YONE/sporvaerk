@@ -16,6 +16,7 @@
   } from '../lib/trace';
   import {
     deletePoint,
+    editCursor,
     insertPointOnEdge,
     midpoints,
     movePoint,
@@ -172,6 +173,8 @@
   let editHistory = $state<History<Point[]> | null>(null);
   // The ring being dragged, shown while the drag runs before it lands in the history.
   let dragPoints = $state<Point[] | null>(null);
+  // What the pointer is over right now, so the cursor can say what a press would do.
+  let hoverTarget = $state<PressTarget | null>(null);
   // The point the keyboard acts on: the one pressed, or tabbed to.
   let selected = $state<number | null>(null);
   // The ? shortcut list, shown under the toolbar.
@@ -356,6 +359,32 @@
     el.addEventListener('wheel', onwheel, { passive: false });
     return () => el.removeEventListener('wheel', onwheel);
   });
+
+  // The cursor announces the press: a vertex is the grabbing hand, a midpoint dot or the ring
+  // is the add cursor, and away from the ring the view still pans (the same hand). One hit
+  // test per pointer move — the one a press runs.
+  $effect(() => {
+    const el = wrapEl;
+    if (!el || !editing || !showResult || pickedOutline === null) {
+      hoverTarget = null;
+      return;
+    }
+    const onmove = (event: PointerEvent) => {
+      hoverTarget = pressTargetAt(event);
+    };
+    const onleave = () => {
+      hoverTarget = null;
+    };
+    el.addEventListener('pointermove', onmove);
+    el.addEventListener('pointerleave', onleave);
+    return () => {
+      el.removeEventListener('pointermove', onmove);
+      el.removeEventListener('pointerleave', onleave);
+      hoverTarget = null;
+    };
+  });
+  // Dragging a point or panning the view closes the hand; the rest comes from the target.
+  const cursor = $derived(editCursor(hoverTarget, editMode, dragPoints !== null || panning));
 
   /** Drag the image to pan, but only when the pointer did not land on a handle. */
   $effect(() => {
@@ -951,7 +980,7 @@
               class="wrap {panning ? 'panning' : ''}"
               bind:this={wrapEl}
               data-testid="corrected-wrap"
-              style="aspect-ratio: {photoMmW} / {photoMmH}"
+              style="aspect-ratio: {photoMmW} / {photoMmH}; cursor: {cursor}"
             >
             <div class="stage" style="transform: {stageTransform(zoom)}">
               <img src={correctedUrl} alt="" draggable="false" data-testid="corrected-img" />
@@ -1504,6 +1533,8 @@
   .edit-point {
     fill: var(--node);
     stroke: var(--node-edge);
+    /* the wrap's cursor names the action; .handle's grab must not override it here */
+    cursor: inherit;
   }
   .edit-point.remove {
     fill: var(--node-remove);

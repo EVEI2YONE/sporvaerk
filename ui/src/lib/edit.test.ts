@@ -10,6 +10,7 @@ import {
   nearestEdge,
   pressTarget,
   vertexAt,
+  editCursor,
 } from './edit';
 
 const rect: Point[] = [
@@ -203,5 +204,29 @@ describe('midpoints', () => {
     expect(m).toHaveLength(rect.length);
     expect(JSON.stringify(rect)).toBe(before);
     expect(midpoints([])).toEqual([]);
+  });
+});
+
+describe('editCursor', () => {
+  it('a vertex is the grabbing hand, a midpoint or an edge is the add cursor', () => {
+    expect(editCursor({ kind: 'vertex', index: 0 }, 'edit', false)).toBe('grab');
+    expect(editCursor({ kind: 'midpoint', index: 0, at: { x: 0, y: 0 } }, 'edit', false)).toBe('copy');
+    expect(editCursor({ kind: 'edge', index: 0, at: { x: 0, y: 0 } }, 'edit', false)).toBe('copy');
+  });
+
+  it('away from the ring the pointer is the plain arrow, and a drag in progress is grabbing', () => {
+    expect(editCursor(null, 'edit', false)).toBe('default');
+    expect(editCursor({ kind: 'vertex', index: 0 }, 'edit', true)).toBe('grabbing');
+    expect(editCursor({ kind: 'midpoint', index: 0, at: { x: 0, y: 0 } }, 'edit', true)).toBe('grabbing');
+    expect(editCursor(null, 'edit', true)).toBe('grabbing');
+  });
+
+  it('Remove mode only acts on a vertex', () => {
+    expect(editCursor({ kind: 'vertex', index: 0 }, 'remove', false)).toBe('pointer');
+    expect(editCursor({ kind: 'edge', index: 0, at: { x: 0, y: 0 } }, 'remove', false)).toBe('default');
+  });
+
+  it('an unreachable vertex target is not turned into a move cursor in Remove', () => {
+    expect(editCursor({ kind: 'midpoint', index: 0, at: { x: 0, y: 0 } }, 'remove', false)).toBe('default');
   });
 });

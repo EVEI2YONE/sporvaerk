@@ -69,7 +69,10 @@ size). There is no step bar; the brand in the header returns to the home library
    nearest edge (the new point is dragged by the same gesture). A press within the grab reach
    of an existing point always moves that point, never inserts a neighbour. In Edit mode every
    edge midpoint carries a smaller green suggestion dot: press one to insert a point there
-   (the ring itself takes a press too); the dots vanish in Remove mode. **Remove point**
+   (the ring itself takes a press too); the dots vanish in Remove mode. The cursor says what
+   a press will do: the grabbing hand over a point, the add cursor over a dot or the ring,
+   the plain arrow elsewhere (empty canvas still pans), and the closed hand while
+   dragging; Remove mode points at a vertex. **Remove point**
    stays a separate armed mode (red nodes) because deletion is destructive — `Esc` returns
    to Edit. A press away from the ring pans the view. Every committed edit is stored as it lands (about
    400 ms later, `POST /api/traces/{id}/outline`); the hint line reads **saving…**, **saved**

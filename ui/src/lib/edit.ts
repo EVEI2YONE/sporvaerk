@@ -154,3 +154,22 @@ export function midpoints(points: Point[]): Point[] {
   }
   return out;
 }
+
+/**
+ * The cursor that names what a press here will do: the grabbing hand over a vertex (drag the
+ * point), the add cursor over an edge midpoint dot or the ring (a point goes there), the
+ * closed hand while a drag runs, the pointer over a vertex in Remove mode, and the plain
+ * arrow anywhere else — empty canvas still pans on press, but the hand is reserved for a
+ * point so hovering one is unambiguous. It reads the same hit test a press uses.
+ */
+export function editCursor(
+  target: PressTarget | null,
+  mode: 'edit' | 'remove',
+  dragging: boolean,
+): 'grab' | 'grabbing' | 'copy' | 'pointer' | 'default' {
+  if (dragging) return 'grabbing';
+  if (!target) return 'default';
+  if (target.kind === 'vertex') return mode === 'remove' ? 'pointer' : 'grab';
+  if (mode === 'remove') return 'default';
+  return 'copy';
+}
