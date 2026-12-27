@@ -2,33 +2,23 @@ import { describe, expect, it } from 'vitest';
 import { outlineActionRow, scaleViewLabel, showCandidatePicker } from './outlineActions';
 
 describe('outlineActionRow', () => {
-  it('offers Edit outline points and Continue to bin once a trace has answered', () => {
-    expect(outlineActionRow({ traced: true, editing: false, dirty: false })).toEqual({
-      primary: 'continue',
-      secondary: 'edit',
-    });
+  it('offers the single Generate Bin control once a trace has picked an outline', () => {
+    expect(outlineActionRow({ traced: true, picked: true })).toEqual({ primary: 'generate' });
   });
 
-  it('swaps to Done and Save outline while the point editor is on', () => {
-    expect(outlineActionRow({ traced: true, editing: true, dirty: false })).toEqual({
-      primary: 'save',
-      secondary: 'done',
-    });
-    expect(outlineActionRow({ traced: true, editing: true, dirty: true })).toEqual({
-      primary: 'save',
-      secondary: 'done',
-    });
+  it('offers no row before a trace', () => {
+    expect(outlineActionRow({ traced: false, picked: false })).toBeNull();
+    expect(outlineActionRow({ traced: false, picked: true })).toBeNull();
   });
 
-  it('never offers Continue while the ring has unsaved edits', () => {
-    expect(outlineActionRow({ traced: true, editing: false, dirty: true })).toEqual({
-      primary: 'save',
-      secondary: 'edit',
-    });
+  it('offers no row when the trace answered no candidates', () => {
+    expect(outlineActionRow({ traced: true, picked: false })).toBeNull();
   });
 
-  it('has no row before a trace', () => {
-    expect(outlineActionRow({ traced: false, editing: false, dirty: false })).toBeNull();
+  it('has no Edit toggle or Save in the row: the editor is always on and every edit is stored', () => {
+    const row = outlineActionRow({ traced: true, picked: true });
+    expect(Object.keys(row ?? {})).toEqual(['primary']);
+    expect(row?.primary).toBe('generate');
   });
 });
 

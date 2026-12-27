@@ -22,6 +22,7 @@
   } from './lib/api';
   import { largestOutline } from './lib/trace';
   import { outlineBox } from './lib/outline';
+  import { nextToolName } from './lib/home';
   import HomeStep from './components/HomeStep.svelte';
   import TraceStep from './components/TraceStep.svelte';
   import BinStep from './components/BinStep.svelte';
@@ -225,9 +226,13 @@
     if (!session || !traced) return false;
     const at = picked;
     if (at === null) return false;
+    // A retrace or re-smooth replaces `traced` while the save is in flight: the answer
+    // belongs to a ring that no longer exists, so drop it.
+    const base = traced;
     traceError = null;
     try {
       const saved = await saveTraceOutline(session.id, points);
+      if (traced !== base) return false;
       const box = outlineBox(points);
       traced = {
         ...traced,
@@ -241,6 +246,15 @@
       traceError = e instanceof Error ? e.message : String(e);
       return false;
     }
+  }
+
+  /** The workbench's one primary button: store the traced ring as "tool N", build its bin and
+   *  open the bin view on the result. No name form, no create step. */
+  async function generateFromTrace() {
+    if (!traced || picked === null) return;
+    const outline = traced.outlines[picked];
+    if (!outline) return;
+    await createFromOutline(nextToolName(tools), null, outline);
   }
 
   async function createFromOutline(name: string, thicknessMm: number | null, outline: TracedOutline) {
@@ -339,7 +353,7 @@
           onsmooth={onsmooth}
           onsymmetry={onsymmetry}
           {onoutline}
-          oncontinue={() => (step = 'bin')}
+          oncontinue={generateFromTrace}
         />
       {:else}
         <BinStep

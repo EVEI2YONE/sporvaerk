@@ -49,6 +49,7 @@
   } from '../lib/zoom';
   import { outlineActionRow, scaleViewLabel, showCandidatePicker } from '../lib/outlineActions';
   import { EDITOR_TOOL_GROUPS, ariaShortcut, chordLabel, type EditorToolId } from '../lib/editorTools';
+  import { onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
 
   let {
@@ -152,8 +153,10 @@
   let sliderBusy = $state(false);
 
   // Manual outline point editing on the picked candidate: the ring a trace answered, moved,
-  // added to and cut back by hand. `editedPoints` is null until the first edit.
-  let editing = $state(false);
+  // added to and cut back by hand. There is no Edit toggle: the editor is on the moment the
+  // traced result exists (the Python editor's behaviour), and `editedPoints` is null until
+  // the first edit. `editing` stays a name because the dock, keys and handles read it.
+  const editing = $derived(traced !== null && correctedUrl !== null);
   let editMode = $state<'move' | 'add' | 'remove'>('move');
   // Undo/redo over the ring: null until the first edit, then a history whose entries are
   // rings (one entry per finished drag, add, removal or nudge).
@@ -167,6 +170,17 @@
   let editError = $state<string | null>(null);
   let editBusy = $state(false);
   let panMoved = $state(false);
+  // Autosave: every committed edit (drag end, add, remove, undo, redo, a nudge burst) is
+  // posted to the session a moment later. There is no Save control. `saveState` is reported
+  // in the hint line; `lastPosted` lets the traced effect tell a save round-trip (the ring it
+  // just stored coming back) from new geometry (a trace, a re-smooth), so the undo history is
+  // not wiped by the answer to its own save.
+  let saveState = $state<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingSave: Point[] | null = null;
+  let lastPosted: Point[] | null = null;
+  const SAVE_DELAY_MS = 400;
+  onDestroy(() => cancelSave());
 
   // A trace landing shows the result and resets its zoom (the geometry is new).
   let seenTraced: Traced | null = null;
@@ -186,13 +200,23 @@
       lastTraced.model === t.model &&
       lastTraced.photo_mm[0] === t.photo_mm[0] &&
       lastTraced.photo_mm[1] === t.photo_mm[1];
+    // An autosave round-trip answers the ring we just posted: not new geometry — keep the
+    // view, the zoom and the undo history, and report the save.
+    const saved = picked !== null ? (t.outlines[picked] ?? null) : null;
+    if (lastPosted !== null && saved !== null && samePoints(saved.points, lastPosted)) {
+      lastPosted = null;
+      lastTraced = t;
+      saveState = 'saved';
+      return;
+    }
     lastTraced = t;
     view = 'result';
     if (!samePhoto) zoomResult = { ...IDENTITY };
     if (!sliderBusy && typeof t.level === 'number') sliderLevel = t.level;
     if (!samePhoto && listEl) listEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    // A new answer (trace, re-smooth, symmetry flip, saved edit) is derived geometry: the
-    // hand edits belonged to the ring it replaces.
+    lastPosted = null;
+    // A new answer (trace, re-smooth, symmetry flip) is derived geometry: the hand edits
+    // belonged to the ring it replaces.
     clearEdit();
   });
 
@@ -501,8 +525,8 @@
   const shownPoints = $derived(editedPoints ?? ringBase);
   const shownPath = $derived(ringPath(shownPoints, editOrigin));
   const editDirty = $derived(editedPoints !== null && !samePoints(editedPoints, ringBase));
-  // The inspector's one action row: edit + continue, or done + save while the editor is on.
-  const row = $derived(outlineActionRow({ traced: traced !== null, editing, dirty: editDirty }));
+  // The inspector's one action row: the single primary Generate Bin.
+  const row = $derived(outlineActionRow({ traced: traced !== null, picked: pickedOutline !== null }));
   const canUndoEdit = $derived(editHistory !== null && canUndo(editHistory));
   const canRedoEdit = $derived(editHistory !== null && canRedo(editHistory));
   // Handle sizes in the result view's units (photo millimetres), constant on screen. The
@@ -586,6 +610,7 @@
     editHistory = record(editHistory ?? startHistory(ringBase), next);
     dragPoints = null;
     editError = null;
+    queueSave(next);
   }
 
   function samePoints(a: Point[], b: Point[]): boolean {
@@ -594,10 +619,12 @@
 
   /** Drop every hand edit: the ring on screen is the traced one again and undo is empty. */
   function clearEdit() {
+    cancelSave();
     editHistory = null;
     dragPoints = null;
     selected = null;
     editError = null;
+    saveState = 'idle';
   }
 
   function undoEdit() {
@@ -606,6 +633,7 @@
     if (!h) return;
     editHistory = h;
     editError = null;
+    queueSave(current(h));
   }
 
   function redoEdit() {
@@ -614,30 +642,22 @@
     if (!h) return;
     editHistory = h;
     editError = null;
+    queueSave(current(h));
   }
 
+  /** Reset discards the unsaved edits: the ring returns to the last stored ring. */
   function resetEdit() {
+    cancelSave();
     editHistory = null;
     dragPoints = null;
     selected = null;
     editError = null;
+    saveState = 'idle';
   }
 
   /** One quiet control swaps the canvas between the traced result and the scale view. */
   function toggleView() {
-    if (editing) toggleEditing();
     view = view === 'result' ? 'photo' : 'result';
-  }
-
-  function toggleEditing() {
-    editing = !editing;
-    editMode = 'move';
-    selected = null;
-    helpOpen = false;
-    dragPoints = null;
-    editError = null;
-    // The handles live on the traced ring: turning the editor on shows the result view.
-    if (editing) view = 'result';
   }
 
   function removeAt(index: number) {
@@ -783,17 +803,68 @@
     return () => el.removeEventListener('click', onclick);
   });
 
-  async function saveEdit() {
-    if (!editedPoints || editBusy) return;
-    editBusy = true;
-    editError = null;
-    try {
-      const ok = await onoutline(editedPoints);
-      if (!ok) editError = 'the outline could not be saved';
-    } finally {
-      editBusy = false;
+  function cancelSave() {
+    if (saveTimer !== null) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
     }
+    pendingSave = null;
   }
+
+  /** A committed edit is posted after a short pause, so a nudge burst lands as one save. */
+  function queueSave(points: Point[]) {
+    pendingSave = points.map((p) => ({ x: p.x, y: p.y }));
+    if (saveTimer !== null) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      void flushSave();
+    }, SAVE_DELAY_MS);
+  }
+
+  let inflight: Promise<void> | null = null;
+
+  /** Post the pending ring; returns a promise that settles when the POST does. No Save control:
+   *  the hint reports the state and a failure keeps the ring dirty on screen. */
+  function flushSave(): Promise<void> {
+    if (pendingSave === null) return inflight ?? Promise.resolve();
+    const pts = pendingSave;
+    pendingSave = null;
+    const run = (async () => {
+      editBusy = true;
+      editError = null;
+      saveState = 'saving';
+      lastPosted = pts;
+      try {
+        const ok = await onoutline(pts);
+        if (!ok) {
+          lastPosted = null;
+          saveState = 'failed';
+          editError = 'the outline could not be saved';
+        }
+      } finally {
+        editBusy = false;
+        inflight = null;
+        if (pendingSave !== null) queueSave(pendingSave);
+      }
+    })();
+    inflight = run;
+    return run;
+  }
+
+  /** The one primary button: land any pending edit first, so the bin cuts the ring on screen. */
+  async function generateNow() {
+    if (pendingSave !== null) {
+      if (saveTimer !== null) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      await flushSave();
+    } else if (inflight) {
+      await inflight;
+    }
+    oncontinue();
+  }
+
 </script>
 
 <section class="step">
@@ -926,7 +997,7 @@
             {#if editing}
               <p class="muted small edit-hint">
                 {shownPoints.length} points · {editHint}
-                {#if editDirty}· unsaved edits — a smoothing change or a retrace discards them{/if}
+                {#if saveState === 'saving'}· saving…{:else if saveState === 'saved' && !editDirty}· saved{:else if saveState === 'failed'}· not saved{/if}
                 {#if pickedOutline && pickedOutline.holes.length > 0}· {pickedOutline.holes.length} hole(s) are not edited here{/if}
               </p>
             {/if}
@@ -1240,29 +1311,10 @@
         </details>
 
         {#if pickedOutline && row}
-          {#if editDirty && !editing}
-            <p class="muted small dirty-note" data-testid="edit-dirty-note">
-              unsaved point edits · a smoothing change or a retrace discards them
-            </p>
-          {/if}
           <div class="action-row" data-testid="outline-actions">
-            <button class="cta-secondary" onclick={toggleEditing} data-testid="outline-edit-toggle">
-              {row.secondary === 'edit' ? 'Edit outline points' : 'Done'}
+            <button class="cta-primary" onclick={generateNow} disabled={editBusy} data-testid="to-bin">
+              {editBusy ? 'Working…' : 'Generate bin →'}
             </button>
-            {#if row.primary === 'continue'}
-              <button class="cta-primary" onclick={oncontinue} data-testid="to-bin">
-                Continue to bin →
-              </button>
-            {:else if row.primary === 'save'}
-              <button
-                class="cta-primary"
-                onclick={saveEdit}
-                disabled={editBusy || !editDirty}
-                data-testid="edit-save"
-              >
-                {editBusy ? 'Saving…' : 'Save outline'}
-              </button>
-            {/if}
           </div>
         {/if}
       </div>
@@ -1620,9 +1672,6 @@
     line-height: 1.3;
     white-space: nowrap;
   }
-  .dirty-note {
-    margin: 0.3rem 0 0;
-  }
   .action-row {
     display: flex;
     gap: 0.4rem;
@@ -1642,12 +1691,6 @@
   }
   .cta-primary:hover:not(:disabled) {
     background: var(--accent-hover);
-  }
-  .cta-secondary:not(:disabled) {
-    background: var(--accent-muted);
-    border-color: var(--accent);
-    color: var(--accent);
-    font-weight: 600;
   }
   .controls select {
     background: var(--bg);

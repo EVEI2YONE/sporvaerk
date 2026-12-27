@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Traced, TracedOutline } from './api';
-import { filterTools, sizeLabel, toolCardMeta, traceSummary, whenLabel } from './home';
+import { filterTools, nextToolName, sizeLabel, toolCardMeta, traceSummary, whenLabel } from './home';
 
 const ring = (w: number, h: number, pts: number): TracedOutline => ({
   points: Array.from({ length: pts }, (_, i) => ({ x: (i % 2) * w, y: (i % 2) * h })),
@@ -69,5 +69,17 @@ describe('filterTools', () => {
     expect(filterTools(tools, '  knife ').map((t) => t.name)).toEqual(['Ceramic knife']);
     expect(filterTools(tools, '')).toHaveLength(3);
     expect(filterTools(tools, 'zzz')).toHaveLength(0);
+  });
+});
+
+describe('nextToolName', () => {
+  it('names the first free "tool N"', () => {
+    expect(nextToolName([])).toBe('tool 1');
+    expect(nextToolName([{ name: 'pliers' }])).toBe('tool 1');
+    expect(nextToolName([{ name: 'tool 1' }, { name: 'pliers' }])).toBe('tool 2');
+  });
+
+  it('fills a gap left by a deleted tool and ignores case and padding', () => {
+    expect(nextToolName([{ name: 'Tool 1' }, { name: ' tool 3 ' }])).toBe('tool 2');
   });
 });

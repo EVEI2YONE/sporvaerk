@@ -60,19 +60,21 @@ size). There is no step bar; the brand in the header returns to the home library
    canvas toolbar holds only the zoom controls after a trace. The
    **show the mask overlay** checkbox hides the wash to read the outline alone. With more
    than one candidate the **Outline** section lists them with a check mark on the picked
-   row; with exactly one candidate no picker is shown. With an outline picked, the inspector
-   ends in one action row: **Edit outline points** and **Continue to bin →** (while the
-   point editor is on they become **Done** and **Save outline**, and Continue is not offered
-   with unsaved edits). With the point editor on, a dock floats centred over the canvas: one
-   row of buttons, each **icon + label + key badge** (**Move** `V`, **Add point** `A`,
-   **Remove point** `X`, **Undo**, **Redo**, **Reset**, **Keys** `?`), the active mode lit;
-   `?` or **Keys** opens the full shortcut list. The nodes read by colour: neutral slate
+   row; with exactly one candidate no picker is shown. The point editor is on the moment the
+   traced ring is on screen: no Edit click and no Save button. A dock floats centred over the
+   canvas: one row of buttons, each **icon + label + key badge** (**Move** `V`, **Add point**
+   `A`, **Remove point** `X`, **Undo**, **Redo**, **Reset**, **Keys** `?`), the active mode
+   lit; `?` or **Keys** opens the full shortcut list. The nodes read by colour: neutral slate
    for existing vertices, a smaller green dot on every edge midpoint in Add mode (click one
-   to insert there), red in Remove mode.
-4. **Bin & 3D** — name the tool, press **Create tool & build bin**: the tool is stored from the
-   chosen outline and its bin is generated with the defaults straight away, then the panel shows
-   the volume, triangle count, grid and watertightness, the STL link and the 3D view. **← Back
-   to trace** returns to the workbench while the photo is still in play.
+   to insert there), red in Remove mode. Every committed edit is stored as it lands (about
+   400 ms later, `POST /api/traces/{id}/outline`); the hint line reads **saving…**, **saved**
+   or **not saved**. The inspector's one primary button is **Generate bin →**: it lands any
+   pending edit, stores the traced ring as **tool N** (the first free number), builds its bin
+   with the defaults and opens the bin view on the result.
+4. **Bin & 3D** — the bin view opens on the new tool with its bin already built: the panel
+   shows the volume, triangle count, grid and watertightness, the STL link and the 3D view,
+   and the **Bin** form regenerates it with other options. **← Back to trace**
+   returns to the workbench while the photo is still in play.
 5. The 3D view: drag to orbit, wheel to zoom, **Home / Top / Front / Right / Fit** for the
    camera, **Edges** toggles solid ↔ translucent edges, and the axis gizmo at bottom-right shows
    which way is which. The bin rests on a 10 mm grid floor.

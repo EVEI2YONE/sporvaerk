@@ -59,3 +59,12 @@ export function filterTools<T extends { name: string }>(tools: T[], query: strin
   if (q === '') return tools;
   return tools.filter((t) => t.name.toLowerCase().includes(q));
 }
+
+/** "tool N": the first number not already taken, the Python app's convention for a new tool
+ *  created from a trace with one click and no name field. */
+export function nextToolName(tools: { name: string }[]): string {
+  const taken = new Set(tools.map((t) => t.name.trim().toLowerCase()));
+  let n = 1;
+  while (taken.has(`tool ${n}`)) n += 1;
+  return `tool ${n}`;
+}
