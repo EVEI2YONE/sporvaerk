@@ -5,9 +5,9 @@ import {
   closestOnSegment,
   deletePoint,
   insertPointOnEdge,
-  midpoints,
   movePoint,
   nearestEdge,
+  pressTarget,
   vertexAt,
 } from './edit';
 
@@ -38,25 +38,6 @@ describe('movePoint', () => {
   });
 });
 
-describe('midpoints', () => {
-  it('gives one midpoint per edge, closing the ring', () => {
-    const m = midpoints(rect);
-    expect(m).toEqual([
-      { x: 5, y: 0 },
-      { x: 10, y: 5 },
-      { x: 5, y: 10 },
-      { x: 0, y: 5 },
-    ]);
-  });
-
-  it('stays a suggestion of the unchanged ring: same count, no mutation', () => {
-    const before = JSON.stringify(rect);
-    const m = midpoints(rect);
-    expect(m).toHaveLength(rect.length);
-    expect(JSON.stringify(rect)).toBe(before);
-    expect(midpoints([])).toEqual([]);
-  });
-});
 
 describe('insertPointOnEdge', () => {
   it('inserts after the edge start vertex, so the ring order is kept', () => {
@@ -136,5 +117,41 @@ describe('vertexAt', () => {
   it('finds the vertex within the radius, nearest first, else null', () => {
     expect(vertexAt(rect, { x: 10.5, y: 0.5 }, 2)).toBe(1);
     expect(vertexAt(rect, { x: 5, y: 5 }, 2)).toBe(null);
+  });
+});
+
+describe('pressTarget', () => {
+  // a 10 x 10 square: vertices at the corners, edges 10 long
+  it('a press within the vertex reach grabs that vertex', () => {
+    const t = pressTarget(rect, { x: 0.5, y: 0.5 }, 2, 1.5);
+    expect(t).toEqual({ kind: 'vertex', index: 0 });
+  });
+
+  it('a vertex wins over a nearer edge', () => {
+    // right beside vertex 0 (0,0) on the bottom edge: vertex reach wins even though the edge is close
+    const t = pressTarget(rect, { x: 1.5, y: 0 }, 2, 1.5);
+    expect(t?.kind).toBe('vertex');
+    expect(t?.kind === 'vertex' && t.index).toBe(0);
+  });
+
+  it('a press on an edge away from any vertex inserts there', () => {
+    const t = pressTarget(rect, { x: 5, y: 0.4 }, 2, 1.5);
+    expect(t).toEqual({ kind: 'edge', index: 0, at: { x: 5, y: 0 } });
+  });
+
+  it('a press far from the ring is nothing (so the view pans)', () => {
+    expect(pressTarget(rect, { x: 5, y: 5 }, 2, 1.5)).toBeNull();
+    expect(pressTarget([], { x: 0, y: 0 }, 2, 1.5)).toBeNull();
+  });
+
+  it('a ring at the minimum size still takes an edge insert', () => {
+    const tri: Point[] = [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 5, y: 10 },
+    ];
+    expect(tri.length).toBe(3);
+    const t = pressTarget(tri, { x: 5, y: 0.2 }, 1, 1);
+    expect(t).toEqual({ kind: 'edge', index: 0, at: { x: 5, y: 0 } });
   });
 });

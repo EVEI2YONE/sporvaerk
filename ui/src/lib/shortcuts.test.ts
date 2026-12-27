@@ -3,9 +3,9 @@ import { POINT_SHORTCUTS, isTypingTarget, matchPointShortcut } from './shortcuts
 
 describe('matchPointShortcut', () => {
   it('maps the mode keys and the help key', () => {
-    expect(matchPointShortcut({ key: 'v' })).toBe('move');
-    expect(matchPointShortcut({ key: 'V' })).toBe('move');
-    expect(matchPointShortcut({ key: 'a' })).toBe('add');
+    expect(matchPointShortcut({ key: 'v' })).toBe('edit');
+    expect(matchPointShortcut({ key: 'V' })).toBe('edit');
+    expect(matchPointShortcut({ key: 'a' })).toBe('edit');
     expect(matchPointShortcut({ key: 'x' })).toBe('remove');
     expect(matchPointShortcut({ key: 'Escape' })).toBe('leave');
     expect(matchPointShortcut({ key: '?' })).toBe('shortcuts');
@@ -36,8 +36,7 @@ describe('POINT_SHORTCUTS', () => {
   it('has a chord and a label for every id the matcher can return', () => {
     const ids = POINT_SHORTCUTS.map((s) => s.id);
     expect(ids).toEqual([
-      'move',
-      'add',
+      'edit',
       'remove',
       'delete',
       'undo',
@@ -51,6 +50,13 @@ describe('POINT_SHORTCUTS', () => {
       expect(s.label.length).toBeGreaterThan(0);
       expect(s.description.length).toBeGreaterThan(0);
     }
+  });
+
+  it('edit carries both V and A, and Esc names the edit mode it returns to', () => {
+    const edit = POINT_SHORTCUTS.find((s) => s.id === 'edit');
+    expect(edit?.chords).toEqual([['V'], ['A']]);
+    const leave = POINT_SHORTCUTS.find((s) => s.id === 'leave');
+    expect(leave?.label).toContain('Edit');
   });
 
   it('lists the two redo chords', () => {

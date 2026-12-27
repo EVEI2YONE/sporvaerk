@@ -4,8 +4,7 @@
 // No DOM here beyond a tag-name check, so vitest settles it in the node environment.
 
 export type PointShortcutId =
-  | 'move'
-  | 'add'
+  | 'edit'
   | 'remove'
   | 'delete'
   | 'undo'
@@ -23,16 +22,10 @@ export interface PointShortcutRow {
 
 export const POINT_SHORTCUTS: PointShortcutRow[] = [
   {
-    id: 'move',
-    chords: [['V']],
-    label: 'Move',
-    description: 'Drag points to move them',
-  },
-  {
-    id: 'add',
-    chords: [['A']],
-    label: 'Add point',
-    description: 'Click the outline to add a point on the nearest edge',
+    id: 'edit',
+    chords: [['V'], ['A']],
+    label: 'Edit',
+    description: 'Drag a point to move it; press the outline to add a point there',
   },
   {
     id: 'remove',
@@ -64,8 +57,8 @@ export const POINT_SHORTCUTS: PointShortcutRow[] = [
   {
     id: 'leave',
     chords: [['Esc']],
-    label: 'Back to Move',
-    description: 'Leave the current mode and return to Move',
+    label: 'Back to Edit',
+    description: 'Leave Remove mode and return to Edit',
   },
   {
     id: 'shortcuts',
@@ -100,9 +93,8 @@ export function matchPointShortcut(e: ShortcutEvent): PointShortcutId | null {
   if (k === 'Delete' || k === 'Backspace') return 'delete';
   switch (k.toLowerCase()) {
     case 'v':
-      return 'move';
     case 'a':
-      return 'add';
+      return 'edit';
     case 'x':
       return 'remove';
     default:

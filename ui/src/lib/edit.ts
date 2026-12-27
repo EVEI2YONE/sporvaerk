@@ -87,17 +87,24 @@ export function vertexAt(points: Point[], at: Point, radius: number): number | n
 }
 
 /**
- * The midpoint of every edge of the closed ring (`i` is the midpoint of vertex `i` →
- * vertex `i + 1`, wrapping). The Add-mode suggestion dots sit on these.
+ * What a press on the ring means. A vertex within `vertexReach` always wins (moving the point
+ * you pressed is the reversible intent), so a dense ring never inserts a neighbour when you
+ * meant to grab. Otherwise the nearest edge within `edgeReach` takes an insert at the closest
+ * point on it. Away from the ring → null (the view pans).
  */
-export function midpoints(points: Point[]): Point[] {
-  const n = points.length;
-  if (n === 0) return [];
-  const out: Point[] = [];
-  for (let i = 0; i < n; i += 1) {
-    const a = points[i];
-    const b = points[(i + 1) % n];
-    out.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-  }
-  return out;
+export type PressTarget =
+  | { kind: 'vertex'; index: number }
+  | { kind: 'edge'; index: number; at: Point };
+
+export function pressTarget(
+  points: Point[],
+  at: Point,
+  vertexReach: number,
+  edgeReach: number,
+): PressTarget | null {
+  const v = vertexAt(points, at, vertexReach);
+  if (v !== null) return { kind: 'vertex', index: v };
+  const e = nearestEdge(points, at);
+  if (!e || e.distance > edgeReach) return null;
+  return { kind: 'edge', index: e.edge, at: e.point };
 }

@@ -2,7 +2,7 @@
 // test ids, in one table so the dock cannot drift from the shortcut table it advertises.
 import { POINT_SHORTCUTS, type PointShortcutId } from './shortcuts';
 
-export type EditorToolId = 'move' | 'add' | 'remove' | 'undo' | 'redo' | 'reset' | 'keys';
+export type EditorToolId = 'edit' | 'remove' | 'undo' | 'redo' | 'reset' | 'keys';
 
 export interface EditorTool {
   id: EditorToolId;
@@ -15,7 +15,7 @@ export interface EditorTool {
   /** The test id the button carries. */
   testId: string;
   /** The mode this button selects, when it is a mode. */
-  mode?: 'move' | 'add' | 'remove';
+  mode?: 'edit' | 'remove';
   /** The shortcut-table row this button advertises, when it has one. */
   shortcutId?: PointShortcutId;
   /** Icon-only button: the label is its accessible name, not drawn (undo/redo, as Tracefinity). */
@@ -28,8 +28,7 @@ const chordOf = (id: PointShortcutId): string[] =>
 /** The dock's groups, in order: modes | history | utility. */
 export const EDITOR_TOOL_GROUPS: EditorTool[][] = [
   [
-    { id: 'move', label: 'Move', icon: 'cursor', chord: chordOf('move'), testId: 'edit-mode-move', mode: 'move', shortcutId: 'move' },
-    { id: 'add', label: 'Add point', icon: 'plus', chord: chordOf('add'), testId: 'edit-mode-add', mode: 'add', shortcutId: 'add' },
+    { id: 'edit', label: 'Edit', icon: 'cursor', chord: chordOf('edit'), testId: 'edit-mode-edit', mode: 'edit', shortcutId: 'edit' },
     { id: 'remove', label: 'Remove point', icon: 'minus', chord: chordOf('remove'), testId: 'edit-mode-remove', mode: 'remove', shortcutId: 'remove' },
   ],
   [

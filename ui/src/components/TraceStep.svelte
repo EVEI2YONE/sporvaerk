@@ -14,7 +14,7 @@
     smoothLevelLabel,
     symmetryPercent,
   } from '../lib/trace';
-  import { deletePoint, insertPointOnEdge, midpoints, movePoint, nearestEdge, vertexAt } from '../lib/edit';
+  import { deletePoint, insertPointOnEdge, movePoint, pressTarget, type PressTarget } from '../lib/edit';
   import {
     POINT_SHORTCUTS,
     isTypingTarget,
@@ -159,7 +159,7 @@
   // traced result exists (the Python editor's behaviour), and `editedPoints` is null until
   // the first edit. `editing` stays a name because the dock, keys and handles read it.
   const editing = $derived(traced !== null && correctedUrl !== null);
-  let editMode = $state<'move' | 'add' | 'remove'>('move');
+  let editMode = $state<'edit' | 'remove'>('edit');
   // Undo/redo over the ring: null until the first edit, then a history whose entries are
   // rings (one entry per finished drag, add, removal or nudge).
   let editHistory = $state<History<Point[]> | null>(null);
@@ -171,7 +171,6 @@
   let helpOpen = $state(false);
   let editError = $state<string | null>(null);
   let editBusy = $state(false);
-  let panMoved = $state(false);
   // Autosave: every committed edit (drag end, add, remove, undo, redo, a nudge burst) is
   // posted to the session a moment later. There is no Save control. `saveState` is reported
   // in the hint line; `lastPosted` lets the traced effect tell a save round-trip (the ring it
@@ -357,12 +356,13 @@
     if (!el) return;
     const ondown = (event: PointerEvent) => {
       if (event.button !== 0) return;
-      // Editing the ring: a press within the grab reach of a point edits that point and
-      // never pans, even when the press missed the small dot.
-      if (editing && showResult && pickedOutline && editMode !== 'add') {
-        const hit = editHitAt(event);
-        if (hit !== null) {
-          beginPointEdit(event, hit);
+      // Editing the ring: a press on a point grabbes it (Edit: move, Remove: cut); in Edit
+      // mode a press on the ring itself inserts a point there and drags it in the same
+      // gesture. Away from the ring the press pans the view.
+      if (editing && showResult && pickedOutline) {
+        const target = pressTargetAt(event);
+        if (target && (editMode === 'edit' || target.kind === 'vertex')) {
+          beginPointEdit(event, target);
           return;
         }
       }
@@ -374,13 +374,11 @@
       let lx = event.clientX;
       let ly = event.clientY;
       panning = true;
-      panMoved = false;
       const move = (e: PointerEvent) => {
         const dx = e.clientX - lx;
         const dy = e.clientY - ly;
         lx = e.clientX;
         ly = e.clientY;
-        if (dx !== 0 || dy !== 0) panMoved = true;
         setZoom(panBy(zoom, dx, dy, b.width, b.height));
       };
       const up = () => {
@@ -535,29 +533,23 @@
   // visible dot is small (a 166-point ring would otherwise be a wall of discs) and the stroke
   // is in the same units as the circle it outlines.
   const editHr = $derived(imageLength(4.5, photoMmW, wrapWidth, zoom.scale));
-  // One green suggestion dot per edge midpoint while Add mode is on (the Python editor's cue).
-  const editMidpoints = $derived(editMode === 'add' ? midpoints(shownPoints) : []);
   const editStroke = $derived(imageLength(1.2, photoMmW, wrapWidth, zoom.scale));
-  const editHitMm = $derived(imageLength(12, photoMmW, wrapWidth, zoom.scale));
   // A press within this many CSS px of a vertex grabs it: the same reach at any zoom, the
-  // legacy point editor's 16 px vertex hit target. The visible dot stays small.
+  // legacy point editor's 16 px vertex hit target. Within the edge reach of the ring a press
+  // inserts there; farther in it pans the view.
   const EDIT_HIT_PX = 16;
+  const EDIT_EDGE_PX = 10;
   const editHint = $derived(
-    editMode === 'move'
-      ? 'drag a point to move it · arrows nudge 0.5 mm (Shift 2 mm) · Delete removes the selected point'
-      : editMode === 'add'
-        ? 'click a green dot (or the outline) to add a point on the nearest edge'
-        : 'click a point to remove it (an outline keeps at least three)',
+    editMode === 'remove'
+      ? 'click a point to remove it (an outline keeps at least three)'
+      : 'drag a point to move it · press the outline to add one · arrows nudge 0.5 mm (Shift 2 mm) · Delete removes',
   );
 
   /** The dock's one click handler: modes switch, the rest act. */
   function runTool(id: EditorToolId) {
     switch (id) {
-      case 'move':
-        editMode = 'move';
-        break;
-      case 'add':
-        editMode = 'add';
+      case 'edit':
+        editMode = 'edit';
         break;
       case 'remove':
         editMode = 'remove';
@@ -586,7 +578,7 @@
   }
 
   /** A dock button is lit when its mode is on (or the key list is open). */
-  function toolActive(id: EditorToolId, mode?: 'move' | 'add' | 'remove'): boolean {
+  function toolActive(id: EditorToolId, mode?: 'edit' | 'remove'): boolean {
     if (mode) return editMode === mode;
     return id === 'keys' && helpOpen;
   }
@@ -670,12 +662,18 @@
     } else editError = 'an outline needs at least three points';
   }
 
-  /** The nearest vertex within the grab reach of a pointer position, or null. */
-  function editHitAt(event: { clientX: number; clientY: number }): number | null {
+  /** What a press on the ring means here: a point to grab, an edge to insert on, or nothing. */
+  function pressTargetAt(event: { clientX: number; clientY: number }): PressTarget | null {
     const at = toResultMm(event);
     if (!at) return null;
-    const reach = imageLength(EDIT_HIT_PX, photoMmW, wrapWidth, zoom.scale);
-    return vertexAt(shownPoints, { x: at.x - editOrigin.x, y: at.y - editOrigin.y }, reach);
+    const vertexReach = imageLength(EDIT_HIT_PX, photoMmW, wrapWidth, zoom.scale);
+    const edgeReach = imageLength(EDIT_EDGE_PX, photoMmW, wrapWidth, zoom.scale);
+    return pressTarget(
+      shownPoints,
+      { x: at.x - editOrigin.x, y: at.y - editOrigin.y },
+      vertexReach,
+      edgeReach,
+    );
   }
 
   /** Give a point the keyboard, so the arrows and Delete act on it after a press nearby. */
@@ -685,24 +683,13 @@
   }
 
   /**
-   * A press within the grab reach of point `index`: remove it (Remove mode) or drag it (Move
-   * mode). The drag keeps the grab offset, so the point stays under the cursor where it was
-   * grabbed instead of jumping its centre to it; one history entry lands when the drag ends.
+   * Drag point `index` of `base` from a press. The grab offset keeps the point under the cursor
+   * where it was pressed instead of jumping its centre to it; one history entry lands on
+   * release. `alwaysCommit` is for an insert: the ring already differs from the one on screen.
    */
-  function beginPointEdit(event: PointerEvent, index: number) {
-    event.preventDefault();
+  function grabDrag(base: Point[], index: number, grab: Point, alwaysCommit: boolean) {
     selected = index;
-    focusPoint(index);
-    if (editMode === 'remove') {
-      removeAt(index);
-      return;
-    }
-    if (editMode !== 'move') return;
-    const at = toResultMm(event);
-    const base = shownPoints;
-    const p = base[index];
-    if (!at || !p) return;
-    const grab = { x: at.x - editOrigin.x - p.x, y: at.y - editOrigin.y - p.y };
+    dragPoints = base;
     const move = (e: PointerEvent) => {
       const q = toResultMm(e);
       if (!q) return;
@@ -712,9 +699,9 @@
       });
     };
     const up = () => {
-      const final = dragPoints;
+      const final = dragPoints ?? base;
       dragPoints = null;
-      if (final !== null && !samePoints(final, base)) applyEdit(final);
+      if (alwaysCommit || !samePoints(final, base)) applyEdit(final);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
     };
@@ -722,11 +709,45 @@
     window.addEventListener('pointerup', up);
   }
 
+  /**
+   * One press rule for both modes: a point is grabbed (Remove cuts it), and in Edit mode a
+   * press on an edge inserts a point there and starts dragging it at once.
+   */
+  function beginPointEdit(event: PointerEvent, target: PressTarget) {
+    event.preventDefault();
+    const at = toResultMm(event);
+    const base = shownPoints;
+    if (target.kind === 'vertex') {
+      selected = target.index;
+      focusPoint(target.index);
+      if (editMode === 'remove') {
+        removeAt(target.index);
+        return;
+      }
+      const p = base[target.index];
+      if (!at || !p) return;
+      grabDrag(
+        base,
+        target.index,
+        { x: at.x - editOrigin.x - p.x, y: at.y - editOrigin.y - p.y },
+        false,
+      );
+      return;
+    }
+    if (editMode !== 'edit') return;
+    const next = insertPointOnEdge(base, target.index, target.at);
+    grabDrag(
+      next,
+      target.index + 1,
+      { x: at ? at.x - editOrigin.x - target.at.x : 0, y: at ? at.y - editOrigin.y - target.at.y : 0 },
+      true,
+    );
+  }
+
   /** Run one shortcut; false when it had nothing to act on (the browser keeps the key). */
   function runShortcut(id: PointShortcutId): boolean {
     switch (id) {
-      case 'move':
-      case 'add':
+      case 'edit':
       case 'remove':
         editMode = id;
         return true;
@@ -736,8 +757,8 @@
           return true;
         }
         selected = null;
-        if (editMode === 'move') return false;
-        editMode = 'move';
+        if (editMode === 'edit') return false;
+        editMode = 'edit';
         return true;
       case 'undo':
         if (!canUndoEdit) return false;
@@ -756,10 +777,10 @@
   }
 
   /**
-   * The point editor's keys, all from the one table in `ui/src/lib/shortcuts.ts`: V Move, A
-   * Add, X Remove, Ctrl+Z Undo, Ctrl+Shift+Z / Ctrl+Y Redo, Delete/Backspace the selected
-   * point, Esc back to Move, arrows nudge the selected point, ? the list. A key typed into a
-   * text field is never a shortcut.
+   * The point editor's keys, all from the one table in `ui/src/lib/shortcuts.ts`: V or A Edit,
+   * X Remove, Ctrl+Z Undo, Ctrl+Shift+Z / Ctrl+Y Redo, Delete/Backspace the selected point,
+   * Esc back to Edit, arrows nudge the selected point, ? the list. A key typed into a text
+   * field is never a shortcut.
    */
   $effect(() => {
     if (!editing || !showResult) return;
@@ -787,24 +808,6 @@
     window.addEventListener('keydown', onkey);
     return () => window.removeEventListener('keydown', onkey);
   });
-  // Add mode: a click on (or near) the outline inserts a point on its nearest edge.
-  $effect(() => {
-    const el = wrapEl;
-    if (!el) return;
-    const onclick = (event: MouseEvent) => {
-      if (!editing || editMode !== 'add' || !showResult || panMoved) return;
-      const target = event.target as Element | null;
-      if (target && target.closest('.handle')) return;
-      const at = toResultMm(event);
-      if (!at) return;
-      const hit = nearestEdge(shownPoints, { x: at.x - editOrigin.x, y: at.y - editOrigin.y });
-      if (!hit || hit.distance > editHitMm) return;
-      applyEdit(insertPointOnEdge(shownPoints, hit.edge, hit.point));
-    };
-    el.addEventListener('click', onclick);
-    return () => el.removeEventListener('click', onclick);
-  });
-
   function cancelSave() {
     if (saveTimer !== null) {
       clearTimeout(saveTimer);
@@ -963,11 +966,9 @@
                         cx={editOrigin.x + p.x}
                         cy={editOrigin.y + p.y}
                         r={selected === k ? editHr * 1.4 : editHr}
-                        class="handle edit-point {editMode === 'remove'
-                          ? 'remove'
-                          : editMode === 'add'
-                            ? 'add'
-                            : ''}{selected === k ? ' selected' : ''}"
+                        class="handle edit-point {editMode === 'remove' ? 'remove' : ''}{selected === k
+                          ? ' selected'
+                          : ''}"
                         role="slider"
                         tabindex="0"
                         aria-label="outline point {k + 1}"
@@ -978,17 +979,6 @@
                         stroke-width={editStroke}
                         onfocus={() => (selected = k)}
                         data-testid="outline-point-{k}"
-                      />
-                    {/each}
-                    {#each editMidpoints as m, k (k)}
-                      <circle
-                        cx={editOrigin.x + m.x}
-                        cy={editOrigin.y + m.y}
-                        r={editHr * 0.62}
-                        class="edit-point midpoint"
-                        stroke-width={editStroke}
-                        aria-hidden="true"
-                        data-testid="outline-midpoint-{k}"
                       />
                     {/each}
                   {/if}
@@ -1484,8 +1474,8 @@
     stroke: var(--accent);
   }
   /* Existing vertices: a neutral slate fill with a light ring, so the node never competes
-     with the photo's own colours. Green means "a point can be created here", red "this one
-     can be removed" — the two colours the app uses nowhere else on the canvas. */
+     with the photo's own colours. Red means "this one can be removed" — the colour the app
+     uses nowhere else on the canvas. */
   .edit-point {
     fill: var(--node);
     stroke: var(--node-edge);
@@ -1497,15 +1487,6 @@
   .edit-point.selected {
     fill: var(--node-selected);
     stroke: var(--accent);
-  }
-  .edit-point.midpoint {
-    fill: var(--node-create);
-    stroke: var(--node);
-    pointer-events: none;
-  }
-  /* Add mode reads the click on the ring, not on a handle: let the pointer reach the wrap. */
-  .edit-point.add {
-    pointer-events: none;
   }
   .canvas-area {
     position: relative;

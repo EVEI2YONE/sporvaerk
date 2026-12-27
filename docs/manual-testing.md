@@ -62,11 +62,14 @@ size). There is no step bar; the brand in the header returns to the home library
    than one candidate the **Outline** section lists them with a check mark on the picked
    row; with exactly one candidate no picker is shown. The point editor is on the moment the
    traced ring is on screen: no Edit click and no Save button. A dock floats centred over the
-   canvas: one row of buttons, each **icon + label + key badge** (**Move** `V`, **Add point**
-   `A`, **Remove point** `X`, **Undo**, **Redo**, **Reset**, **Keys** `?`), the active mode
-   lit; `?` or **Keys** opens the full shortcut list. The nodes read by colour: neutral slate
-   for existing vertices, a smaller green dot on every edge midpoint in Add mode (click one
-   to insert there), red in Remove mode. Every committed edit is stored as it lands (about
+   canvas: one row of buttons, each **icon + label + key badge** (**Edit** `V` or `A`,
+   **Remove point** `X`, **Undo**, **Redo**, **Reset**, **Keys** `?`), the active mode lit;
+   `?` or **Keys** opens the full shortcut list. Edit is the default mode and does both jobs
+   in one view: drag a point to move it, or press the outline to insert a point on the
+   nearest edge (the new point is dragged by the same gesture). A press within the grab reach
+   of an existing point always moves that point, never inserts a neighbour. **Remove point**
+   stays a separate armed mode (red nodes) because deletion is destructive — `Esc` returns
+   to Edit. A press away from the ring pans the view. Every committed edit is stored as it lands (about
    400 ms later, `POST /api/traces/{id}/outline`); the hint line reads **saving…**, **saved**
    or **not saved**. The inspector's one primary button is **Generate bin →**: it lands any
    pending edit, stores the traced ring as **tool N** (the first free number), builds its bin

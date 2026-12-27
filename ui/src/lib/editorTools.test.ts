@@ -5,7 +5,7 @@ import { POINT_SHORTCUTS } from './shortcuts';
 describe('the editor toolbar table', () => {
   it('has three groups: modes, history, utility', () => {
     expect(EDITOR_TOOL_GROUPS).toHaveLength(3);
-    expect(EDITOR_TOOL_GROUPS[0].map((t) => t.mode)).toEqual(['move', 'add', 'remove']);
+    expect(EDITOR_TOOL_GROUPS[0].map((t) => t.mode)).toEqual(['edit', 'remove']);
     expect(EDITOR_TOOL_GROUPS[1].map((t) => t.id)).toEqual(['undo', 'redo']);
     expect(EDITOR_TOOL_GROUPS[2].map((t) => t.id)).toEqual(['reset', 'keys']);
   });
@@ -36,6 +36,20 @@ describe('the editor toolbar table', () => {
     for (const t of EDITOR_TOOL_GROUPS[0]) expect(t.iconOnly).toBeFalsy();
     expect(EDITOR_TOOLS.find((t) => t.id === 'keys')?.iconOnly).toBeFalsy();
     expect(EDITOR_TOOLS.find((t) => t.id === 'reset')?.iconOnly).toBeFalsy();
+  });
+
+  it('the modes are Edit and Remove only: moving and adding share one mode', () => {
+    expect(EDITOR_TOOLS.map((t) => t.id)).toEqual([
+      'edit',
+      'remove',
+      'undo',
+      'redo',
+      'reset',
+      'keys',
+    ]);
+    const edit = EDITOR_TOOLS.find((t) => t.id === 'edit');
+    expect(edit?.label).toBe('Edit');
+    expect(edit?.chord).toEqual(['V']);
   });
 
   it('every mode button has a key badge, and Keys shows ?', () => {
