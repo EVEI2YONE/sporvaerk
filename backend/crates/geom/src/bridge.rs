@@ -181,3 +181,128 @@ pub fn pocket_for_tool(tool: &ToolPocket, grid_x: f64, grid_y: f64) -> Option<Po
         finger_holes,
     })
 }
+
+/// Rotate a point about the mean of a ring (the tool frame's own centre), degrees CCW.
+fn rotate_about_mean(points: &[Point], mean: (f64, f64), angle_deg: f64) -> Vec<Vec2> {
+    let rad = angle_deg.to_radians();
+    let (s, c) = (rad.sin(), rad.cos());
+    points
+        .iter()
+        .map(|p| {
+            let dx = p.x - mean.0;
+            let dy = p.y - mean.1;
+            Vec2::new(mean.0 + dx * c - dy * s, mean.1 + dx * s + dy * c)
+        })
+        .collect()
+}
+
+fn ring_mean(points: &[Point]) -> (f64, f64) {
+    let n = points.len() as f64;
+    let x = points.iter().map(|p| p.x).sum::<f64>() / n;
+    let y = points.iter().map(|p| p.y).sum::<f64>() / n;
+    (x, y)
+}
+
+/// Place a tool's pocket at a caller-named centre and quarter turn in the bin's layout frame
+/// (millimetres from the bin's top-left, y down): the outline is prepared as its row asks,
+/// rotated about its own centre, grown by the fit clearance, and translated so the grown
+/// pocket's bounding-box centre lands on `centre`. The inset and the grid stay the auto-size
+/// rule's: this only answers where the pocket sits.
+pub fn placed_pocket(tool: &ToolPocket, centre: (f64, f64), rotation_deg: f64) -> Option<Pocket> {
+    if tool.outline.len() < 3 {
+        return None;
+    }
+    let prepared = crate::smooth::prepare_outline(tool.outline, tool.smoothed, tool.smooth_level);
+    if prepared.len() < 3 {
+        return None;
+    }
+    let mean = ring_mean(&prepared);
+    let ring = rotate_about_mean(&prepared, mean, rotation_deg);
+    let hole_rings: Vec<Vec<Vec2>> = tool
+        .holes
+        .iter()
+        .filter(|h| h.len() >= 3)
+        .map(|h| rotate_about_mean(h, mean, rotation_deg))
+        .collect();
+
+    let (outer, holes) = offset_rings(&ring, &hole_rings, tool.clearance)?;
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    );
+    for p in &outer {
+        min_x = min_x.min(p.x);
+        min_y = min_y.min(p.y);
+        max_x = max_x.max(p.x);
+        max_y = max_y.max(p.y);
+    }
+    // the grown pocket's bounding-box centre to the named centre
+    let dx = centre.0 - (min_x + max_x) / 2.0;
+    let dy = centre.1 - (min_y + max_y) / 2.0;
+
+    let profile = tool.profile.as_ref().and_then(|prof| {
+        if prof.stations.is_empty() {
+            return None;
+        }
+        let stations = fraction_stations(prof.axis_deg, prof.stations, tool.outline);
+        let t_max = prof
+            .stations
+            .iter()
+            .map(|s| s.thickness_mm)
+            .fold(0.0_f64, f64::max);
+        Some(DepthProfile {
+            axis_deg: placed_axis(prof.axis_deg, rotation_deg),
+            t_max,
+            step_mm: prof.step_mm,
+            stations: stations
+                .into_iter()
+                .map(|s| ProfileStation {
+                    f: s.f,
+                    thickness_mm: s.thickness_mm,
+                })
+                .collect(),
+        })
+    });
+
+    let finger_holes: Vec<sporvaerk_core::Cut> = tool
+        .finger_holes
+        .iter()
+        .map(|h| {
+            let rad = rotation_deg.to_radians();
+            let (s, c) = (rad.sin(), rad.cos());
+            let hx = h.x - mean.0;
+            let hy = h.y - mean.1;
+            let mut shifted = h.clone();
+            shifted.x = mean.0 + hx * c - hy * s + dx;
+            shifted.y = mean.1 + hx * s + hy * c + dy;
+            shifted.rotation = h.rotation + rotation_deg;
+            shifted
+        })
+        .collect();
+
+    Some(Pocket {
+        points: outer
+            .into_iter()
+            .map(|v| Point {
+                x: v.x + dx,
+                y: v.y + dy,
+            })
+            .collect(),
+        holes: holes
+            .into_iter()
+            .map(|ring| {
+                ring.into_iter()
+                    .map(|v| Point {
+                        x: v.x + dx,
+                        y: v.y + dy,
+                    })
+                    .collect()
+            })
+            .collect(),
+        depth_override: tool.depth_override,
+        profile,
+        finger_holes,
+    })
+}

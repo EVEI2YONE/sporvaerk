@@ -14,11 +14,13 @@ an endpoint rather than the UI growing a second implementation.
 App.svelte              the shell: header brand (home), the trace view or the bin view with its library
   HomeStep.svelte        the photo uploader and the tool library
   TraceStep.svelte       the trace workbench: canvas over the photo/result, inspector sections Scale/Trace/Outline
-  BinStep.svelte         create the tool from the traced outline, the bin form and the 3D view
+  BinStep.svelte         the bin view: options form, then the 2D layout plane beside the 3D view
+  LayoutPlane.svelte     the 2D plane: grid, placed pockets, drag and quarter-turn handles
   BinViewer.svelte       the 3D view of a generated STL (Threlte + three's STLLoader)
   ToolDetail.svelte      a tool's stations and the profile form; emits the updated tool
 lib/api.ts              fetch wrappers: listTools, createTool, setThicknessProfile, the trace calls
 lib/zoom.ts             pure zoom/pan and content-box pointer mapping
+lib/layout.ts           pure 2D layout geometry: grid header, placed points, turns, clamp, drag
 lib/edit.ts             pure outline point edits (move, add on an edge, delete, vertex hit test, edge midpoints)
 lib/history.ts          undo/redo ring history
 lib/shortcuts.ts        the point editor's key table and matcher

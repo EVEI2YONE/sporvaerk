@@ -358,11 +358,8 @@
       {:else}
         <BinStep
           tool={selected}
-          {traced}
-          {picked}
           {busy}
           initialBin={autoBin}
-          onCreate={createFromOutline}
           onupdated={(t) => {
             upsert(t);
           }}

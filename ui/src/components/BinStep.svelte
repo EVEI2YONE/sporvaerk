@@ -1,44 +1,40 @@
 <script lang="ts">
   import {
     generateBinForTool,
+    layoutBin,
     setOutline,
     type BinOptions,
     type BinResult,
+    type Placement,
     type Tool,
-    type Traced,
-    type TracedOutline,
   } from '../lib/api';
   import { formatBinInfo, outlineBox, parseOutline } from '../lib/outline';
+  import { clampPlacement, gridCentre, parseGrid, type Grid } from '../lib/layout';
   import BinViewer from './BinViewer.svelte';
+  import LayoutPlane from './LayoutPlane.svelte';
 
   let {
     tool,
-    traced,
-    picked,
     busy,
     initialBin,
-    onCreate,
     onupdated,
   }: {
     tool: Tool | null;
-    traced: Traced | null;
-    picked: number | null;
     busy: boolean;
     /** A bin the app already generated (right after the tool was created). */
     initialBin: BinResult | null;
-    onCreate: (name: string, thicknessMm: number | null, outline: TracedOutline) => void;
     onupdated: (tool: Tool) => void;
   } = $props();
-
-  let name = $state('');
-  let thickness = $state('');
-  let createError = $state<string | null>(null);
 
   let outlineText = $state('');
   let outlineError = $state<string | null>(null);
   let error = $state<string | null>(null);
   let binResult = $state<BinResult | null>(null);
   let generating = $state(false);
+
+  /** The placed tool on the 2D plane and the grid the API answered for it. */
+  let grid = $state<Grid | null>(null);
+  let placement = $state<Placement | null>(null);
 
   // Bin options: the defaults are the backend's (lip + magnets on, depth 20, clearance 1).
   let heightUnits = $state('4');
@@ -47,7 +43,24 @@
   let magnets = $state(true);
   let lip = $state(true);
 
-  const candidate = $derived(traced && picked !== null ? (traced.outlines[picked] ?? null) : null);
+  const outline = $derived(tool?.outline ?? []);
+  // The plane looks tools up by id; only the selected tool is placed for now.
+  const toolMap = $derived(new Map<number, typeof outline>(tool ? [[tool.id, outline]] : []));
+  const placements = $derived(placement ? [placement] : []);
+
+  /** Take the grid the API answered and centre the tool's pocket on it. */
+  function seedFromResult(res: BinResult | null) {
+    if (!res || !tool) return;
+    const g = parseGrid(res.grid);
+    grid = g;
+    placement = g
+      ? clampPlacement(
+          { tool_id: tool.id, x_mm: gridCentre(g).x, y_mm: gridCentre(g).y, rotation_deg: 0 },
+          g,
+          tool.outline,
+        )
+      : null;
+  }
 
   // A different tool shows its own outline; a freshly created one arrives with its bin.
   // A stored tool opened from a card has no bin yet: it is built straight away, so the step
@@ -59,6 +72,7 @@
     shownId = id;
     outlineText = tool && tool.outline.length > 0 ? JSON.stringify(tool.outline) : '';
     binResult = initialBin;
+    seedFromResult(initialBin);
     error = null;
     outlineError = null;
     if (id !== null && initialBin === null && tool && tool.outline.length >= 3) {
@@ -69,31 +83,28 @@
     }
   });
 
-  // A fresh candidate seeds the name field so the common case is one click.
-  $effect(() => {
-    if (candidate && name === '') name = 'traced tool';
-  });
-
   const box = $derived(tool && tool.outline.length > 0 ? outlineBox(tool.outline) : null);
 
-  async function create(event: SubmitEvent) {
-    event.preventDefault();
-    const trimmed = name.trim();
-    if (trimmed === '') {
-      createError = 'a name is required';
-      return;
+  function options(): BinOptions {
+    return {
+      height_units: Number(heightUnits),
+      cutout_depth: Number(cutoutDepth),
+      cutout_chamfer: Number(chamfer),
+      magnets,
+      stacking_lip: lip,
+    };
+  }
+
+  function validateOptions(opts: BinOptions): boolean {
+    if (!Number.isFinite(opts.height_units) || (opts.height_units ?? 0) <= 0) {
+      error = 'height units must be a positive number';
+      return false;
     }
-    const thicknessMm = thickness.trim() === '' ? null : Number(thickness);
-    if (thicknessMm !== null && !Number.isFinite(thicknessMm)) {
-      createError = 'thickness must be a number';
-      return;
+    if (!Number.isFinite(opts.cutout_depth) || (opts.cutout_depth ?? 0) <= 0) {
+      error = 'cutout depth must be a positive number';
+      return false;
     }
-    if (!candidate) {
-      createError = 'pick an outline on the trace step first';
-      return;
-    }
-    createError = null;
-    onCreate(trimmed, thicknessMm, candidate);
+    return true;
   }
 
   async function saveOutline(event: SubmitEvent) {
@@ -118,29 +129,50 @@
     }
   }
 
-  async function generate(event?: SubmitEvent) {
-    event?.preventDefault();
-    if (!tool) return;
-    const opts: BinOptions = {
-      height_units: Number(heightUnits),
-      cutout_depth: Number(cutoutDepth),
-      cutout_chamfer: Number(chamfer),
-      magnets,
-      stacking_lip: lip,
-    };
-    if (!Number.isFinite(opts.height_units) || (opts.height_units ?? 0) <= 0) {
-      error = 'height units must be a positive number';
-      return;
-    }
-    if (!Number.isFinite(opts.cutout_depth) || (opts.cutout_depth ?? 0) <= 0) {
-      error = 'cutout depth must be a positive number';
-      return;
-    }
+  /** Post a placement to the API and show the bin it answers. */
+  async function place(next: Placement) {
+    if (!tool || !grid || generating) return;
+    const opts = options();
+    if (!validateOptions(opts)) return;
+    const previous = placement;
+    placement = next;
     generating = true;
     error = null;
     try {
+      const res = await layoutBin({ grid_x: grid.x, grid_y: grid.y }, [next], opts);
       if (binResult) URL.revokeObjectURL(binResult.url);
-      binResult = await generateBinForTool(tool.id, opts);
+      binResult = res;
+      const g = parseGrid(res.grid);
+      if (g) grid = g;
+    } catch (e) {
+      placement = previous;
+      error = e instanceof Error ? e.message : String(e);
+    } finally {
+      generating = false;
+    }
+  }
+
+  async function generate(event?: SubmitEvent) {
+    event?.preventDefault();
+    if (!tool) return;
+    const opts = options();
+    if (!validateOptions(opts)) return;
+    generating = true;
+    error = null;
+    try {
+      if (grid && placement) {
+        // regenerate at the placed layout with the new options
+        const res = await layoutBin({ grid_x: grid.x, grid_y: grid.y }, [placement], opts);
+        if (binResult) URL.revokeObjectURL(binResult.url);
+        binResult = res;
+        const g = parseGrid(res.grid);
+        if (g) grid = g;
+      } else {
+        const res = await generateBinForTool(tool.id, opts);
+        if (binResult) URL.revokeObjectURL(binResult.url);
+        binResult = res;
+        seedFromResult(res);
+      }
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
       binResult = null;
@@ -154,26 +186,7 @@
   <h2>Bin &amp; 3D</h2>
 
   {#if !tool}
-    {#if candidate}
-      <form onsubmit={create} class="create">
-        <p class="muted">
-          Turning the chosen outline ({candidate.width_mm.toFixed(1)} × {candidate.height_mm.toFixed(1)} mm,
-          {candidate.points.length} points) into a stored tool.
-        </p>
-        <label for="tool-name">Tool name</label>
-        <input id="tool-name" bind:value={name} placeholder="Bahco 2101G-160" data-testid="tool-name" />
-        <label for="tool-thickness">Thickness (mm, optional)</label>
-        <input id="tool-thickness" bind:value={thickness} placeholder="20" inputmode="decimal" data-testid="tool-thickness" />
-        <button type="submit" class="primary" disabled={busy} data-testid="create-tool">
-          {busy ? 'Creating…' : 'Create tool & build bin'}
-        </button>
-        {#if createError}
-          <p class="error" role="alert">{createError}</p>
-        {/if}
-      </form>
-    {:else}
-      <p class="muted">Trace an outline first, or pick a stored tool from the library.</p>
-    {/if}
+    <p class="muted">Trace an outline first, or pick a stored tool from the library.</p>
   {:else}
     <p class="muted">
       {tool.name}
@@ -222,8 +235,20 @@
         {#if !binResult.watertight}· not watertight{/if}
       </p>
       <a href={binResult.url} download="bin.stl" data-testid="download-stl">Download STL</a>
-      <BinViewer url={binResult.url} />
     {/if}
+
+    <div class="split">
+      <div class="pane pane-2d" data-testid="layout-pane">
+        {#if grid && placement}
+          <LayoutPlane {grid} {placements} tools={toolMap} busy={generating} onplace={place} />
+        {:else}
+          <p class="muted placeholder">Generate a bin to lay out its pocket.</p>
+        {/if}
+      </div>
+      <div class="pane pane-3d">
+        <BinViewer url={binResult?.url ?? null} />
+      </div>
+    </div>
 
     <details class="outline-edit">
       <summary>Edit the outline points</summary>
@@ -296,10 +321,6 @@
   .check input {
     width: auto;
   }
-  .primary:not(:disabled) {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
   textarea {
     font-family: ui-monospace, monospace;
     resize: vertical;
@@ -314,6 +335,25 @@
   }
   a {
     color: var(--accent);
+  }
+  .split {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+    margin-top: 0.75rem;
+    align-items: stretch;
+  }
+  .pane {
+    min-width: 0;
+    height: 420px;
+  }
+  .placeholder {
+    margin: 0;
+  }
+  @media (max-width: 900px) {
+    .split {
+      grid-template-columns: 1fr;
+    }
   }
   .outline-edit {
     margin-top: 1.25rem;

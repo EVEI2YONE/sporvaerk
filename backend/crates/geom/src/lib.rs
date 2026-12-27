@@ -17,7 +17,7 @@ pub mod smooth;
 pub mod spec;
 pub mod stl;
 
-pub use bridge::{ToolPocket, ToolProfile, pocket_for_tool};
+pub use bridge::{ToolPocket, ToolProfile, placed_pocket, pocket_for_tool};
 pub use chamfer::{effective_chamfer, pocket_chamfer};
 pub use cuts::{cut_cutter, make_cuts, resolve_depth};
 pub use nest::{NestLayout, NestResult, NestTool, nest_placed_tools};
@@ -540,6 +540,67 @@ mod bridge_tests {
             let bin = build_bin(&spec, &[pocket]).unwrap();
             assert_close(shell.volume() - bin.volume(), ideal, 1e-6, "prism cut");
         }
+    }
+
+    fn bbox_centre(points: &[sporvaerk_core::Point]) -> (f64, f64) {
+        let min_x = points.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+        let max_x = points.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
+        let min_y = points.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+        let max_y = points.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
+        ((min_x + max_x) / 2.0, (min_y + max_y) / 2.0)
+    }
+
+    fn extent(points: &[sporvaerk_core::Point]) -> (f64, f64) {
+        let min_x = points.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+        let max_x = points.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
+        let min_y = points.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+        let max_y = points.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
+        (max_x - min_x, max_y - min_y)
+    }
+
+    #[test]
+    fn a_placed_tool_lands_centred_on_the_named_centre() {
+        let outline = rect(40.0, 20.0);
+        let t = tool(&outline, 1.0);
+        let pocket = placed_pocket(&t, (42.0, 21.0), 0.0).unwrap();
+        let (cx, cy) = bbox_centre(&pocket.points);
+        assert!((cx - 42.0).abs() < 1e-6, "centre x {cx}");
+        assert!((cy - 21.0).abs() < 1e-6, "centre y {cy}");
+        let (w, h) = extent(&pocket.points);
+        assert!((w - 42.0).abs() < 1e-6, "width {w}");
+        assert!((h - 22.0).abs() < 1e-6, "height {h}");
+    }
+
+    #[test]
+    fn a_quarter_turn_swaps_the_extents_and_keeps_the_centre() {
+        let outline = rect(40.0, 20.0);
+        let t = tool(&outline, 1.0);
+        let pocket = placed_pocket(&t, (30.0, 30.0), 90.0).unwrap();
+        let (w, h) = extent(&pocket.points);
+        assert!((w - 22.0).abs() < 1e-6, "width {w}");
+        assert!((h - 42.0).abs() < 1e-6, "height {h}");
+        let (cx, cy) = bbox_centre(&pocket.points);
+        assert!(
+            (cx - 30.0).abs() < 1e-6 && (cy - 30.0).abs() < 1e-6,
+            "centre {cx},{cy}"
+        );
+    }
+
+    #[test]
+    fn a_placed_tool_off_centre_cuts_a_bin_where_it_was_put() {
+        let outline = rect(40.0, 20.0);
+        let t = tool(&outline, 1.0);
+        let pocket = placed_pocket(&t, (25.0, 21.0), 0.0).unwrap();
+        let spec = spec_2x1();
+        let shell = build_bin(&spec, &[]).unwrap();
+        let bin = build_bin(&spec, &[pocket]).unwrap();
+        assert_close(
+            shell.volume() - bin.volume(),
+            42.0 * 22.0 * 20.0,
+            1e-6,
+            "placed cut",
+        );
+        assert!(bin.is_watertight());
     }
 
     #[test]

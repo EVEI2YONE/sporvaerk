@@ -14,7 +14,7 @@ use sporvaerk_core::{
 };
 use sporvaerk_geom::{
     BinSpec, NestTool, Pocket, ToolPocket, ToolProfile, build_bin, nest_placed_tools,
-    pocket_for_tool,
+    placed_pocket, pocket_for_tool,
 };
 use sporvaerk_store::{Station, Store, StoreError};
 use std::path::{Component, PathBuf};
@@ -461,6 +461,38 @@ pub struct NestRequest {
     pub channels: Vec<sporvaerk_core::Cut>,
 }
 
+/// One tool placed by hand: its pocket's bounding-box centre in the bin's layout frame
+/// (millimetres from the bin's top-left, y down) and the quarter turn it sits at.
+#[derive(Deserialize)]
+pub struct Placement {
+    pub tool_id: i64,
+    pub x_mm: f64,
+    pub y_mm: f64,
+    #[serde(default)]
+    pub rotation_deg: f64,
+}
+
+/// A bin the caller lays out: the grid and options, plus one placement per pocket.
+#[derive(Deserialize)]
+pub struct LayoutRequest {
+    pub grid_x: f64,
+    pub grid_y: f64,
+    #[serde(default = "default_height_units")]
+    pub height_units: f64,
+    #[serde(default = "default_true")]
+    pub magnets: bool,
+    #[serde(default = "default_true")]
+    pub stacking_lip: bool,
+    #[serde(default)]
+    pub cutout_depth: Option<f64>,
+    #[serde(default)]
+    pub clearance: Option<f64>,
+    #[serde(default)]
+    pub cutout_chamfer: f64,
+    #[serde(default)]
+    pub placements: Vec<Placement>,
+}
+
 fn default_height_units() -> f64 {
     4.0
 }
@@ -631,6 +663,139 @@ pub struct GenerateBin {
     pub pockets: Vec<Pocket>,
 }
 
+/// Build a bin from placements the caller names: every pocket at its own centre and quarter
+/// turn. The rule (clearance, inset, grid) stays in core/geom; this route only carries the
+/// named positions into the generator and returns the STL with what was proven in the headers.
+async fn layout_bin(
+    State(state): State<AppState>,
+    Json(body): Json<LayoutRequest>,
+) -> Result<Response, ApiError> {
+    if body.grid_x <= 0.0 || body.grid_y <= 0.0 || body.height_units <= 0.0 {
+        return Err(ApiError::Conflict(
+            "grid_x, grid_y and height_units must be positive".into(),
+        ));
+    }
+    if !sporvaerk_core::grid_fits(body.grid_x, body.grid_y) {
+        return Err(ApiError::Conflict(format!(
+            "a {}x{} grid is larger than the generator supports",
+            body.grid_x, body.grid_y
+        )));
+    }
+    if body.placements.is_empty() {
+        return Err(ApiError::Conflict("placements must not be empty".into()));
+    }
+    for p in &body.placements {
+        let q = p.rotation_deg.rem_euclid(360.0);
+        if (q - (q / 90.0).round() * 90.0).abs() > 1e-6 {
+            return Err(ApiError::Conflict(format!(
+                "placement of tool {}: rotation_deg {} is not a whole quarter turn",
+                p.tool_id, p.rotation_deg
+            )));
+        }
+    }
+
+    let tools: Vec<sporvaerk_store::Tool> = {
+        let store = state.lock_store()?;
+        let mut out = Vec::with_capacity(body.placements.len());
+        for p in &body.placements {
+            let t = store.get_tool(p.tool_id)?;
+            if t.outline.len() < 3 {
+                return Err(ApiError::Conflict(format!(
+                    "tool {} has no outline to place",
+                    p.tool_id
+                )));
+            }
+            out.push(t);
+        }
+        out
+    };
+
+    let clearance = body.clearance.unwrap_or(1.0);
+    let cutout_depth = body.cutout_depth.unwrap_or(20.0);
+
+    let mut pockets: Vec<Pocket> = Vec::with_capacity(tools.len());
+    for (tool, placement) in tools.iter().zip(body.placements.iter()) {
+        let stations: Vec<sporvaerk_core::ThicknessStation> = tool
+            .stations
+            .iter()
+            .map(|s| sporvaerk_core::ThicknessStation {
+                u: s.u,
+                thickness_mm: s.thickness_mm,
+            })
+            .collect();
+        let profile = if stations.is_empty() {
+            None
+        } else {
+            Some(ToolProfile {
+                axis_deg: tool.profile_axis_deg.unwrap_or(0.0),
+                step_mm: tool.profile_step_mm.unwrap_or(0.1),
+                stations: &stations,
+                rotation_deg: placement.rotation_deg,
+            })
+        };
+        let tp = ToolPocket {
+            outline: &tool.outline,
+            holes: &[],
+            clearance,
+            depth_override: sporvaerk_core::effective_depth_override(None, tool.thickness_mm),
+            profile,
+            finger_holes: &tool.finger_holes,
+            smoothed: tool.smoothed,
+            smooth_level: tool.smooth_level,
+        };
+        let pocket = placed_pocket(
+            &tp,
+            (placement.x_mm, placement.y_mm),
+            placement.rotation_deg,
+        )
+        .ok_or_else(|| {
+            ApiError::Conflict(format!(
+                "tool {} produced no pocket at that placement",
+                tool.id
+            ))
+        })?;
+        pockets.push(pocket);
+    }
+
+    let spec = BinSpec {
+        grid_x: body.grid_x,
+        grid_y: body.grid_y,
+        height_units: body.height_units,
+        magnets: body.magnets,
+        stacking_lip: body.stacking_lip,
+        cutout_depth,
+        cutout_chamfer: body.cutout_chamfer,
+        ..BinSpec::default()
+    };
+    let bin = build_bin(&spec, &pockets).map_err(|e| ApiError::Internal(e.to_string()))?;
+    let stl = bin.stl().map_err(|e| ApiError::Internal(e.to_string()))?;
+    let rotations: Vec<String> = body
+        .placements
+        .iter()
+        .map(|p| format!("{}:{}", p.tool_id, p.rotation_deg.rem_euclid(360.0)))
+        .collect();
+    let mut res = stl.into_response();
+    let headers = [
+        ("content-type", "model/stl".to_string()),
+        ("x-sporvaerk-volume-mm3", format!("{:.4}", bin.volume())),
+        ("x-sporvaerk-triangles", bin.num_tri().to_string()),
+        ("x-sporvaerk-watertight", bin.is_watertight().to_string()),
+        (
+            "x-sporvaerk-grid",
+            format!("{}x{}", body.grid_x, body.grid_y),
+        ),
+        ("x-sporvaerk-rotations", rotations.join(",")),
+    ];
+    for (k, v) in headers {
+        if let Ok(name) = axum::http::HeaderName::from_bytes(k.as_bytes())
+            && let Ok(value) = axum::http::HeaderValue::from_str(&v)
+        {
+            res.headers_mut().insert(name, value);
+        }
+    }
+    Ok(res)
+}
+
 /// Generate a Gridfinity bin and return it as a binary STL. The headers carry what was
 /// proven about the solid: its volume, its triangle count and whether the mesh is closed.
 async fn generate_bin(Json(body): Json<GenerateBin>) -> Result<Response, ApiError> {
@@ -670,6 +835,7 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/bins/generate", post(generate_bin))
         .route("/api/tools/{id}/bin", post(bin_for_tool))
         .route("/api/bins/nest", post(nest_bin))
+        .route("/api/bins/layout", post(layout_bin))
         .route("/api/traces", post(trace_api::create_trace))
         .route(
             "/api/traces/{id}",
@@ -1416,6 +1582,117 @@ mod tests {
         assert_eq!(rot, format!("{a}:0,{b}:0"));
         let bytes = res.into_body().collect().await.unwrap().to_bytes();
         assert!(bytes.len() > 84);
+    }
+
+    #[tokio::test]
+    async fn a_placed_layout_builds_a_bin_at_the_named_centres() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/layout")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "grid_x": 2.0, "grid_y": 1.0,
+                            "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers().get("content-type").unwrap().to_str().unwrap(),
+            "model/stl"
+        );
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-grid")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "2x1"
+        );
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-rotations")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            format!("{a}:0")
+        );
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-watertight")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "true"
+        );
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        assert!(bytes.len() > 84);
+    }
+
+    #[tokio::test]
+    async fn a_bad_placement_is_refused() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        for body in [
+            serde_json::json!({
+                "grid_x": 2.0, "grid_y": 1.0,
+                "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 45.0}]
+            }),
+            serde_json::json!({
+                "grid_x": 0.0, "grid_y": 1.0,
+                "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}]
+            }),
+            serde_json::json!({"grid_x": 2.0, "grid_y": 1.0, "placements": []}),
+        ] {
+            let (status, _) = send(&app, "POST", "/api/bins/layout", Some(body)).await;
+            assert_eq!(status, StatusCode::CONFLICT, "a bad placement is a 409");
+        }
+
+        // a tool with no outline cannot be placed
+        let (_, bare) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({ "name": "bare" })),
+        )
+        .await;
+        let bare_id = bare["id"].as_i64().unwrap();
+        let (status, _) = send(
+            &app,
+            "POST",
+            "/api/bins/layout",
+            Some(serde_json::json!({
+                "grid_x": 2.0, "grid_y": 1.0,
+                "placements": [{"tool_id": bare_id, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}]
+            })),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "a tool with no outline is a 409"
+        );
+
+        // an unknown tool id is a 404 (the store lookup), not a geometry error
+        let (status, _) = send(
+            &app,
+            "POST",
+            "/api/bins/layout",
+            Some(serde_json::json!({
+                "grid_x": 2.0, "grid_y": 1.0,
+                "placements": [{"tool_id": 9999, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}]
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "an unknown tool is a 404");
     }
 
     #[tokio::test]

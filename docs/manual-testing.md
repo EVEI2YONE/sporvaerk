@@ -111,9 +111,21 @@ In the UI select the tool, then in the **Bin** panel:
 - **Top chamfer (mm)** (default 0 = no bevel; 0.5–2 mm is a real bevel)
 - **stacking lip**, **magnets** checkboxes (both on by default)
 
-**Generate bin** posts `POST /api/tools/{id}/bin` with those options, and the panel shows
-what the solid is: volume, triangle count, the grid the auto-sizer chose, watertightness.
-**Download STL** saves it; the 3D view below shows the same mesh (drag to orbit, wheel to zoom).
+The **Bin & 3D** view is split in two: the **2D layout plane** on the left and the **3D
+view** on the right.
+
+- The 2D plane draws the bin's grid at its pitch and the selected tool's pocket outline on
+  it, with a centre grip and a round **quarter-turn** handle on an arm beside it. **Drag** the
+  outline to move the tool; the placement is clamped so the whole outline stays on the grid.
+  Press the **rotate handle** to turn the tool 90 degrees. Every drop and turn posts
+  `POST /api/bins/layout` with the new `{tool_id, x_mm, y_mm, rotation_deg}` and the 3D mesh
+  beside it is replaced with the answer.
+- Opening a stored tool builds its bin straight away with the backend defaults (the auto-sized
+  grid) and centres the tool on it, so the plane and the 3D view always agree.
+
+**Generate bin** re-posts the placed layout with the options above: volume, triangle count, the
+grid and watertightness are what the API answered, never computed in the browser.
+**Download STL** saves the same mesh (drag to orbit, wheel to zoom in the 3D pane).
 
 The same endpoint from the shell:
 
@@ -121,6 +133,11 @@ The same endpoint from the shell:
 curl -sS -D - -o bin.stl -X POST \
   "http://127.0.0.1:8787/api/tools/1/bin?cutout_depth=20&cutout_chamfer=1&magnets=true&stacking_lip=true"
 # x-sporvaerk-volume-mm3, -triangles, -watertight, -grid on the response
+
+curl -sS -D - -o bin.stl -X POST -H 'content-type: application/json' \
+  -d '{"grid_x":3,"grid_y":4,"placements":[{"tool_id":1,"x_mm":63,"y_mm":84,"rotation_deg":90}]}' \
+  http://127.0.0.1:8787/api/bins/layout
+# the same headers, with -rotations naming each tool's quarter turn
 ```
 
 A bin is watertight when the header says `true`. A solid that is not watertight is a defect,

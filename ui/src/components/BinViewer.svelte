@@ -194,11 +194,11 @@
   .viewer {
     position: relative;
     width: 100%;
-    height: 420px;
+    height: 100%;
+    min-height: 320px;
     border: 1px solid var(--line);
     border-radius: 8px;
     overflow: hidden;
-    margin-top: 0.75rem;
   }
   .toolbar {
     position: absolute;

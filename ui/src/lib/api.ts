@@ -206,6 +206,24 @@ export function generateBinForTool(id: number, opts: BinOptions = {}): Promise<B
   return stl(`/api/tools/${id}/bin${query(opts)}`);
 }
 
+/** One tool placed by hand on the bin's 2D plane: the pocket's bounding-box centre in the
+ *  bin's layout frame (mm from the bin's top-left) and the quarter turn it sits at. */
+export interface Placement {
+  tool_id: number;
+  x_mm: number;
+  y_mm: number;
+  rotation_deg: number;
+}
+
+/** Build a bin from placements the caller names: the backend owns clearance, inset, grid. */
+export function layoutBin(
+  grid: { grid_x: number; grid_y: number },
+  placements: Placement[],
+  opts: BinOptions = {},
+): Promise<BinResult> {
+  return stl('/api/bins/layout', { ...grid, ...opts, placements });
+}
+
 /** Nest several stored tools into one bin. */
 export function nestBins(
   toolIds: number[],
