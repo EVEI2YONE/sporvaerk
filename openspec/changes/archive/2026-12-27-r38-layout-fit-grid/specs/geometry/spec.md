@@ -3,12 +3,11 @@
 ### Requirement: The API builds a bin from a placed layout
 
 `POST /api/bins/layout` MUST accept the bin options and a list of placements
-`{ tool_id, x_mm, y_mm, rotation_deg }`, build every pocket at its placement, and return the
-binary STL with `x-sporvaerk-grid`, `x-sporvaerk-rotations`, `-volume-mm3`, `-triangles`,
-`-watertight` and `-placements`. With no grid named the grid is `auto_size` over the placed
-pockets' bounds and the group is centred in it; a named `grid_x`/`grid_y` is honoured as sent.
-A placement whose rotation is not a whole quarter turn, whose tool has no outline, or whose
-grid does not fit MUST be refused with 409.
+`{ tool_id, x_mm, y_mm, rotation_deg }`, build each pocket at its placement and return the STL
+with `x-sporvaerk-grid`, `-rotations`, `-volume-mm3`, `-triangles`, `-watertight` and
+`-placements`. With no grid named the grid is `auto_size` over the placed pockets and the group
+is centred in it; a named `grid_x`/`grid_y` is kept as sent. A rotation off a quarter turn, an
+outline-free tool or an unfit grid MUST be 409.
 
 #### Scenario: One placed tool becomes a bin
 
