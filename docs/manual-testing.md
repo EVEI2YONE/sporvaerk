@@ -114,14 +114,19 @@ In the UI select the tool, then in the **Bin** panel:
 The **Bin & 3D** view is split in two: the **2D layout plane** on the left and the **3D
 view** on the right.
 
-- The 2D plane draws the bin's grid at its pitch and the selected tool's pocket outline on
-  it, with a centre grip and a round **quarter-turn** handle on an arm beside it. **Drag** the
-  outline to move the tool; the placement is clamped so the whole outline stays on the grid.
-  Press the **rotate handle** to turn the tool 90 degrees. Every drop and turn posts
-  `POST /api/bins/layout` with the new `{tool_id, x_mm, y_mm, rotation_deg}` and the 3D mesh
-  beside it is replaced with the answer.
+- The 2D plane draws the bin's grid at its pitch, the dashed interior **keep-out** the API's
+  inset leaves, and one pocket outline per placed tool. Each tool carries a centre grip, a
+  round **quarter-turn** handle and a red **remove** handle on its own right edge. **Drag** an
+  outline to move it; the placement is clamped inside the keep-out. Press the rotate handle to
+  turn the tool 90 degrees; press the red X to take it off the board.
+- The board bar reads **N tools on the board** and lists a `+ <name>` control for every stored
+  tool not yet placed, plus **Fit grid**. Adding, removing and Fit grid send
+  `POST /api/bins/layout` with **no** grid (the API sizes it to the placed pockets and centres
+  the group); a drag sends the current grid so only the dragged tool moves; a turn fits again,
+  since a turned pocket can need a wider bin. Every answer's `x-sporvaerk-placements` and
+  `x-sporvaerk-grid` are what the plane draws next.
 - Opening a stored tool builds its bin straight away with the backend defaults (the auto-sized
-  grid) and centres the tool on it, so the plane and the 3D view always agree.
+  grid) and centres the tool on it; opening another tool adds it to the board.
 
 **Generate bin** re-posts the placed layout with the options above: volume, triangle count, the
 grid and watertightness are what the API answered, never computed in the browser.
@@ -137,7 +142,7 @@ curl -sS -D - -o bin.stl -X POST \
 curl -sS -D - -o bin.stl -X POST -H 'content-type: application/json' \
   -d '{"grid_x":3,"grid_y":4,"placements":[{"tool_id":1,"x_mm":63,"y_mm":84,"rotation_deg":90}]}' \
   http://127.0.0.1:8787/api/bins/layout
-# the same headers, plus -rotations and -inset-mm (the wall/lip keep-out the cut used)
+# the same headers, plus -rotations, -placements (where each pocket landed) and -inset-mm
 ```
 
 A bin is watertight when the header says `true`. A solid that is not watertight is a defect,

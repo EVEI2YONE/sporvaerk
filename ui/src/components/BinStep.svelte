@@ -9,17 +9,33 @@
     type Tool,
   } from '../lib/api';
   import { formatBinInfo, outlineBox, parseOutline } from '../lib/outline';
-  import { clampPlacement, gridCentre, parseGrid, type Grid } from '../lib/layout';
+  import {
+    parseGrid,
+    parseInset,
+    parsePlacements,
+    type Grid,
+  } from '../lib/layout';
+  import {
+    addPlacement,
+    gridFor,
+    modeFor,
+    removePlacement,
+    seedPlacement,
+    upsertPlacement,
+  } from '../lib/layoutState';
   import BinViewer from './BinViewer.svelte';
   import LayoutPlane from './LayoutPlane.svelte';
 
   let {
     tool,
+    tools = [],
     busy,
     initialBin,
     onupdated,
   }: {
     tool: Tool | null;
+    /** Every stored tool: the board can hold more than the selected one. */
+    tools?: Tool[];
     busy: boolean;
     /** A bin the app already generated (right after the tool was created). */
     initialBin: BinResult | null;
@@ -32,9 +48,11 @@
   let binResult = $state<BinResult | null>(null);
   let generating = $state(false);
 
-  /** The placed tool on the 2D plane and the grid the API answered for it. */
+  /** The board: every placed tool, and the grid the API answered for it. */
   let grid = $state<Grid | null>(null);
-  let placement = $state<Placement | null>(null);
+  let placements = $state<Placement[]>([]);
+  /** A request sequence number: a stale answer must not overwrite a newer board. */
+  let seq = 0;
 
   // Bin options: the defaults are the backend's (lip + magnets on, depth 20, clearance 1).
   let heightUnits = $state('4');
@@ -44,41 +62,71 @@
   let lip = $state(true);
 
   const outline = $derived(tool?.outline ?? []);
-  // The plane looks tools up by id; only the selected tool is placed for now.
-  const toolMap = $derived(new Map<number, typeof outline>(tool ? [[tool.id, outline]] : []));
-  const placements = $derived(placement ? [placement] : []);
+  const toolMap = $derived(new Map(tools.map((t) => [t.id, t.outline])));
+  const insetMm = $derived(parseInset(binResult?.inset) ?? 0);
+  const unplaced = $derived(
+    tools.filter(
+      (t) => t.outline.length >= 3 && !placements.some((p) => p.tool_id === t.id),
+    ),
+  );
 
-  /** Take the grid the API answered and centre the tool's pocket on it. */
-  function seedFromResult(res: BinResult | null) {
-    if (!res || !tool) return;
-    const g = parseGrid(res.grid);
-    grid = g;
-    placement = g
-      ? clampPlacement(
-          { tool_id: tool.id, x_mm: gridCentre(g).x, y_mm: gridCentre(g).y, rotation_deg: 0 },
-          g,
-          tool.outline,
-        )
-      : null;
+  /** Post the board. `fit` omits the grid (the API sizes it and centres the group); `keep`
+   *  names the grid so the placements are honoured exactly as sent. */
+  async function request(mode: 'fit' | 'keep') {
+    if (placements.length === 0 || generating) return;
+    const opts = options();
+    if (!validateOptions(opts)) return;
+    const mine = ++seq;
+    generating = true;
+    error = null;
+    try {
+      const res = await layoutBin(gridFor(mode, grid), placements, opts);
+      if (mine !== seq) {
+        URL.revokeObjectURL(res.url);
+        return;
+      }
+      if (binResult) URL.revokeObjectURL(binResult.url);
+      binResult = res;
+      const g = parseGrid(res.grid);
+      if (g) grid = g;
+      // adopt where the API actually cut: after a fit the group has been re-centred
+      const answered = parsePlacements(res.placements);
+      if (answered && answered.length === placements.length) placements = answered;
+    } catch (e) {
+      if (mine === seq) error = e instanceof Error ? e.message : String(e);
+    } finally {
+      if (mine === seq) generating = false;
+    }
   }
 
-  // A different tool shows its own outline; a freshly created one arrives with its bin.
-  // A stored tool opened from a card has no bin yet: it is built straight away, so the step
-  // never shows an empty viewer waiting for a click.
+  // A different tool joins the board; one already on it is simply selected.
   let shownId: number | null | undefined = undefined;
   $effect(() => {
     const id = tool?.id ?? null;
     if (id === shownId) return;
     shownId = id;
     outlineText = tool && tool.outline.length > 0 ? JSON.stringify(tool.outline) : '';
-    binResult = initialBin;
-    seedFromResult(initialBin);
     error = null;
     outlineError = null;
-    if (id !== null && initialBin === null && tool && tool.outline.length >= 3) {
-      const pending = tool;
+    if (!tool) return;
+    if (placements.some((p) => p.tool_id === tool.id)) return;
+    if (placements.length === 0 && initialBin) {
+      // the bin built right after the trace: show it as it is, centred on its grid
+      binResult = initialBin;
+      const g = parseGrid(initialBin.grid);
+      grid = g;
+      if (tool.outline.length >= 3) {
+        placements = [
+          seedPlacement(tool.id, g, tool.outline, parseInset(initialBin.inset) ?? 0),
+        ];
+      }
+      return;
+    }
+    if (tool.outline.length >= 3) {
+      placements = addPlacement(placements, tool.id, tool.outline, toolMap, grid, insetMm);
+      const pending = tool.id;
       queueMicrotask(() => {
-        if (shownId === pending.id) void generate();
+        if (shownId === pending) void request('fit');
       });
     }
   });
@@ -129,49 +177,56 @@
     }
   }
 
-  /** Post a placement to the API and show the bin it answers. */
+  /** A drag keeps the grid; a turn can need a wider one, so it fits (see modeFor). */
   async function place(next: Placement) {
-    if (!tool || !grid || generating) return;
-    const opts = options();
-    if (!validateOptions(opts)) return;
-    const previous = placement;
-    placement = next;
-    generating = true;
-    error = null;
-    try {
-      const res = await layoutBin({ grid_x: grid.x, grid_y: grid.y }, [next], opts);
+    const prev = placements.find((p) => p.tool_id === next.tool_id);
+    placements = upsertPlacement(placements, next);
+    await request(prev ? modeFor(prev, next) : 'keep');
+  }
+
+  /** Add a stored tool to the board; the grid fits the group again. */
+  async function add(toolId: number) {
+    const t = tools.find((x) => x.id === toolId);
+    if (!t || placements.some((p) => p.tool_id === toolId)) return;
+    placements = addPlacement(placements, toolId, t.outline, toolMap, grid, insetMm);
+    await request('fit');
+  }
+
+  /** Take a tool off the board; the last one leaves an empty view (the API refuses no tools). */
+  async function removePlaced(toolId: number) {
+    placements = removePlacement(placements, toolId);
+    if (placements.length === 0) {
       if (binResult) URL.revokeObjectURL(binResult.url);
-      binResult = res;
-      const g = parseGrid(res.grid);
-      if (g) grid = g;
-    } catch (e) {
-      placement = previous;
-      error = e instanceof Error ? e.message : String(e);
-    } finally {
-      generating = false;
+      binResult = null;
+      error = null;
+      return;
     }
+    await request('fit');
+  }
+
+  async function fit() {
+    await request('fit');
   }
 
   async function generate(event?: SubmitEvent) {
     event?.preventDefault();
     if (!tool) return;
+    if (placements.length > 0 && grid) {
+      await request('keep');
+      return;
+    }
     const opts = options();
     if (!validateOptions(opts)) return;
     generating = true;
     error = null;
     try {
-      if (grid && placement) {
-        // regenerate at the placed layout with the new options
-        const res = await layoutBin({ grid_x: grid.x, grid_y: grid.y }, [placement], opts);
-        if (binResult) URL.revokeObjectURL(binResult.url);
-        binResult = res;
-        const g = parseGrid(res.grid);
-        if (g) grid = g;
-      } else {
-        const res = await generateBinForTool(tool.id, opts);
-        if (binResult) URL.revokeObjectURL(binResult.url);
-        binResult = res;
-        seedFromResult(res);
+      const res = await generateBinForTool(tool.id, opts);
+      if (binResult) URL.revokeObjectURL(binResult.url);
+      binResult = res;
+      const g = parseGrid(res.grid);
+      grid = g;
+      if (tool.outline.length >= 3) {
+        placements = [seedPlacement(tool.id, g, tool.outline, parseInset(res.inset) ?? 0)];
       }
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -225,6 +280,23 @@
         <p class="muted">Save an outline first.</p>
       {/if}
     </form>
+
+    <div class="board-bar" data-testid="board-bar">
+      <span class="muted placed-count">
+        {placements.length} {placements.length === 1 ? 'tool' : 'tools'} on the board
+      </span>
+      {#each unplaced as t (t.id)}
+        <button type="button" onclick={() => add(t.id)} disabled={generating} data-testid={`add-tool-${t.id}`}>
+          + {t.name}
+        </button>
+      {/each}
+      {#if placements.length > 0}
+        <button type="button" onclick={fit} disabled={generating} data-testid="fit-grid" title="Fit the grid to the placed tools">
+          Fit grid
+        </button>
+      {/if}
+    </div>
+
     {#if error}
       <p class="error" role="alert">{error}</p>
     {/if}
@@ -239,8 +311,16 @@
 
     <div class="split">
       <div class="pane pane-2d" data-testid="layout-pane">
-        {#if grid && placement}
-          <LayoutPlane {grid} {placements} tools={toolMap} busy={generating} onplace={place} />
+        {#if grid && placements.length > 0}
+          <LayoutPlane
+            {grid}
+            {placements}
+            tools={toolMap}
+            {insetMm}
+            busy={generating}
+            onplace={place}
+            onremove={removePlaced}
+          />
         {:else}
           <p class="muted placeholder">Generate a bin to lay out its pocket.</p>
         {/if}
@@ -335,6 +415,20 @@
   }
   a {
     color: var(--accent);
+  }
+  .board-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    margin-top: 0.75rem;
+  }
+  .board-bar .placed-count {
+    margin: 0;
+  }
+  .board-bar button {
+    font-size: 0.8rem;
+    padding: 0.25rem 0.55rem;
   }
   .split {
     display: grid;

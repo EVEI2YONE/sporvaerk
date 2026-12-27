@@ -358,6 +358,7 @@
       {:else}
         <BinStep
           tool={selected}
+          {tools}
           {busy}
           initialBin={autoBin}
           onupdated={(t) => {

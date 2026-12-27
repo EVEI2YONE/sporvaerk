@@ -4,6 +4,7 @@
     GRID_PITCH_MM,
     dragPlacement,
     gridMm,
+    interiorBounds,
     outlineCentre,
     placedPoints,
     turnPlacement,
@@ -13,33 +14,37 @@
 
   /**
    * The 2D layout plane: the bin's grid drawn to scale, every placed tool as its own pocket
-   * outline, with a drag handle on the tool and a quarter-turn rotate handle beside it.
+   * outline, with a drag grip, a quarter-turn handle and a remove handle on each tool.
    * Dragging or turning emits the new placement; the parent posts it and the 3D pane follows.
-   * No size, inset or clearance rule is computed here — the grid comes from the API's header
-   * and the pocket is the tool's traced outline drawn where the placement says.
+   * No size, inset or clearance rule is computed here — the grid and the inset come from the
+   * API's headers and the pocket is the tool's traced outline drawn where the placement says.
    */
   let {
     grid,
     placements,
     tools,
+    insetMm = 0,
     busy = false,
     onplace,
+    onremove,
   }: {
     grid: Grid;
     placements: Placement[];
     /** The stored tools by id: their outlines feed the drawn pockets. */
     tools: Map<number, Point[]>;
+    /** The interior inset the API reported: the keep-out a pocket must stay inside, mm. */
+    insetMm?: number;
     busy?: boolean;
     onplace: (placement: Placement) => void;
+    onremove?: (toolId: number) => void;
   } = $props();
 
   const { width, height } = $derived(gridMm(grid));
+  const inner = $derived(interiorBounds(grid, insetMm));
   // The viewBox is the bin in millimetres plus a small margin so handles are reachable.
-  const pad = 6;
+  const pad = 8;
   const viewBox = $derived(`${-pad} ${-pad} ${width + pad * 2} ${height + pad * 2}`);
 
-  // Grid lines at every pitch and a lighter one at every unit's half? No: the grid is whole
-  // cells, the pitch is the cell.
   const vLines = $derived(Array.from({ length: Math.floor(grid.x) + 1 }, (_, i) => i * GRID_PITCH_MM));
   const hLines = $derived(Array.from({ length: Math.floor(grid.y) + 1 }, (_, i) => i * GRID_PITCH_MM));
 
@@ -56,7 +61,8 @@
   const items = $derived(
     shown.map((p) => {
       const pts = placedPoints(tools.get(p.tool_id) ?? [], p);
-      return { p, pts, c: outlineCentre(pts), rot: handleAt(p) };
+      const a = anchors(pts);
+      return { p, pts, c: a.c, rot: a.rot, rem: a.rem };
     }),
   );
 
@@ -89,7 +95,14 @@
     const now = toMm(e);
     const dx = now.x - d.start.x;
     const dy = now.y - d.start.y;
-    dragPreview = dragPlacement(d.startPlacement, dx, dy, grid, tools.get(d.toolId) ?? []);
+    dragPreview = dragPlacement(
+      d.startPlacement,
+      dx,
+      dy,
+      grid,
+      tools.get(d.toolId) ?? [],
+      insetMm,
+    );
   }
 
   function endDrag(e: PointerEvent) {
@@ -104,14 +117,21 @@
     }
   }
 
-  /** The rotate handle sits out along +x from the tool's centre, beyond its drawn extent. */
-  function handleAt(p: Placement): { x: number; y: number } {
-    const outline = tools.get(p.tool_id);
-    if (!outline || outline.length === 0) return { x: p.x_mm, y: p.y_mm };
-    const pts = placedPoints(outline, p);
+  /** The handles hug the tool's own bounding box, both on its right edge, a quarter and
+   *  three quarters down. A tall outline's circumradius sits far outside it, so the handles
+   *  would drift onto a neighbouring tool. */
+  function anchors(pts: Point[]): { c: Point; rot: Point; rem: Point } {
     const c = outlineCentre(pts);
-    const reach = Math.max(...pts.map((q) => Math.hypot(q.x - c.x, q.y - c.y)), 4) + 5;
-    return { x: c.x + reach, y: c.y };
+    if (pts.length === 0) return { c, rot: c, rem: c };
+    const minY = Math.min(...pts.map((q) => q.y));
+    const maxY = Math.max(...pts.map((q) => q.y));
+    const maxX = Math.max(...pts.map((q) => q.x));
+    const h = maxY - minY;
+    return {
+      c,
+      rot: { x: maxX + 5, y: minY + h * 0.25 },
+      rem: { x: maxX + 5, y: minY + h * 0.75 },
+    };
   }
 </script>
 
@@ -133,6 +153,15 @@
     {#each hLines as y (y)}
       <line x1="0" y1={y} x2={width} y2={y} class="grid-line" />
     {/each}
+    <!-- the interior keep-out the API's inset leaves: a pocket must stay inside it -->
+    <rect
+      x={inner.minX}
+      y={inner.minY}
+      width={Math.max(inner.maxX - inner.minX, 0)}
+      height={Math.max(inner.maxY - inner.minY, 0)}
+      class="keepout"
+      data-testid="keepout"
+    />
 
     {#each items as it (it.p.tool_id)}
       <g class="placed" data-testid={`placed-${it.p.tool_id}`}>
@@ -152,8 +181,7 @@
         {/if}
         <!-- the grip: the whole pocket is the handle, this marks its centre -->
         <circle cx={it.c.x} cy={it.c.y} r="1.6" class="grip" pointer-events="none" />
-        <!-- the quarter-turn handle, out along +x -->
-        <line x1={it.c.x} y1={it.c.y} x2={it.rot.x} y2={it.rot.y} class="arm" pointer-events="none" />
+        <!-- the quarter-turn handle, on the tool's right edge -->
         <g
           transform={`translate(${it.rot.x} ${it.rot.y})`}
           class="rotate-handle"
@@ -163,11 +191,31 @@
           data-testid={`rotate-${it.p.tool_id}`}
           onpointerdown={(e) => {
             e.preventDefault();
-            if (!busy) onplace(turnPlacement(it.p, 90, grid, tools.get(it.p.tool_id) ?? []));
+            if (!busy) {
+              onplace(
+                turnPlacement(it.p, 90, grid, tools.get(it.p.tool_id) ?? [], insetMm),
+              );
+            }
           }}
         >
-          <circle r="3.2" class="rot-bg" />
+          <circle r="2.8" class="rot-bg" />
           <path d="M -0.9 1.9 A 2.1 2.1 0 1 1 1.9 -0.9" class="rot-arrow" />
+        </g>
+        <!-- the remove handle, below the turn handle on the same edge -->
+        <g
+          transform={`translate(${it.rem.x} ${it.rem.y})`}
+          class="remove-handle"
+          role="button"
+          tabindex="0"
+          aria-label="Remove the placed tool"
+          data-testid={`remove-${it.p.tool_id}`}
+          onpointerdown={(e) => {
+            e.preventDefault();
+            if (!busy) onremove?.(it.p.tool_id);
+          }}
+        >
+          <circle r="2.8" class="rem-bg" />
+          <path d="M -1.2 -1.2 L 1.2 1.2 M 1.2 -1.2 L -1.2 1.2" class="rem-x" />
         </g>
       </g>
     {/each}
@@ -204,6 +252,13 @@
     stroke: rgba(255, 255, 255, 0.08);
     stroke-width: 0.3;
   }
+  .keepout {
+    fill: none;
+    stroke: rgba(59, 158, 206, 0.45);
+    stroke-width: 0.4;
+    stroke-dasharray: 1.5 1.2;
+    pointer-events: none;
+  }
   .pocket {
     fill: rgba(59, 158, 206, 0.22);
     stroke: var(--accent);
@@ -216,11 +271,6 @@
   }
   .grip {
     fill: var(--accent);
-  }
-  .arm {
-    stroke: rgba(255, 255, 255, 0.35);
-    stroke-width: 0.3;
-    stroke-dasharray: 1.2 0.8;
   }
   .rotate-handle {
     cursor: pointer;
@@ -238,5 +288,25 @@
   }
   .rotate-handle:hover .rot-bg {
     fill: var(--accent);
+  }
+  .remove-handle {
+    cursor: pointer;
+  }
+  .rem-bg {
+    fill: var(--panel);
+    stroke: var(--danger);
+    stroke-width: 0.5;
+  }
+  .rem-x {
+    fill: none;
+    stroke: var(--danger);
+    stroke-width: 0.6;
+    stroke-linecap: round;
+  }
+  .remove-handle:hover .rem-bg {
+    fill: var(--danger);
+  }
+  .remove-handle:hover .rem-x {
+    stroke: var(--panel);
   }
 </style>

@@ -221,13 +221,14 @@ export interface Placement {
   rotation_deg: number;
 }
 
-/** Build a bin from placements the caller names: the backend owns clearance, inset, grid. */
+/** Build a bin from placements the caller names: the backend owns clearance, inset, grid.
+ *  With no grid named (null) the backend fits it to the placed pockets and centres the group. */
 export function layoutBin(
-  grid: { grid_x: number; grid_y: number },
+  grid: { grid_x: number; grid_y: number } | null,
   placements: Placement[],
   opts: BinOptions = {},
 ): Promise<BinResult> {
-  return stl('/api/bins/layout', { ...grid, ...opts, placements });
+  return stl('/api/bins/layout', { ...(grid ?? {}), ...opts, placements });
 }
 
 /** Nest several stored tools into one bin. */
