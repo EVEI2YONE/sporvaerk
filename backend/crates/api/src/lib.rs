@@ -420,7 +420,8 @@ async fn bin_for_tool(
     let auto = opts.grid_x.is_none() || opts.grid_y.is_none();
     if auto {
         let (min_x, max_x, min_y, max_y) = outline_bounds(&tool.outline);
-        let (gx, gy) = auto_size(max_x - min_x, max_y - min_y, inset, 0.0, false);
+        let pad = clearance.max(0.0);
+        let (gx, gy) = auto_size(max_x - min_x, max_y - min_y, inset, pad, false);
         if !grid_fits(gx, gy) {
             return Err(ApiError::Conflict(format!(
                 "the tool needs a {gx}x{gy} grid, larger than the generator supports"
@@ -1805,8 +1806,8 @@ mod tests {
     async fn a_stored_tool_becomes_an_auto_sized_bin() {
         let app = app();
         let outline = serde_json::json!([
-            {"x": -20.0, "y": -10.0}, {"x": 20.0, "y": -10.0},
-            {"x": 20.0, "y": 10.0}, {"x": -20.0, "y": 10.0}
+            {"x": -18.0, "y": -10.0}, {"x": 18.0, "y": -10.0},
+            {"x": 18.0, "y": 10.0}, {"x": -18.0, "y": 10.0}
         ]);
         let (status, created) = send(
             &app,
@@ -1842,8 +1843,8 @@ mod tests {
                 .unwrap(),
             "true"
         );
-        // 40 x 20 outline + 1 mm clearance each side = 42 x 22 pocket; with a 1.6 mm inset
-        // and 0.5 mm margin that is 2 cells wide (42 + 3.2 + 0.5 = 45.7 > 42) and 1 tall
+        // 36 x 20 outline + 1 mm clearance each side = 38 x 22 pocket; with the lip's 2.6 mm
+        // inset and 0.5 mm margin that is 2 cells wide (38 + 5.2 + 0.5 = 43.7 > 42), 1 tall
         assert_eq!(
             res.headers()
                 .get("x-sporvaerk-grid")
