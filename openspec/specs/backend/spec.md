@@ -278,15 +278,32 @@ missing models directory MUST answer 503.
 
 ### Requirement: A mask ring is smoothed at a caller's level
 
-The tracing crate MUST smooth each traced ring in millimetres with the pocket's own rule at a
-level in 0..1 (default 0.5): Douglas-Peucker at `0.3 + level * 1.2` mm, Chaikin support points
-2 mm in from each corner, three Chaikin iterations, and a 0.05 mm clean. A finer level keeps
-more points; the smoothed ring MUST stay centred on its bounding box.
+The tracing crate MUST reduce each traced ring and hole in millimetres to vertices a person can
+drag, at a level in 0..1 (default 0.5): Douglas-Peucker at `0.2 + level * 0.4` mm, then neighbours
+closer than 1 mm thinned, then edges longer than 15 mm split evenly. A finer level MUST keep more
+points, the ring MUST stay centred on its bounding box, and the pocket's own smoothing rule MUST
+NOT change.
 
 #### Scenario: The smoothing level sets how many corners the ring keeps
 
 - **WHEN** a mask ring with sawtooth steps is traced at level 0 and at level 1
 - **THEN** the level-1 outline has fewer points than the level-0 outline, and both stay centred
+
+#### Scenario: A traced ring has no clusters and no bare sides
+
+- **WHEN** a 200 mm handle shape with 2 mm corner radii and sides bowed by 0.8 mm is traced at
+  levels 0, 0.5 and 1
+- **THEN** every edge is between 1 and 15 mm long
+
+#### Scenario: A traced ring follows the mask edge
+
+- **WHEN** the same shape is traced at level 0.5
+- **THEN** no point of the mask's edge is more than 0.6 mm from the outline
+
+#### Scenario: A symmetric trace keeps the same spacing
+
+- **WHEN** a mask is traced with symmetry on
+- **THEN** every edge is between 1 and 15 mm long and the self-mirror IoU is at least 0.999
 
 ### Requirement: A scaled trace runs the model and stores an outline
 
@@ -431,9 +448,9 @@ stored mask, or a mask that traces to nothing MUST be refused with 409.
 ### Requirement: A trace may enforce symmetry
 
 `POST /api/traces/{id}/trace` MUST accept an optional `symmetrize` boolean (default false).
-When it is true the outline MUST be enforced mirror-symmetric before smoothing and the
-answer MUST carry `symmetrize: true` and `symmetry { angle_deg, through: [x, y], score }`,
-where `score` is the raw ring's self-mirror IoU in 0..1. The stored outline MUST be the
+When it is true the outline MUST be enforced mirror-symmetric, by reducing one averaged half and
+mirroring it, and the answer MUST carry `symmetrize: true` and
+`symmetry { angle_deg, through: [x, y], score }`, where `score` is the raw ring's self-mirror IoU in 0..1. The stored outline MUST be the
 symmetric one. When the stored mask's ring cannot be split by an axis the answer MUST be
 409 with a reason.
 
@@ -446,8 +463,8 @@ symmetric one. When the stored mask's ring cannot be split by an axis the answer
 #### Scenario: A trace with symmetry off is unchanged
 
 - **WHEN** a trace is asked with `{}` or `{"symmetrize": false}`
-- **THEN** `symmetrize` is false, no `symmetry` object is returned, and the outline matches
-  the r22 trace
+- **THEN** `symmetrize` is false, no `symmetry` object is returned, and the outline is the
+  reduced mask ring, not mirrored
 
 ### Requirement: Re-smoothing keeps the symmetry choice
 

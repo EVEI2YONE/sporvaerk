@@ -55,8 +55,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     .expect("the mask traces to an outline");
     for (i, o) in outlines.iter().enumerate() {
         let (w, h) = outline_box(&o.points);
+        let next = o.points.iter().cycle().skip(1);
+        let (min, max) = o
+            .points
+            .iter()
+            .zip(next)
+            .map(|(a, b)| (a.x - b.x).hypot(a.y - b.y))
+            .fold((f64::INFINITY, 0.0_f64), |(lo, hi), e| {
+                (lo.min(e), hi.max(e))
+            });
         println!(
-            "outline {i}: {} pts, {} holes, {w:.1} x {h:.1} mm",
+            "outline {i}: {} pts, {} holes, {w:.1} x {h:.1} mm, edges {min:.2}..{max:.2} mm",
             o.points.len(),
             o.holes.len()
         );

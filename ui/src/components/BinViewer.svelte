@@ -1,13 +1,12 @@
 <script lang="ts">
   import { T, Canvas } from '@threlte/core';
-  import { Edges, Gizmo, Grid, OrbitControls } from '@threlte/extras';
+  import { Gizmo, Grid, OrbitControls } from '@threlte/extras';
   import type { OrbitControls as OrbitControlsImpl } from 'three/examples/jsm/controls/OrbitControls.js';
   import type { PerspectiveCamera } from 'three';
   import { DoubleSide } from 'three';
   import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
-  import { onDestroy } from 'svelte';
+  import { disposeSolid, loadSolid, type BinSolid } from '../lib/binSolid';
   import {
-    EDGE_THRESHOLD_DEG,
     VIEWS,
     fitDistance,
     gridFor,
@@ -25,58 +24,37 @@
   const GRID_SECTION = '#3f3f46';
   const BG = '#0d0d0f';
 
-  let geometry = $state.raw<import('three').BufferGeometry | null>(null);
-  let radius = $state(60);
+  let solid = $state.raw<BinSolid | null>(null);
   let failure = $state<string | null>(null);
-  let loadedUrl = $state<string | null>(null);
   let mode = $state<'solid' | 'edges'>('solid');
 
   let camera = $state<PerspectiveCamera | undefined>();
   let controls = $state<OrbitControlsImpl | undefined>();
 
+  // Frees a solid when the next one replaces it, and the last one on unmount.
   $effect(() => {
-    const current = url;
-    if (current === null) {
-      geometry?.dispose();
-      geometry = null;
-      failure = null;
-      loadedUrl = null;
+    const shown = solid;
+    return () => disposeSolid(shown);
+  });
+
+  $effect(() => {
+    failure = null;
+    if (url === null) {
+      solid = null;
       return;
     }
-    if (current === loadedUrl) return;
-    loadedUrl = current;
-    failure = null;
-    new STLLoader().load(
-      current,
-      (g) => {
-        g.computeVertexNormals();
-        // The legacy preview centres X/Y and drops the model onto z = 0, then the group is
-        // rotated -90 degrees about X so the STL's z-up frame stands on a y-up floor.
-        g.computeBoundingBox();
-        const box = g.boundingBox;
-        if (box) {
-          const cx = (box.max.x + box.min.x) / 2;
-          const cy = (box.max.y + box.min.y) / 2;
-          g.translate(-cx, -cy, -box.min.z);
-        }
-        g.computeBoundingSphere();
-        const r = g.boundingSphere?.radius ?? 60;
-        geometry?.dispose();
-        geometry = g;
-        radius = Math.max(r, 1);
-      },
-      undefined,
+    return loadSolid(
+      new STLLoader(),
+      url,
+      (next) => (solid = next),
       (e) => {
         failure = e instanceof Error ? e.message : 'could not read the STL';
-        geometry = null;
+        solid = null;
       },
     );
   });
 
-  onDestroy(() => {
-    geometry?.dispose();
-  });
-
+  const radius = $derived(solid?.radius ?? 60);
   const limits = $derived(orbitLimits(radius));
   const grid = $derived(gridFor(radius));
   const fitD = $derived(fitDistance(radius));
@@ -102,7 +80,7 @@
 
   // Fit once the canvas and geometry exist, and again when the model's size changes.
   $effect(() => {
-    if (camera && controls && geometry && camera.userData.radius !== radius) {
+    if (camera && controls && solid && camera.userData.radius !== radius) {
       camera.userData.radius = radius;
       fit();
     }
@@ -111,7 +89,7 @@
 
 {#if failure}
   <p class="error" role="alert">{failure}</p>
-{:else if geometry === null}
+{:else if solid === null}
   <p class="muted">No solid yet — generate a bin.</p>
 {:else}
   <div class="viewer" data-testid="viewer" style="background:{BG}">
@@ -153,7 +131,7 @@
       />
 
       <T.Group rotation={[-Math.PI / 2, 0, 0]}>
-        <T.Mesh {geometry}>
+        <T.Mesh geometry={solid.geometry}>
           <T.MeshStandardMaterial
             color={mode === 'solid' ? SOLID : '#27272a'}
             metalness={0}
@@ -162,11 +140,10 @@
             opacity={mode === 'edges' ? 0.3 : 1}
             side={DoubleSide}
           />
-          <Edges
-            thresholdAngle={EDGE_THRESHOLD_DEG}
-            color={mode === 'solid' ? SOLID_EDGE : SOLID}
-          />
         </T.Mesh>
+        <T.LineSegments geometry={solid.edges}>
+          <T.LineBasicMaterial color={mode === 'solid' ? SOLID_EDGE : SOLID} />
+        </T.LineSegments>
       </T.Group>
 
       <OrbitControls

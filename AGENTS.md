@@ -65,6 +65,7 @@ three crates; a rule belongs in `sporvaerk-core`, persistence in `sporvaerk-stor
 | binary STL writer, watertight edge check | `backend/crates/geom/src/stl.rs` |
 | depth bands (pure) | `backend/crates/core/src/lib.rs` `depth_bands`, `merge_bands`, `cap_bands` |
 | outline smoothing (the legacy pipeline) | `backend/crates/geom/src/smooth.rs` |
+| traced outline vertices (spacing, longest edge; not the pocket's smoothing) | `backend/crates/core/src/smooth.rs` `editable_ring`, `editable_line` |
 | multi-tool nesting | `backend/crates/geom/src/nest.rs` |
 | cut vocabulary (Cut, CutShape, PlanOutline, tolerance tessellation) | `backend/crates/core/src/cut.rs` |
 | finger holes + channels (one outline primitive, one extrusion, no overshoot) | `backend/crates/geom/src/cuts.rs` |
@@ -76,6 +77,7 @@ three crates; a rule belongs in `sporvaerk-core`, persistence in `sporvaerk-stor
 | outline attach (`POST /api/tools/{id}/outline`) | `backend/crates/api/src/lib.rs` `set_outline`, `store::set_outline` |
 | outline parsing + bin info (UI) | `ui/src/lib/outline.ts` |
 | the bin panel and 3D view | `ui/src/components/BinPanel.svelte`, `BinViewer.svelte` |
+| the 3D view's solid and edge lines (load, replace, free) | `ui/src/lib/binSolid.ts` |
 | serving the UI: SPA fallback, JSON 404 for `/api/*`, traversal refusal | `backend/crates/api/src/lib.rs` `router_with_ui`, `serve_ui` |
 | the only API client; stations parsing | `ui/src/lib/api.ts`, `ui/src/lib/stations.ts` |
 
