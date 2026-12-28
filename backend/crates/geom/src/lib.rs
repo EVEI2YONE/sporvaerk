@@ -69,6 +69,12 @@ impl Bin {
     pub fn stl(&self) -> Result<Vec<u8>, StlError> {
         stl::binary_stl(&self.solid)
     }
+
+    /// The solid as a binary STL plus whether its mesh is closed, from one mesh extraction:
+    /// the STL routes need both and used to extract twice.
+    pub fn export(&self) -> Result<(Vec<u8>, bool), StlError> {
+        stl::binary_stl_with_watertight(&self.solid)
+    }
 }
 
 /// True when no two parts' bounding boxes overlap — the only case where `Manifold::compose`
@@ -506,6 +512,33 @@ mod tests {
         // and the fractional deck is smaller than a full 3x2 deck over the same 2 cells
         let full = base_deck(&base_cell_layout(3.0, GF_GRID), &yf);
         assert!(deck.volume() < full.volume(), "partial cell is narrower");
+    }
+
+    #[test]
+    fn export_extracts_the_mesh_once_and_agrees_with_both_readers() {
+        let spec = BinSpec {
+            grid_x: 3.0,
+            grid_y: 5.0,
+            height_units: 4.0,
+            magnets: true,
+            stacking_lip: true,
+            cutout_depth: 20.0,
+            ..BinSpec::default()
+        };
+        let bin = build_bin(&spec, &[]).unwrap();
+        let (bytes, wet) = bin.export().unwrap();
+        // the same answers as the two single-purpose readers
+        assert_eq!(bytes, bin.stl().unwrap(), "export bytes differ from stl()");
+        assert_eq!(
+            wet,
+            bin.is_watertight(),
+            "export watertight differs from is_watertight()"
+        );
+        // and the STL is well formed
+        let n = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as usize;
+        assert_eq!(bytes.len(), 84 + 50 * n);
+        assert_eq!(n, bin.num_tri());
+        assert!(wet);
     }
 }
 

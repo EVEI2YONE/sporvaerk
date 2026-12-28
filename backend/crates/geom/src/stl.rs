@@ -14,12 +14,17 @@ pub enum StlError {
     BadLayout(u32),
 }
 
-/// A binary STL of the manifold: 80-byte header, triangle count, then 50 bytes per triangle.
-pub fn binary_stl(m: &Manifold) -> Result<Vec<u8>, StlError> {
+/// A binary STL of the manifold plus whether its mesh is closed, from one extraction.
+///
+/// The bytes and the flag describe the same `MeshGL64`: `get_mesh_gl64` is the expensive
+/// call (1.24 ms for a 3x5 bin), and the STL route used to make it twice — once for the
+/// `x-sporvaerk-watertight` header and once to write the body.
+pub fn binary_stl_with_watertight(m: &Manifold) -> Result<(Vec<u8>, bool), StlError> {
     let mesh = m.get_mesh_gl64(-1);
     if mesh.num_prop != 3 {
         return Err(StlError::BadLayout(mesh.num_prop as u32));
     }
+    let watertight = mesh.is_watertight();
     let num_verts = mesh.vert_properties.len() / 3;
     let mut out = Vec::with_capacity(84 + mesh.tri_verts.len() / 3 * 50);
     let mut header = [0u8; 80];
@@ -53,7 +58,12 @@ pub fn binary_stl(m: &Manifold) -> Result<Vec<u8>, StlError> {
         }
         out.write_all(&0u16.to_le_bytes())?;
     }
-    Ok(out)
+    Ok((out, watertight))
+}
+
+/// A binary STL of the manifold: 80-byte header, triangle count, then 50 bytes per triangle.
+pub fn binary_stl(m: &Manifold) -> Result<Vec<u8>, StlError> {
+    binary_stl_with_watertight(m).map(|(bytes, _)| bytes)
 }
 
 fn normal(v: &[[f64; 3]; 3]) -> [f64; 3] {

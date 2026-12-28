@@ -467,13 +467,15 @@ async fn bin_for_tool(
     let pocket = pocket_for_tool(&tp, spec.grid_x, spec.grid_y)
         .ok_or_else(|| ApiError::Conflict("the tool outline produced no pocket".into()))?;
     let bin = build_bin(&spec, &[pocket]).map_err(|e| ApiError::Internal(e.to_string()))?;
-    let stl = bin.stl().map_err(|e| ApiError::Internal(e.to_string()))?;
+    let (stl, watertight) = bin
+        .export()
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
     let mut res = stl.into_response();
     let headers = [
         ("content-type", "model/stl".to_string()),
         ("x-sporvaerk-volume-mm3", format!("{:.4}", bin.volume())),
         ("x-sporvaerk-triangles", bin.num_tri().to_string()),
-        ("x-sporvaerk-watertight", bin.is_watertight().to_string()),
+        ("x-sporvaerk-watertight", watertight.to_string()),
         (
             "x-sporvaerk-grid",
             format!("{}x{}", spec.grid_x, spec.grid_y),
@@ -715,7 +717,9 @@ async fn nest_bin(
         ..BinSpec::default()
     };
     let bin = build_bin(&spec, &pockets).map_err(|e| ApiError::Internal(e.to_string()))?;
-    let stl = bin.stl().map_err(|e| ApiError::Internal(e.to_string()))?;
+    let (stl, watertight) = bin
+        .export()
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
     let mut res = stl.into_response();
     let rotations: Vec<String> = layout
         .results
@@ -726,7 +730,7 @@ async fn nest_bin(
         ("content-type", "model/stl".to_string()),
         ("x-sporvaerk-volume-mm3", format!("{:.4}", bin.volume())),
         ("x-sporvaerk-triangles", bin.num_tri().to_string()),
-        ("x-sporvaerk-watertight", bin.is_watertight().to_string()),
+        ("x-sporvaerk-watertight", watertight.to_string()),
         (
             "x-sporvaerk-grid",
             format!("{}x{}", layout.grid_x, layout.grid_y),
@@ -912,7 +916,9 @@ async fn layout_bin(
         ..BinSpec::default()
     };
     let bin = build_bin(&spec, &pockets).map_err(|e| ApiError::Internal(e.to_string()))?;
-    let stl = bin.stl().map_err(|e| ApiError::Internal(e.to_string()))?;
+    let (stl, watertight) = bin
+        .export()
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
     let rotations: Vec<String> = resolved
         .iter()
         .map(|(id, _, _, rot)| format!("{id}:{rot}"))
@@ -927,7 +933,7 @@ async fn layout_bin(
         ("content-type", "model/stl".to_string()),
         ("x-sporvaerk-volume-mm3", format!("{:.4}", bin.volume())),
         ("x-sporvaerk-triangles", bin.num_tri().to_string()),
-        ("x-sporvaerk-watertight", bin.is_watertight().to_string()),
+        ("x-sporvaerk-watertight", watertight.to_string()),
         ("x-sporvaerk-grid", format!("{}x{}", grid_x, grid_y)),
         ("x-sporvaerk-rotations", rotations.join(",")),
         ("x-sporvaerk-placements", placed.join(",")),
@@ -1102,12 +1108,14 @@ async fn generate_bin(Json(body): Json<GenerateBin>) -> Result<Response, ApiErro
     }
     let bin =
         build_bin(&body.spec, &body.pockets).map_err(|e| ApiError::Internal(e.to_string()))?;
-    let stl = bin.stl().map_err(|e| ApiError::Internal(e.to_string()))?;
+    let (stl, watertight) = bin
+        .export()
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
     let headers = [
         ("content-type", "model/stl".to_string()),
         ("x-sporvaerk-volume-mm3", format!("{:.4}", bin.volume())),
         ("x-sporvaerk-triangles", bin.num_tri().to_string()),
-        ("x-sporvaerk-watertight", bin.is_watertight().to_string()),
+        ("x-sporvaerk-watertight", watertight.to_string()),
     ];
     let mut res = stl.into_response();
     for (k, v) in headers {
