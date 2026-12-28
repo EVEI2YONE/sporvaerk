@@ -24,3 +24,4 @@
 | Timing after | release probe | `list_tools` 200: 1.26 ms (was 1.82); 200 `get_tool` 1.90 ms (equality baseline unchanged); `list_trashed` 50: 0.33 ms (was 0.46) |
 | Gate | `nix flake check --keep-going` | `all checks passed!` |
 | Archive | `nix run .#openspec -- archive r56-store-single-query-list --yes` | `Task status: complete`, archived as `2026-12-29-r56-store-single-query-list` (skip_specs, no delta) |
+| Live endpoint | `curl -w "%{time_total}"` on the rebuilt release binary | `/api/tools` 1.06–1.30 ms (dev db, 3 tools); `/api/tools?trash=1` 0.83–0.92 ms; list matches `/api/tools/4` (04: 94 pts, 2 stations) |
