@@ -140,6 +140,7 @@ async fn create_tool(
     if body.name.trim().is_empty() {
         return Err(ApiError::Conflict("name must not be empty".into()));
     }
+    check_cuts(&body.finger_holes)?;
     let mut store = state
         .store
         .lock()
@@ -391,6 +392,31 @@ fn check_height(height_units: f64) -> Result<(), ApiError> {
     ok.then_some(()).ok_or_else(|| ApiError::Conflict(msg()))
 }
 
+/// The largest span a bin can have, mm: the ceiling on every caller-named size.
+const MAX_SIZE_MM: f64 = sporvaerk_core::MAX_BIN_GRID_UNITS * sporvaerk_core::GRID_MM;
+
+fn require(ok: bool, message: &str) -> Result<(), ApiError> {
+    ok.then_some(())
+        .ok_or_else(|| ApiError::Conflict(message.into()))
+}
+
+fn check_clearance(clearance: Option<f64>) -> Result<(), ApiError> {
+    let ok = (0.0..=MAX_SIZE_MM).contains(&clearance.unwrap_or(1.0));
+    require(ok, "clearance is negative or larger than a bin")
+}
+
+/// A positive size no larger than `max`.
+fn size_ok(v: f64, max: f64) -> bool {
+    v > 0.0 && v <= max
+}
+
+fn check_cuts<'a>(cuts: impl IntoIterator<Item = &'a sporvaerk_core::Cut>) -> Result<(), ApiError> {
+    let ok = |v| size_ok(v, MAX_SIZE_MM);
+    let mut cuts = cuts.into_iter();
+    let ok = cuts.all(|c| ok(c.radius) && c.width.is_none_or(ok) && c.height.is_none_or(ok));
+    require(ok, "a notch radius, width or height is out of range")
+}
+
 /// Build a bin for one stored tool: auto-size the grid from the tool's outline and fit
 /// clearance, centre the tool in it, grow the pocket by the clearance, carry the tool's
 /// depth and thickness profile, and return the binary STL with what was proven about it.
@@ -422,6 +448,8 @@ async fn bin_for_tool(
         ..BinSpec::default()
     };
     check_height(spec.height_units)?;
+    check_clearance(opts.clearance)?;
+    require(grid_fits(spec.grid_x, spec.grid_y), "the grid is too large")?;
 
     // auto-size from the outline's bounding box
     let clearance = opts.clearance.unwrap_or(1.0);
@@ -429,8 +457,7 @@ async fn bin_for_tool(
     let auto = opts.grid_x.is_none() || opts.grid_y.is_none();
     if auto {
         let (min_x, max_x, min_y, max_y) = outline_bounds(&tool.outline);
-        let pad = clearance.max(0.0);
-        let (gx, gy) = auto_size(max_x - min_x, max_y - min_y, inset, pad, false);
+        let (gx, gy) = auto_size(max_x - min_x, max_y - min_y, inset, clearance, false);
         if !grid_fits(gx, gy) {
             return Err(ApiError::Conflict(format!(
                 "the tool needs a {gx}x{gy} grid, larger than the generator supports"
@@ -610,6 +637,8 @@ async fn nest_bin(
         return Err(ApiError::Conflict("tool_ids must not be empty".into()));
     }
     check_height(body.height_units)?;
+    check_clearance(body.clearance)?;
+    check_cuts(&body.channels)?;
     let tools: Vec<sporvaerk_store::Tool> = {
         let store = state
             .store
@@ -771,6 +800,7 @@ async fn layout_bin(
     Json(body): Json<LayoutRequest>,
 ) -> Result<Response, ApiError> {
     check_height(body.height_units)?;
+    check_clearance(body.clearance)?;
     if body.placements.is_empty() {
         return Err(ApiError::Conflict("placements must not be empty".into()));
     }
@@ -999,6 +1029,7 @@ fn bin_draft(body: &BinBody) -> Result<BinDraft, ApiError> {
         ));
     }
     check_height(body.height_units)?;
+    check_clearance(body.clearance)?;
     if !sporvaerk_core::grid_fits(grid_x, grid_y) {
         return Err(ApiError::Conflict(format!(
             "a {}x{} grid is larger than the generator supports",
@@ -1111,6 +1142,17 @@ async fn generate_bin(Json(body): Json<GenerateBin>) -> Result<Response, ApiErro
             "grid_x, grid_y and height_units must be positive".into(),
         ));
     }
+    let spec = &body.spec;
+    require(grid_fits(spec.grid_x, spec.grid_y), "the grid is too large")?;
+    // a magnet hole stays inside its quarter of the cell and inside the base
+    let magnets_ok = size_ok(spec.magnet_diameter, sporvaerk_geom::shell::GF_GRID / 2.0)
+        && size_ok(spec.magnet_depth, sporvaerk_geom::shell::GF_BASE_HEIGHT);
+    require(
+        !spec.magnets || magnets_ok,
+        "the magnet size is out of range",
+    )?;
+    let notches = body.pockets.iter().flat_map(|p| &p.finger_holes);
+    check_cuts(notches.chain(&spec.channels))?;
     let bin =
         build_bin(&body.spec, &body.pockets).map_err(|e| ApiError::Internal(e.to_string()))?;
     let stl = bin.stl().map_err(|e| ApiError::Internal(e.to_string()))?;
@@ -1817,6 +1859,27 @@ mod tests {
         let body = serde_json::json!({ "grid_x": 1.0, "grid_y": 1.0, "height_units": 1.0 });
         let (status, _) = send(&app(), "POST", "/api/bins/generate", Some(body)).await;
         assert_eq!(status, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn an_oversized_grid_or_a_bad_size_is_refused() {
+        let app = app();
+        for (key, value) in [
+            ("grid_x", serde_json::json!(30)),
+            ("magnet_diameter", serde_json::json!(-6)),
+            (
+                "channels",
+                serde_json::json!([{ "x": 21, "y": 21, "radius": 0 }]),
+            ),
+        ] {
+            let mut body = serde_json::json!({ "grid_x": 1, "grid_y": 1, "height_units": 4 });
+            body[key] = value;
+            let (status, _) = send(&app, "POST", "/api/bins/generate", Some(body)).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{key}");
+        }
+        let id = create_outlined(&app, "a", 40.0, 20.0).await;
+        let uri = format!("/api/tools/{id}/bin?clearance=-1");
+        assert_eq!(send(&app, "POST", &uri, None).await.0, StatusCode::CONFLICT);
     }
 
     #[tokio::test]
