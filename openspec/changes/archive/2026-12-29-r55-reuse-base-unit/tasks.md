@@ -19,5 +19,6 @@
 | Red first | `cargo test -p sporvaerk-geom the_base_deck` | `error[E0432]: unresolved import crate::shell::base_deck` |
 | Geom suite | `cargo test -p sporvaerk-geom` | 46 passed; 0 failed |
 | Timing after | release probe | 3×5×4 magnets+lip 46.4–49.9 ms (was 74.1), 17 004 tris, vol 713336.5848, watertight; lip-only 21.7 ms (was 49.1) |
+| Live endpoint after | `curl -w "%{time_total}" /api/bins/layout` ×5, rebuilt release binary | 0.058–0.063 s (was 0.195–0.208 s), headers identical (563686.3841 mm³, 17948 tris, 3x5, watertight true) |
 | Gate | `nix flake check --keep-going` | `all checks passed!` (clippy, fmt, test, openspec-validate, backend-smoke) |
 | Archive | `nix run .#openspec -- archive r55-reuse-base-unit --yes` | `Task status: complete`, archived as `2026-12-29-r55-reuse-base-unit` (skip_specs, no delta) |
