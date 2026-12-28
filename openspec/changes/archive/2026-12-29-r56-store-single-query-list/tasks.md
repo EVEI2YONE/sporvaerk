@@ -22,5 +22,5 @@
 | Workspace | `cargo test` | 46 + 34 + 46 + 29 + 22 passed; 0 failed |
 | Lints | `cargo clippy --all-targets` | clean |
 | Timing after | release probe | `list_tools` 200: 1.26 ms (was 1.82); 200 `get_tool` 1.90 ms (equality baseline unchanged); `list_trashed` 50: 0.33 ms (was 0.46) |
-| Gate | `nix flake check --keep-going` | pending |
-| Archive | `nix run .#openspec -- archive r56-store-single-query-list --yes` | pending |
+| Gate | `nix flake check --keep-going` | `all checks passed!` |
+| Archive | `nix run .#openspec -- archive r56-store-single-query-list --yes` | `Task status: complete`, archived as `2026-12-29-r56-store-single-query-list` (skip_specs, no delta) |
