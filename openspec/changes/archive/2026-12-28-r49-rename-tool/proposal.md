@@ -12,7 +12,7 @@ differ from this behaviour."
 ## What Changes
 
 - **Store** — `rename_tool(id, name) -> Result<Tool, StoreError>`: `UPDATE tools SET name =
-  ?2 WHERE id = ?1`, then `get_tool(id)`; a missing id is `StoreError::NotFound(id)`. A
+  ?1 WHERE id = ?2`, then `get_tool(id)`; a missing id is `StoreError::NotFound(id)`. A
   trashed tool can be renamed too (its row is still there; `list_trashed` shows the new
   name). No migration: `tools.name` already exists.
 - **API** — `POST /api/tools/{id}/name` with `{"name": "…"}`: the name is trimmed; a blank
@@ -22,16 +22,18 @@ differ from this behaviour."
 - **UI pure helpers** — `cleanName(draft)` (trim; inner spacing kept) and
   `shouldRename(current, draft)` (true only for a non-empty cleaned draft that differs from
   the current name) in `home.ts`, unit-tested first.
-- **UI `HomeStep.svelte`** — the card's `button.card-body` is replaced by a `div.card-body`
-  (keeps `data-testid="tool-card"` and the click-to-open on the thumbnail, the body, the
-  meta line) with the name as a sibling `button.card-name` (`data-testid="name-{id}"`). One
-  click on the name swaps it for an `<input class="name-input" data-testid="rename-input-{id}">`
-  holding the draft, focused and fully selected; **Enter** commits (blank or unchanged
-  commits nothing and closes), **Escape** cancels without saving, **blur** commits what the
-  draft says, same rule. Inside the field, clicks and keys do not open the tool. The trash
-  button stays where it is. `App.svelte` gains `onrename(id, name)`: `renameTool`, then
-  `upsert` the returned tool so the library, the bin aside and the selected tool all show
-  the new name without a reload.
+- **UI `HomeStep.svelte`** — the card's open target is a transparent `button.card-open`
+  covering the whole card (`data-testid="tool-card"`, `aria-label="Open {name}"`) under a
+  `pointer-events: none` content layer; the name is a `button.card-name`
+  (`data-testid="name-{id}"`) layered above it, so a click on the thumbnail, the meta line or
+  anything else still opens the bin while the name is its own target. One click on the name
+  swaps it for an `<input class="name-input" data-testid="rename-input-{id}">` holding the
+  draft, focused and fully selected; **Enter** commits (blank or unchanged commits nothing
+  and closes), **Escape** cancels without saving, **blur** commits what the draft says, same
+  rule. Because the input sits above the open button, its clicks and keys never reach it.
+  The trash button stays at `z-index: 4`. `App.svelte` gains `onrename(id, name)`:
+  `renameTool`, then `upsert` the returned tool so the library, the bin aside and the
+  selected tool all show the new name without a reload.
 
 ## Out of scope
 
