@@ -1,11 +1,12 @@
 <script lang="ts">
   import { setThicknessProfile, type Tool } from '../lib/api';
-  import { formatDepths, parseStations } from '../lib/stations';
+  import { formatDepths, parseAxis, parseStations } from '../lib/stations';
 
   let { tool, onupdated }: { tool: Tool; onupdated: (tool: Tool) => void } = $props();
 
   let stationsText = $state('');
   let step = $state('0.1');
+  let axis = $state('0');
   let error = $state<string | null>(null);
   let depths = $state<string | null>(null);
   let busy = $state(false);
@@ -13,15 +14,18 @@
   // When a different tool is selected, show its stored stations and clear the last result.
   $effect(() => {
     stationsText = tool.stations.map((s) => `${s.u} ${s.thickness_mm}`).join('\n');
+    axis = String(tool.profile_axis_deg ?? 0);
+    step = String(tool.profile_step_mm ?? 0.1);
     depths = null;
     error = null;
   });
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    let stations;
+    let stations, axisDeg;
     try {
       stations = parseStations(stationsText);
+      axisDeg = parseAxis(axis);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
       return;
@@ -33,7 +37,7 @@
     }
     busy = true;
     try {
-      const res = await setThicknessProfile(tool.id, stations, stepMm);
+      const res = await setThicknessProfile(tool.id, stations, stepMm, axisDeg);
       onupdated(res.tool);
       depths = formatDepths(res.depths);
       error = null;
@@ -61,6 +65,8 @@
       placeholder="0 33&#10;50 13"
       data-testid="stations-input"
     ></textarea>
+    <label for="axis">Axis angle (degrees). On the tool outline, u runs right at 0 and down at 90.</label>
+    <input id="axis" bind:value={axis} inputmode="decimal" data-testid="axis-input" />
     <label for="step">Depth step (mm)</label>
     <input id="step" bind:value={step} inputmode="decimal" data-testid="step-input" />
     <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save profile'}</button>

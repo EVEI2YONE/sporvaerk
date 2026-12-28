@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDepths, parseStations } from './stations';
+import { formatDepths, parseAxis, parseStations } from './stations';
 
 describe('parseStations', () => {
   it('reads one "u thickness" pair per line, ignoring blank lines', () => {
@@ -27,6 +27,14 @@ describe('parseStations', () => {
 
   it('reads a blank box as no stations, which clears the saved profile', () => {
     expect(parseStations('   ')).toEqual([]);
+  });
+});
+
+describe('parseAxis', () => {
+  it('reads degrees with a comma decimal and refuses a blank or non-number', () => {
+    expect(parseAxis(' 22,5 ')).toBe(22.5);
+    expect(() => parseAxis(' ')).toThrow(/degrees/);
+    expect(() => parseAxis('up')).toThrow(/degrees/);
   });
 });
 

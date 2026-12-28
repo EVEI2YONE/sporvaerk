@@ -26,6 +26,13 @@ export function parseStations(text: string): Station[] {
   return stations;
 }
 
+/** The axis angle in degrees; a comma works as the decimal mark. */
+export function parseAxis(text: string): number {
+  const deg = Number(text.trim().replace(',', '.') || NaN);
+  if (!Number.isFinite(deg)) throw new Error('axis angle must be a number of degrees');
+  return deg;
+}
+
 export function formatDepths(depths: number[]): string {
   return depths.length === 0 ? '' : depths.map((d) => d.toFixed(1)).join(' / ') + ' mm';
 }
