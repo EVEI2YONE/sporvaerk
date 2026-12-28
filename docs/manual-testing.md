@@ -22,6 +22,13 @@ nix run .#serve -- --port 8787 --db "$db"
 
 `nix run .#serve` passes `--port`, `--db` and `--ui-dir` through: the last one points at the
 built SPA. Open http://127.0.0.1:8787/ — the tool library and the bin panel are there.
+Each tool card carries a trash button in its top-right corner (muted at rest, `--danger` on
+hover, a sibling of the card's open target so it never opens the bin). It moves the tool to
+the trash: the card leaves the library, the bar shows **Trash (n)**, and the tool's stored bins
+keep their placements so a restore brings the layout back whole. **Trash (n)** opens the trash
+panel: each card offers **Restore** and **Delete forever**, and **Empty trash** asks once inline
+(**Delete forever** / **Cancel**) because it is permanent — purging a tool prunes its stored
+bins. `← Library` returns to the grid.
 
 For a develop loop the Vite preview proxies `/api` to 127.0.0.1:8787:
 
@@ -239,6 +246,11 @@ The response headers carry the grid and each tool's quarter turn (`x-sporvaerk-r
 1:0,2:0,3:0`), and a channel in the body is clamped into the wall keep-out before the cut.
 
 `GET /health` → `{"status":"ok","tools":3}`.
+
+The trash routes: `POST /api/tools/{id}/trash` and `POST /api/tools/{id}/restore` (204; an
+unknown id is 404), `GET /api/tools?trash=1` (the trashed tools), `POST
+/api/tools/trash/empty` → `{"purged":n}`, and `DELETE /api/tools/{id}` as the purge (the hard
+delete, which prunes the tool's stored bins).
 
 ## 6. What to look at, and what a defect is
 

@@ -3,9 +3,14 @@
   import {
     correctedPreviewUrl,
     createTool,
+    emptyTrash,
     generateBinForTool,
     listTools,
+    listTrashed,
     maskPreviewUrl,
+    purgeTool,
+    restoreTool,
+    trashTool,
     saveTraceOutline,
     setTraceReference,
     setTraceSheet,
@@ -41,6 +46,8 @@
   type Step = 'home' | 'trace' | 'bin';
 
   let tools = $state<Tool[]>([]);
+  /** The tools waiting in the trash: hidden from the library, restorable until emptied. */
+  let trashed = $state<Tool[]>([]);
   let selectedId = $state<number | null>(null);
   let libraryError = $state<string | null>(null);
 
@@ -89,8 +96,55 @@
 
   async function refresh() {
     try {
-      tools = await listTools();
+      const [live, dead] = await Promise.all([listTools(), listTrashed()]);
+      tools = live;
+      trashed = dead;
       libraryError = null;
+    } catch (e) {
+      libraryError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  /** Move a tool to the trash. A trashed tool is no longer the selection. */
+  async function ontrash(id: number) {
+    try {
+      await trashTool(id);
+      if (selectedId === id) {
+        selectedId = null;
+        autoBin = null;
+      }
+      await refresh();
+    } catch (e) {
+      libraryError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  async function onrestore(id: number) {
+    try {
+      await restoreTool(id);
+      await refresh();
+    } catch (e) {
+      libraryError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  async function onpurge(id: number) {
+    try {
+      await purgeTool(id);
+      await refresh();
+    } catch (e) {
+      libraryError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  async function onemptied() {
+    try {
+      await emptyTrash();
+      await refresh();
+      if (selectedId !== null && !tools.some((t) => t.id === selectedId)) {
+        selectedId = null;
+        autoBin = null;
+      }
     } catch (e) {
       libraryError = e instanceof Error ? e.message : String(e);
     }
@@ -317,11 +371,16 @@
 {#if step === 'home'}
   <HomeStep
     {tools}
+    {trashed}
     busy={busy}
     error={photoError}
     hasTrace={uploaded !== null}
     onfile={onfile}
     onopen={selectTool}
+    {ontrash}
+    {onrestore}
+    {onpurge}
+    {onemptied}
     onresume={() => navigate('trace')}
   />
 {:else}

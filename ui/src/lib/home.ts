@@ -68,3 +68,8 @@ export function nextToolName(tools: { name: string }[]): string {
   while (taken.has(`tool ${n}`)) n += 1;
   return `tool ${n}`;
 }
+
+/** The trash control's label: plain "Trash" while empty, "Trash (n)" once something waits there. */
+export function trashLabel(count: number): string {
+  return count > 0 ? `Trash (${count})` : 'Trash';
+}

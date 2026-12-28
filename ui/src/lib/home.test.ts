@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Traced, TracedOutline } from './api';
-import { filterTools, nextToolName, sizeLabel, toolCardMeta, traceSummary, whenLabel } from './home';
+import { filterTools, nextToolName, sizeLabel, toolCardMeta, traceSummary, whenLabel, trashLabel } from './home';
 
 const ring = (w: number, h: number, pts: number): TracedOutline => ({
   points: Array.from({ length: pts }, (_, i) => ({ x: (i % 2) * w, y: (i % 2) * h })),
@@ -81,5 +81,13 @@ describe('nextToolName', () => {
 
   it('fills a gap left by a deleted tool and ignores case and padding', () => {
     expect(nextToolName([{ name: 'Tool 1' }, { name: ' tool 3 ' }])).toBe('tool 2');
+  });
+});
+
+describe('trashLabel', () => {
+  it('names the trash control, with its count only once there is something in it', () => {
+    expect(trashLabel(0)).toBe('Trash');
+    expect(trashLabel(1)).toBe('Trash (1)');
+    expect(trashLabel(3)).toBe('Trash (3)');
   });
 });

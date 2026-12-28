@@ -158,14 +158,74 @@ async fn create_tool(
     Ok((StatusCode::CREATED, Json(tool)))
 }
 
+/// The query of `GET /api/tools`: with `?trash=1` the trashed tools, else the library.
+#[derive(Deserialize)]
+pub struct ToolsQuery {
+    #[serde(default)]
+    pub trash: Option<u8>,
+}
+
 async fn list_tools(
     State(state): State<AppState>,
+    Query(q): Query<ToolsQuery>,
 ) -> Result<Json<Vec<sporvaerk_store::Tool>>, ApiError> {
     let store = state
         .store
         .lock()
         .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
-    Ok(Json(store.list_tools()?))
+    let tools = if q.trash.unwrap_or(0) != 0 {
+        store.list_trashed()?
+    } else {
+        store.list_tools()?
+    };
+    Ok(Json(tools))
+}
+
+/// Move a tool to the trash (recoverable). A missing tool is 404.
+async fn trash_tool(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
+    if store.trash_tool(id)? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::NotFound(format!("no tool with id {id}")))
+    }
+}
+
+/// Bring a trashed tool back to the library. A missing tool is 404.
+async fn restore_tool(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
+    if store.restore_tool(id)? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::NotFound(format!("no tool with id {id}")))
+    }
+}
+
+#[derive(Serialize)]
+pub struct EmptyTrashOut {
+    pub purged: usize,
+}
+
+/// Permanently delete every trashed tool (and prune their stored bins). Answers the count.
+async fn empty_trash(State(state): State<AppState>) -> Result<Json<EmptyTrashOut>, ApiError> {
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
+    let purged = store.empty_trash()?;
+    Ok(Json(EmptyTrashOut { purged }))
 }
 
 async fn get_tool(
@@ -1041,7 +1101,10 @@ pub fn api_router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/api/tools", get(list_tools).post(create_tool))
+        .route("/api/tools/trash/empty", post(empty_trash))
         .route("/api/tools/{id}", get(get_tool).delete(delete_tool))
+        .route("/api/tools/{id}/trash", post(trash_tool))
+        .route("/api/tools/{id}/restore", post(restore_tool))
         .route("/api/tools/{id}/thickness-profile", post(set_profile))
         .route("/api/tools/{id}/outline", post(set_outline))
         .route("/api/bins/generate", post(generate_bin))
@@ -1348,6 +1411,78 @@ mod tests {
 
         let (status, _) = send(&app, "GET", &format!("/api/tools/{id}"), None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn a_tool_is_trashed_restored_and_purged() {
+        let app = app();
+        let (_, created) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({ "name": "a" })),
+        )
+        .await;
+        let id = created["id"].as_i64().unwrap();
+
+        // trash -> out of the library, in the trash view
+        let (status, _) = send(&app, "POST", &format!("/api/tools/{id}/trash"), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (_, active) = send(&app, "GET", "/api/tools", None).await;
+        assert_eq!(active.as_array().unwrap().len(), 0);
+        let (_, trash) = send(&app, "GET", "/api/tools?trash=1", None).await;
+        assert_eq!(trash.as_array().unwrap().len(), 1);
+        assert_eq!(trash[0]["id"], id);
+
+        // restore -> back in the library
+        let (status, _) = send(&app, "POST", &format!("/api/tools/{id}/restore"), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (_, active) = send(&app, "GET", "/api/tools", None).await;
+        assert_eq!(active.as_array().unwrap().len(), 1);
+        let (_, trash) = send(&app, "GET", "/api/tools?trash=1", None).await;
+        assert_eq!(trash.as_array().unwrap().len(), 0);
+
+        // trash again, then purge: the row is gone for good
+        send(&app, "POST", &format!("/api/tools/{id}/trash"), None).await;
+        let (status, _) = send(&app, "DELETE", &format!("/api/tools/{id}"), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (_, trash) = send(&app, "GET", "/api/tools?trash=1", None).await;
+        assert_eq!(trash.as_array().unwrap().len(), 0);
+        let (status, _) = send(&app, "GET", &format!("/api/tools/{id}"), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn emptying_the_trash_purges_them_all() {
+        let app = app();
+        for name in ["a", "b", "c"] {
+            let (_, created) = send(
+                &app,
+                "POST",
+                "/api/tools",
+                Some(serde_json::json!({ "name": name })),
+            )
+            .await;
+            if name != "c" {
+                let id = created["id"].as_i64().unwrap();
+                send(&app, "POST", &format!("/api/tools/{id}/trash"), None).await;
+            }
+        }
+        let (status, json) = send(&app, "POST", "/api/tools/trash/empty", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["purged"], 2);
+        let (_, active) = send(&app, "GET", "/api/tools", None).await;
+        assert_eq!(active.as_array().unwrap().len(), 1);
+        assert_eq!(active[0]["name"], "c");
+    }
+
+    #[tokio::test]
+    async fn the_trash_routes_answer_404_for_an_unknown_tool() {
+        let app = app();
+        for uri in ["/api/tools/999/trash", "/api/tools/999/restore"] {
+            let (status, _) = send(&app, "POST", uri, None).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        }
     }
 
     #[tokio::test]

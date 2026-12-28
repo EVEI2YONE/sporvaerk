@@ -241,6 +241,12 @@ const MIGRATIONS: &[&str] = &[
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     ",
+    // 9 -> 10: soft delete. A tool can sit in the trash (deleted_at set) until it is purged;
+    // while trashed it leaves the library but its stored bins keep their placements, so a
+    // restore brings the layout back whole.
+    "
+    ALTER TABLE tools ADD COLUMN deleted_at TEXT;
+    ",
 ];
 
 impl Store {
@@ -422,9 +428,11 @@ impl Store {
         Ok(tool)
     }
 
-    /// Every tool, ordered by id.
+    /// Every tool in the library (not in the trash), ordered by id.
     pub fn list_tools(&self) -> Result<Vec<Tool>, StoreError> {
-        let mut stmt = self.conn.prepare("SELECT id FROM tools ORDER BY id")?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM tools WHERE deleted_at IS NULL ORDER BY id")?;
         let ids: Vec<i64> = stmt
             .query_map([], |row| row.get(0))?
             .collect::<Result<Vec<_>, _>>()?;
@@ -456,6 +464,59 @@ impl Store {
         }
         tx.commit()?;
         self.get_tool(tool_id)
+    }
+
+    /// Move a tool to the trash. False when the id does not exist; trashing twice keeps the
+    /// first timestamp and still answers true. Stored bins are left alone so a restore is whole.
+    pub fn trash_tool(&mut self, id: i64) -> Result<bool, StoreError> {
+        let n = self.conn.execute(
+            "UPDATE tools SET deleted_at = COALESCE(deleted_at, datetime('now')) WHERE id = ?1",
+            [id],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// Bring a trashed tool back. False when the id does not exist.
+    pub fn restore_tool(&mut self, id: i64) -> Result<bool, StoreError> {
+        let n = self
+            .conn
+            .execute("UPDATE tools SET deleted_at = NULL WHERE id = ?1", [id])?;
+        Ok(n > 0)
+    }
+
+    /// Every trashed tool, ordered by id.
+    pub fn list_trashed(&self) -> Result<Vec<Tool>, StoreError> {
+        let ids: Vec<i64> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id FROM tools WHERE deleted_at IS NOT NULL ORDER BY id")?;
+            let rows = stmt.query_map([], |row| row.get(0))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let mut tools = Vec::with_capacity(ids.len());
+        for id in ids {
+            tools.push(self.get_tool(id)?);
+        }
+        Ok(tools)
+    }
+
+    /// Purge every trashed tool: the row is removed and its stored bins are pruned, exactly as
+    /// `delete_tool` does. Returns how many tools were purged.
+    pub fn empty_trash(&mut self) -> Result<usize, StoreError> {
+        let ids: Vec<i64> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id FROM tools WHERE deleted_at IS NOT NULL ORDER BY id")?;
+            let rows = stmt.query_map([], |row| row.get(0))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let mut purged = 0;
+        for id in ids {
+            if self.delete_tool(id)? {
+                purged += 1;
+            }
+        }
+        Ok(purged)
     }
 
     /// Delete a tool and its stations. Returns whether a row was removed.
@@ -1071,11 +1132,14 @@ mod tests {
         let path = dir.join("v8.db");
         let _ = std::fs::remove_file(&path);
         {
-            // a version-8 database: every table except bins
+            // a version-8 database: every table except bins, and no trash column yet
             let store = Store::open(&path).unwrap();
             store
                 .conn
-                .execute_batch("DROP TABLE bins; PRAGMA user_version = 8;")
+                .execute_batch(
+                    "DROP TABLE bins; ALTER TABLE tools DROP COLUMN deleted_at; \
+                     PRAGMA user_version = 8;",
+                )
                 .unwrap();
         }
         let mut store = Store::open(&path).unwrap();
@@ -1086,6 +1150,98 @@ mod tests {
             .create_bin(&draft(vec![place(tool.id, 63.0, 84.0, 0.0)]))
             .unwrap();
         assert_eq!(store.get_bin(bin.id).unwrap().placements.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_trashed_tool_waits_in_the_trash_until_restored() {
+        let mut store = Store::open_in_memory().unwrap();
+        let a = store.create_tool("a", None, &[], &[]).unwrap().id;
+        let b = store.create_tool("b", None, &[], &[]).unwrap().id;
+        assert!(store.trash_tool(a).unwrap());
+        // out of the library, in the trash; still readable so a stored bin can rebuild
+        assert_eq!(store.list_tools().unwrap().len(), 1);
+        assert_eq!(store.list_tools().unwrap()[0].id, b);
+        assert_eq!(store.list_trashed().unwrap().len(), 1);
+        assert_eq!(store.list_trashed().unwrap()[0].id, a);
+        assert_eq!(store.get_tool(a).unwrap().name, "a");
+        // trashing twice is a no-op that still answers true
+        assert!(store.trash_tool(a).unwrap());
+        assert_eq!(store.list_trashed().unwrap().len(), 1);
+        // restore brings it back
+        assert!(store.restore_tool(a).unwrap());
+        assert_eq!(store.list_tools().unwrap().len(), 2);
+        assert!(store.list_trashed().unwrap().is_empty());
+        // an unknown id is not a trash: it is "no such tool"
+        assert!(!store.trash_tool(9999).unwrap());
+        assert!(!store.restore_tool(9999).unwrap());
+    }
+
+    #[test]
+    fn trashing_a_tool_leaves_its_stored_bin_alone() {
+        let mut store = Store::open_in_memory().unwrap();
+        let a = store.create_tool("a", None, &[], &[]).unwrap().id;
+        let bin = store
+            .create_bin(&draft(vec![place(a, 63.0, 84.0, 0.0)]))
+            .unwrap();
+        // trashed: the bin keeps its placement, so a restore brings the layout back whole
+        assert!(store.trash_tool(a).unwrap());
+        assert_eq!(store.get_bin(bin.id).unwrap().placements.len(), 1);
+        // restored: the board still holds the tool
+        assert!(store.restore_tool(a).unwrap());
+        assert_eq!(store.get_bin(bin.id).unwrap().placements.len(), 1);
+        // purged: the bin that held only this tool goes with it (the r42 cascade)
+        assert!(store.delete_tool(a).unwrap());
+        assert!(matches!(
+            store.get_bin(bin.id),
+            Err(StoreError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn emptying_the_trash_purges_every_trashed_tool() {
+        let mut store = Store::open_in_memory().unwrap();
+        let a = store.create_tool("a", None, &[], &[]).unwrap().id;
+        let b = store.create_tool("b", None, &[], &[]).unwrap().id;
+        let c = store.create_tool("c", None, &[], &[]).unwrap().id;
+        let bin = store
+            .create_bin(&draft(vec![place(a, 63.0, 84.0, 0.0)]))
+            .unwrap();
+        assert!(store.trash_tool(a).unwrap());
+        assert!(store.trash_tool(b).unwrap());
+        assert_eq!(store.empty_trash().unwrap(), 2);
+        assert!(store.list_trashed().unwrap().is_empty());
+        assert_eq!(store.list_tools().unwrap().len(), 1);
+        assert_eq!(store.list_tools().unwrap()[0].id, c);
+        assert!(matches!(store.get_tool(a), Err(StoreError::NotFound(_))));
+        // the bin that held the purged tool is gone too
+        assert!(matches!(
+            store.get_bin(bin.id),
+            Err(StoreError::NotFound(_))
+        ));
+        // emptying an empty trash is zero, not an error
+        assert_eq!(store.empty_trash().unwrap(), 0);
+    }
+
+    #[test]
+    fn a_version_nine_store_gains_the_trash_column() {
+        let dir =
+            std::env::temp_dir().join(format!("sporvaerk-store-mig-trash-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("v9.db");
+        let _ = std::fs::remove_file(&path);
+        {
+            let store = Store::open(&path).unwrap();
+            store
+                .conn
+                .execute_batch("ALTER TABLE tools DROP COLUMN deleted_at; PRAGMA user_version = 9;")
+                .unwrap();
+        }
+        let mut store = Store::open(&path).unwrap();
+        assert_eq!(store.version().unwrap(), MIGRATIONS.len() as i64);
+        let tool = store.create_tool("a", None, &[], &[]).unwrap();
+        assert!(store.trash_tool(tool.id).unwrap());
+        assert_eq!(store.list_trashed().unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

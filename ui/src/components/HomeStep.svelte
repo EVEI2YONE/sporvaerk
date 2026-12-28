@@ -1,24 +1,36 @@
 <script lang="ts">
   import type { Tool } from '../lib/api';
-  import { filterTools, toolCardMeta } from '../lib/home';
+  import { filterTools, toolCardMeta, trashLabel } from '../lib/home';
+  import Icon from './Icon.svelte';
   import ToolThumb from './ToolThumb.svelte';
 
   let {
     tools,
+    trashed = [],
     busy,
     error,
     hasTrace = false,
     onfile,
     onopen,
+    ontrash,
+    onrestore,
+    onpurge,
+    onemptied,
     onresume,
   }: {
     tools: Tool[];
+    /** The tools waiting in the trash: recoverable until emptied. */
+    trashed?: Tool[];
     busy: boolean;
     error: string | null;
     /** A photo in play is still on the trace workbench: offer the way back to it. */
     hasTrace?: boolean;
     onfile: (file: File) => void;
     onopen: (id: number) => void;
+    ontrash?: (id: number) => void;
+    onrestore?: (id: number) => void;
+    onpurge?: (id: number) => void;
+    onemptied?: () => void;
     onresume?: () => void;
   } = $props();
 
@@ -26,6 +38,10 @@
   let inputEl = $state<HTMLInputElement | undefined>();
   let query = $state('');
   let sort = $state<'recent' | 'name'>('recent');
+  // The trash panel: shown in place of the library grid, with one inline confirm for the
+  // permanent action.
+  let showTrash = $state(false);
+  let confirmingEmpty = $state(false);
 
   const visible = $derived.by(() => {
     const list = filterTools(tools, query);
@@ -144,25 +160,103 @@
 
     <section class="tools">
       <div class="sec-head">
-        <h2>Tools</h2>
-        <span class="count">{tools.length}</span>
+        <h2>{showTrash ? 'Trash' : 'Tools'}</h2>
+        <span class="count">{showTrash ? trashed.length : tools.length}</span>
         <span class="grow"></span>
-        {#if tools.length > 0}
-          <input
-            class="search"
-            type="search"
-            placeholder="Filter by name"
-            bind:value={query}
-            aria-label="Filter tools by name"
-            data-testid="tool-filter"
-          />
-          <button type="button" onclick={() => (sort = sort === 'recent' ? 'name' : 'recent')} data-testid="tool-sort">
-            {sort === 'name' ? 'A–Z' : 'Recent'}
-          </button>
+        {#if showTrash}
+          {#if trashed.length > 0 && onemptied}
+            {#if confirmingEmpty}
+              <span class="confirm-q">Delete all {trashed.length} forever?</span>
+              <button
+                type="button"
+                class="danger"
+                onclick={() => {
+                  confirmingEmpty = false;
+                  onemptied();
+                }}
+                data-testid="empty-trash-confirm">Delete forever</button
+              >
+              <button
+                type="button"
+                onclick={() => (confirmingEmpty = false)}
+                data-testid="empty-trash-cancel">Cancel</button
+              >
+            {:else}
+              <button
+                type="button"
+                class="danger-quiet"
+                onclick={() => (confirmingEmpty = true)}
+                data-testid="empty-trash">Empty trash</button
+              >
+            {/if}
+          {/if}
+          <button
+            type="button"
+            onclick={() => (showTrash = false)}
+            data-testid="close-trash">← Library</button
+          >
+        {:else}
+          {#if tools.length > 0}
+            <input
+              class="search"
+              type="search"
+              placeholder="Filter by name"
+              bind:value={query}
+              aria-label="Filter tools by name"
+              data-testid="tool-filter"
+            />
+            <button
+              type="button"
+              onclick={() => (sort = sort === 'recent' ? 'name' : 'recent')}
+              data-testid="tool-sort">{sort === 'name' ? 'A–Z' : 'Recent'}</button
+            >
+          {/if}
+          {#if trashed.length > 0}
+            <button
+              type="button"
+              class="trash-link"
+              onclick={() => (showTrash = true)}
+              data-testid="open-trash"
+              title="Tools waiting in the trash">{trashLabel(trashed.length)}</button
+            >
+          {/if}
         {/if}
       </div>
 
-      {#if tools.length === 0}
+      {#if showTrash}
+        {#if trashed.length === 0}
+          <div class="empty">
+            <p>The trash is empty.</p>
+          </div>
+        {:else}
+          <ul class="cards">
+            {#each trashed as tool (tool.id)}
+              <li class="card">
+                <div class="card-body trashed">
+                  <span class="thumb"><ToolThumb points={tool.outline} /></span>
+                  <span class="body">
+                    <span class="title">{tool.name}</span>
+                    <span class="meta">{toolCardMeta(tool)}</span>
+                  </span>
+                  <span class="trash-actions">
+                    <button
+                      type="button"
+                      onclick={() => onrestore?.(tool.id)}
+                      data-testid="restore-{tool.id}">Restore</button
+                    >
+                    <button
+                      type="button"
+                      class="danger-quiet"
+                      onclick={() => onpurge?.(tool.id)}
+                      data-testid="purge-{tool.id}">Delete forever</button
+                    >
+                  </span>
+                </div>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      {:else if tools.length === 0}
         <div class="empty">
           <p>No tools yet. Drop a photo above and the first one lands here in a few seconds.</p>
         </div>
@@ -173,14 +267,24 @@
       {:else}
         <ul class="cards">
           {#each visible as tool (tool.id)}
-            <li>
-              <button class="card" onclick={() => onopen(tool.id)} data-testid="tool-card">
+            <li class="card">
+              <button class="card-body" onclick={() => onopen(tool.id)} data-testid="tool-card">
                 <span class="thumb"><ToolThumb points={tool.outline} /></span>
                 <span class="body">
                   <span class="title">{tool.name}</span>
                   <span class="meta">{toolCardMeta(tool)}</span>
                 </span>
               </button>
+              {#if ontrash}
+                <button
+                  type="button"
+                  class="trash"
+                  onclick={() => ontrash(tool.id)}
+                  title="Move {tool.name} to trash"
+                  aria-label="Move {tool.name} to trash"
+                  data-testid="trash-{tool.id}"><Icon name="trash" size={14} /></button
+                >
+              {/if}
             </li>
           {/each}
         </ul>
@@ -377,6 +481,11 @@
     gap: 0.75rem;
   }
   .card {
+    position: relative;
+    display: flex;
+    border-radius: 12px;
+  }
+  .card-body {
     width: 100%;
     display: flex;
     flex-direction: column;
@@ -387,9 +496,55 @@
     border: 1px solid var(--glass-b);
     border-radius: 12px;
   }
-  .card:hover {
+  button.card-body:hover {
     background: var(--glass-hover);
     border-color: var(--accent);
+  }
+  /* The destructive secondary: quiet at rest, --danger on hover and focus, never competing
+     with the card's open target. */
+  .trash {
+    position: absolute;
+    top: 0.4rem;
+    right: 0.4rem;
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    color: var(--muted);
+    cursor: pointer;
+    opacity: 0.75;
+  }
+  .card:hover .trash,
+  .trash:focus-visible {
+    opacity: 1;
+  }
+  .trash:hover,
+  .trash:focus-visible {
+    color: var(--danger);
+    border-color: var(--danger);
+    background: rgba(255, 138, 128, 0.1);
+  }
+  .trash-actions {
+    display: flex;
+    gap: 0.4rem;
+    margin-top: 0.15rem;
+  }
+  .trash-actions button {
+    font-size: 0.76rem;
+    padding: 0.22rem 0.55rem;
+  }
+  .danger,
+  .danger-quiet:hover {
+    color: var(--danger);
+    border-color: var(--danger);
+  }
+  .confirm-q {
+    font-size: 0.78rem;
+    color: var(--muted);
   }
   .thumb {
     display: grid;

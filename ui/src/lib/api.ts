@@ -177,6 +177,35 @@ export function listTools(): Promise<Tool[]> {
   return request<Tool[]>('/api/tools');
 }
 
+/** The tools waiting in the trash (recoverable). */
+export function listTrashed(): Promise<Tool[]> {
+  return request<Tool[]>('/api/tools?trash=1');
+}
+
+/** Move a tool to the trash; a 204 has no body, so this does not go through `request`. */
+export async function trashTool(id: number): Promise<void> {
+  const res = await fetch(`/api/tools/${id}/trash`, { method: 'POST' });
+  if (!res.ok) throw new Error(await failure(res));
+}
+
+/** Bring a trashed tool back to the library. */
+export async function restoreTool(id: number): Promise<void> {
+  const res = await fetch(`/api/tools/${id}/restore`, { method: 'POST' });
+  if (!res.ok) throw new Error(await failure(res));
+}
+
+/** Permanently delete one tool (its stored bins are pruned with it). */
+export async function purgeTool(id: number): Promise<void> {
+  const res = await fetch(`/api/tools/${id}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(await failure(res));
+}
+
+/** Permanently delete every trashed tool; answers how many were purged. */
+export async function emptyTrash(): Promise<number> {
+  const out = await request<{ purged: number }>('/api/tools/trash/empty', { method: 'POST' });
+  return out.purged;
+}
+
 export function createTool(
   name: string,
   thicknessMm: number | null,

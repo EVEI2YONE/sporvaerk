@@ -60,7 +60,8 @@ the way out.
 ## 2. Options for UI elements
 
 **Stated:** "options for UI elements" — nothing further; the sentence was cut before the
-explanation. To write this as a requirement it needs the rest of it: which elements, what
+explanation. One concrete piece arrived later: a per-card trash action on the tool library
+(built as r48, reading A: per-element actions, soft delete with a trash panel). To write this as a requirement it needs the rest of it: which elements, what
 options, where they are set (per element, per view, or global), and whether they persist per
 device or are stored with the tool or bin.
 
