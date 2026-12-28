@@ -59,7 +59,7 @@
   } from '../lib/zoom';
   import { outlineActionRow, scaleViewLabel, showCandidatePicker } from '../lib/outlineActions';
   import { EDITOR_TOOL_GROUPS, ariaShortcut, chordLabel, type EditorToolId } from '../lib/editorTools';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import Icon from './Icon.svelte';
 
   let {
@@ -279,7 +279,10 @@
     refStart = { x: cx - half, y: cy };
     refEnd = { x: cx + half, y: cy };
     paper = up.paper ?? 'a4';
-    mode = up.trace.mode === 'reference' ? 'reference' : 'sheet';
+    // No paper and nothing scaled yet: start on the caliper. `untrack` keeps this effect from
+    // re-running (and re-seeding the handles) when the session changes.
+    const unscaled = untrack(() => (session?.mode ?? 'none') === 'none' && (session?.corners ?? null) === null);
+    mode = up.trace.mode === 'reference' || (!up.paper && unscaled) ? 'reference' : 'sheet';
     zoomPhoto = { ...IDENTITY };
     zoomResult = { ...IDENTITY };
     // The auto path traces before this step mounts: keep the result view it arrived in.
@@ -1206,6 +1209,9 @@
                 {tracing ? 'Scaling & tracing…' : 'Apply paper scale'}
               </button>
             {:else}
+              {#if !uploaded.paper && (session?.mode ?? 'none') === 'none' && (session?.corners ?? null) === null}
+                <p class="small" role="status" data-testid="no-paper">No paper found. Mark a length you know.</p>
+              {/if}
               <label for="ref-length">Measured length (mm)</label>
               <input id="ref-length" bind:value={refLength} inputmode="decimal" data-testid="ref-length" />
               <p class="muted small">Drag the two handles onto the ends of the part you measured with a caliper.</p>
