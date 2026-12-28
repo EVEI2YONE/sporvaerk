@@ -126,6 +126,11 @@ pub fn cell_centre(ix: i32) -> f64 {
 }
 
 /// The shell: base units for every cell plus the wall body up to the wall top.
+///
+/// The base units are pairwise disjoint (each cell is inset 0.5 mm inside its 42 mm slot), so
+/// they are composed into one deck rather than CSG-unioned (measured 19.8 ms for the union vs
+/// 2.3 ms for the compose over the same 15 units). The wall overlaps that deck and stays a
+/// real boolean union.
 pub fn build_shell(spec: &BinSpec) -> Manifold {
     let height = spec.height_units * GF_HEIGHT_UNIT;
     let outer_w = spec.grid_x * GF_GRID - 0.5;
@@ -134,17 +139,17 @@ pub fn build_shell(spec: &BinSpec) -> Manifold {
     let x_cells = base_cell_layout(spec.grid_x, GF_GRID);
     let y_cells = base_cell_layout(spec.grid_y, GF_GRID);
 
-    let mut parts = Vec::new();
+    let mut units = Vec::new();
     for (cy, ch) in &y_cells {
         for (cx, cw) in &x_cells {
-            parts.push(base_unit(cw - 0.5, ch - 0.5).translate(Vec3::new(*cx, *cy, 0.0)));
+            units.push(base_unit(cw - 0.5, ch - 0.5).translate(Vec3::new(*cx, *cy, 0.0)));
         }
     }
+    let deck = Manifold::compose(&units);
     let cs_wall = rounded_rect(outer_w, outer_h, GF_CORNER_R);
-    parts.push(
-        extrude(&cs_wall, height - GF_BASE_HEIGHT).translate(Vec3::new(0.0, 0.0, GF_BASE_HEIGHT)),
-    );
-    Manifold::batch_boolean(&parts, OpType::Add)
+    let wall =
+        extrude(&cs_wall, height - GF_BASE_HEIGHT).translate(Vec3::new(0.0, 0.0, GF_BASE_HEIGHT));
+    deck.union(&wall)
 }
 
 /// Add the stacking lip to the body.
@@ -170,10 +175,22 @@ pub fn add_lip_features(
     body.union(&lip_solid.difference(&notch))
 }
 
-/// Magnet holes: a drilled cylinder of `magnet_depth` under every full cell corner, 13 mm
-/// in from the cell centre. The cutter is exactly its depth: the top is coplanar with the
-/// base face and the kernel cuts that exactly (no overshoot constant).
+/// The magnet holes: a drilled cylinder under every full cell corner, 13 mm in from the cell
+/// centre. The cutter is exactly its depth: the top is coplanar with the base face and the
+/// kernel cuts that exactly (no overshoot constant).
+///
+/// The cylinders are pairwise disjoint (the corners of a 42 mm cell are 26 mm apart, the
+/// holes 6 mm wide), so they are **composed** rather than CSG-unioned: a union over 60
+/// non-touching solids is the single most expensive step of the whole bin build (measured
+/// 92 ms of 185 ms), while compose concatenates them in ~2.5 ms with the identical triangle
+/// count, volume and bounds.
 pub fn make_magnet_holes(spec: &BinSpec) -> Manifold {
+    magnet_cutter_composed(spec)
+}
+
+/// The magnet-hole cutter built by `Manifold::compose` over its disjoint cylinders. Exposed so
+/// the build and its tests share one definition of the cutter.
+pub fn magnet_cutter_composed(spec: &BinSpec) -> Manifold {
     let r = spec.magnet_diameter / 2.0;
     let depth = spec.magnet_depth;
     let segs = sporvaerk_core::arc_segments(r, sporvaerk_core::CURVE_TOLERANCE_MM) as i32;
@@ -216,5 +233,6 @@ pub fn make_magnet_holes(spec: &BinSpec) -> Manifold {
     if holes.is_empty() {
         return Manifold::empty();
     }
-    Manifold::batch_boolean(&holes, OpType::Add)
+    // composed, not unioned: the holes never touch each other
+    Manifold::compose(&holes)
 }

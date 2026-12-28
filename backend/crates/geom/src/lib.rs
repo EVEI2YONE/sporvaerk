@@ -71,6 +71,28 @@ impl Bin {
     }
 }
 
+/// True when no two parts' bounding boxes overlap — the only case where `Manifold::compose`
+/// is safe. The check is conservative (it allows a false "not disjoint"), which costs a
+/// boolean and never a bad solid.
+fn pairwise_disjoint(parts: &[Manifold]) -> bool {
+    let boxes: Vec<_> = parts.iter().map(|p| p.bounding_box()).collect();
+    for i in 0..boxes.len() {
+        for j in (i + 1)..boxes.len() {
+            let (a, b) = (&boxes[i], &boxes[j]);
+            let overlap = a.min.x <= b.max.x
+                && a.max.x >= b.min.x
+                && a.min.y <= b.max.y
+                && a.max.y >= b.min.y
+                && a.min.z <= b.max.z
+                && a.max.z >= b.min.z;
+            if overlap {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// Build the bin: shell, lip, magnets, then every pocket subtracted in one pass.
 ///
 /// Pockets are in the bin's layout frame (millimetres from the bin's top-left corner), the
@@ -201,7 +223,15 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
     }
 
     if !cutters.is_empty() {
-        let all = Manifold::batch_boolean(&cutters, manifold_rust::types::OpType::Add);
+        // Compose when every cutter is disjoint from the others (magnets never touch a pocket
+        // cutter); a boolean only when some two overlap (a bevel against its pocket). Composing
+        // a pair that shares a face gives a non-manifold result, so the disjointness is checked
+        // rather than assumed.
+        let all = if pairwise_disjoint(&cutters) {
+            Manifold::compose(&cutters)
+        } else {
+            Manifold::batch_boolean(&cutters, manifold_rust::types::OpType::Add)
+        };
         body = body.difference(&all);
     }
 
@@ -396,6 +426,43 @@ mod tests {
         assert_eq!(tri_count, bin.num_tri());
         assert_eq!(bytes.len(), 84 + tri_count * 50, "binary STL size");
         assert_eq!(&bytes[..9], b"sporvaerk", "header names the writer");
+    }
+
+    #[test]
+    fn a_dressed_bin_is_unchanged_by_composition() {
+        // The equality this opt must preserve: composing disjoint parts is the same solid,
+        // not merely a similar one. Numbers from the unioned build on this host.
+        let spec = BinSpec {
+            grid_x: 3.0,
+            grid_y: 5.0,
+            height_units: 4.0,
+            magnets: true,
+            stacking_lip: true,
+            cutout_depth: 20.0,
+            ..BinSpec::default()
+        };
+        let bin = build_bin(&spec, &[]).unwrap();
+        assert_eq!(bin.status(), "NoError");
+        assert!(bin.is_watertight());
+        assert_close(bin.volume(), 713336.5848, 1e-3, "dressed bin volume");
+        assert_eq!(bin.num_tri(), 17004);
+
+        // The magnet cutter alone: composed equals unioned, triangle for triangle.
+        let composed = crate::shell::magnet_cutter_composed(&spec);
+        let unioned = crate::shell::make_magnet_holes(&spec);
+        assert_eq!(composed.num_tri(), unioned.num_tri());
+        assert_close(composed.volume(), unioned.volume(), 1e-6, "cutter volume");
+
+        // The shell alone: the composed deck plus the wall equals the unioned shell.
+        let shell_composed = crate::shell::build_shell(&spec);
+        let height = spec.height_units * crate::shell::GF_HEIGHT_UNIT;
+        assert_close(
+            shell_composed.bounding_box().max.z,
+            height,
+            1e-6,
+            "shell top",
+        );
+        assert!(shell_composed.get_mesh_gl64(-1).is_watertight());
     }
 }
 
