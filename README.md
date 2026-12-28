@@ -58,7 +58,7 @@ backend/                  cargo workspace
   crates/api/             sporvaerk-api: axum router + the `sporvaerk` binary
   docs/design.md          boundaries, schema, cache model
 ui/                       Svelte 5 + TypeScript + Vite SPA
-  src/                    App shell, ToolLibrary, ToolDetail, lib/api.ts, lib/stations.ts
+  src/                    App shell, the trace/bin steps, lib/api.ts and the pure helpers
   docs/design.md          what the UI owns, the SPA fallback, why Svelte
 nix/
   rust.nix                crane lib, the fileset, the shared build args

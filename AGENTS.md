@@ -75,7 +75,7 @@ three crates; a rule belongs in `sporvaerk-core`, persistence in `sporvaerk-stor
 | `POST /api/bins/generate` | `backend/crates/api/src/lib.rs` `generate_bin` |
 | outline attach (`POST /api/tools/{id}/outline`) | `backend/crates/api/src/lib.rs` `set_outline`, `store::set_outline` |
 | outline parsing + bin info (UI) | `ui/src/lib/outline.ts` |
-| the bin panel and 3D view | `ui/src/components/BinPanel.svelte`, `BinViewer.svelte` |
+| the bin view (drawer, 2D plane, 3D viewer) | `ui/src/components/BinStep.svelte`, `LayoutPlane.svelte`, `BinViewer.svelte`; `ui/src/lib/drawer.ts`, `viewer.ts` |
 | serving the UI: SPA fallback, JSON 404 for `/api/*`, traversal refusal | `backend/crates/api/src/lib.rs` `router_with_ui`, `serve_ui` |
 | the only API client; stations parsing | `ui/src/lib/api.ts`, `ui/src/lib/stations.ts` |
 
