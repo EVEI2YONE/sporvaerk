@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import {
     createBin,
     deleteBin,
@@ -200,6 +201,7 @@
   /** Selecting a tool opens the bin that holds it; with none it starts a fresh board with
    *  that tool alone. Nothing is written on load — a row appears on the first change. */
   async function loadTool(t: Tool) {
+    flushNudge();
     await flushSave();
     if (shownId !== t.id) return;
     let rows: SavedBin[] = [];
@@ -310,6 +312,8 @@
     }
   }
 
+  onDestroy(flushNudge);
+
   /** A drag keeps the grid; a turn can need a wider one, so it fits (see modeFor). */
   async function place(next: Placement) {
     flushNudge();
@@ -318,14 +322,19 @@
     await request(prev ? modeFor(prev, next) : 'keep');
   }
 
-  /** An arrow nudge moves the board at once; the request lands once the burst settles. */
-  function nudge(next: Placement) {
-    placements = upsertPlacement(placements, next);
+  /** Post the board once a burst of arrow nudges or bin option edits settles. */
+  function settle() {
     if (nudgeTimer) clearTimeout(nudgeTimer);
     nudgeTimer = setTimeout(() => {
       nudgeTimer = null;
       void request('keep');
     }, 300);
+  }
+
+  /** An arrow nudge moves the board at once; the request lands once the burst settles. */
+  function nudge(next: Placement) {
+    placements = upsertPlacement(placements, next);
+    settle();
   }
 
   /** Add a stored tool to the board; the grid fits the group again. */
@@ -397,6 +406,7 @@
 
   async function generate(event?: SubmitEvent) {
     event?.preventDefault();
+    flushNudge();
     if (!tool) return;
     if (placements.length > 0 && grid) {
       await request('keep');
@@ -440,7 +450,7 @@
       {/if}
     </p>
 
-    <form onsubmit={generate} class="bin-form">
+    <form onsubmit={generate} oninput={settle} class="bin-form">
       <h3>Bin</h3>
       <div class="row">
         <div>
