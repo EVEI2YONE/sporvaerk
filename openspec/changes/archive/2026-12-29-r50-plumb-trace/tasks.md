@@ -27,3 +27,4 @@
 | Gate | `nix flake check --keep-going` | `all checks passed!` (ui, ui-tests, ui-build, backend-smoke, openspec-validate) |
 | Archive | `nix run .#openspec -- archive r50-plumb-trace --yes` | `+ 1 added`, `Totals: + 3, ~ 0, - 0`; archived as `2026-12-29-r50-plumb-trace` |
 | Specs after archive | `nix run .#openspec -- validate --all --strict` | 13 passed, 0 failed (13 items) — the open-change blocker is gone |
+| Live: binary + UI | rebuilt release binary restarted; `pnpm build` (index-D1N9Jddv.js) served by the binary carries `aligned-note`, `aligned_deg`, `long axis straightened`; `/api/tools` 200 in 1.1–1.7 ms, `/api/bins/layout` 200 in 0.062 s after migration 10→11 |
