@@ -208,3 +208,11 @@ export function binBody(s: BoardSnapshot): BinSaveBody {
 /** The backend's depth rule: at least 5 mm, at most the height less base (4.75) and floor (2). */
 export const MIN_DEPTH_MM = 5;
 export const maxDepthMm = (heightUnits: number) => heightUnits * 7 - 4.75 - 2;
+
+/** What to tell the user when the typed depth is not the depth that gets cut, else null. */
+export function depthNote(depth: number, heightUnits: number): string | null {
+  const max = maxDepthMm(heightUnits);
+  const cut = Math.min(Math.max(depth, MIN_DEPTH_MM), max);
+  const changed = depth > 0 && max >= MIN_DEPTH_MM && cut !== depth;
+  return changed ? `Cutout depth is cut as ${+cut.toFixed(2)} mm in this bin.` : null;
+}

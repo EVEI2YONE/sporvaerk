@@ -3,6 +3,7 @@ import type { Placement, Point } from './api';
 import {
   addPlacement,
   binBody,
+  depthNote,
   gridFor,
   modeFor,
   nudgePlacement,
@@ -252,5 +253,13 @@ describe('binBody', () => {
     expect(body.clearance).toBe(1);
     expect(body.magnets).toBe(true);
     expect(body.placements).toEqual([p(1, 63, 84, 90)]);
+  });
+});
+
+describe('depthNote', () => {
+  it('names the depth actually cut when the typed one is capped or raised', () => {
+    expect(depthNote(20, 2)).toMatch(/cut as 7.25 mm/);
+    expect(depthNote(2, 4)).toMatch(/cut as 5 mm/);
+    expect(depthNote(20, 4)).toBeNull();
   });
 });

@@ -25,6 +25,7 @@
     SNAP_STEPS,
     addPlacement,
     binBody,
+    depthNote,
     gridFor,
     maxDepthMm,
     modeFor,
@@ -250,6 +251,7 @@
     void loadTool(tool);
   });
 
+  const note = $derived(depthNote(Number(cutoutDepth), Number(heightUnits)));
   const box = $derived(tool && tool.outline.length > 0 ? outlineBox(tool.outline) : null);
 
   function options(): BinOptions {
@@ -454,6 +456,7 @@
           <input id="chamfer" bind:value={chamfer} inputmode="decimal" data-testid="chamfer" />
         </div>
       </div>
+      {#if note}<p class="muted" data-testid="depth-note">{note}</p>{/if}
       <div class="row checks">
         <label class="check"><input type="checkbox" bind:checked={lip} /> stacking lip</label>
         <label class="check"><input type="checkbox" bind:checked={magnets} /> magnets</label>
