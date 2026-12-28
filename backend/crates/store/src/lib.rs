@@ -249,6 +249,32 @@ const MIGRATIONS: &[&str] = &[
     ",
 ];
 
+/// The column list every tool read shares.
+const TOOL_COLUMNS: &str = "id, name, thickness_mm, outline, profile_axis_deg, profile_step_mm, smoothed, smooth_level, finger_holes";
+
+/// Map one `tools` row (in `TOOL_COLUMNS` order) to a `Tool` without its stations.
+fn tool_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Tool> {
+    let outline_json: Option<String> = row.get(3)?;
+    let outline: Vec<Point> = outline_json
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default();
+    Ok(Tool {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        thickness_mm: row.get(2)?,
+        stations: Vec::new(),
+        outline,
+        profile_axis_deg: row.get(4)?,
+        profile_step_mm: row.get(5)?,
+        smoothed: row.get::<_, i64>(6)? != 0,
+        smooth_level: row.get(7)?,
+        finger_holes: row
+            .get::<_, Option<String>>(8)?
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default(),
+    })
+}
+
 impl Store {
     /// Open (or create) the store at `path` and migrate it to the current schema.
     pub fn open<P: AsRef<Path>>(path: P) -> Result<Self, StoreError> {
@@ -399,29 +425,9 @@ impl Store {
         let mut tool = self
             .conn
             .query_row(
-                "SELECT id, name, thickness_mm, outline, profile_axis_deg, profile_step_mm, smoothed, smooth_level, finger_holes FROM tools WHERE id = ?1",
+                &format!("SELECT {TOOL_COLUMNS} FROM tools WHERE id = ?1"),
                 [id],
-                |row| {
-                    let outline_json: Option<String> = row.get(3)?;
-                    let outline: Vec<Point> = outline_json
-                        .and_then(|j| serde_json::from_str(&j).ok())
-                        .unwrap_or_default();
-                    Ok(Tool {
-                        id: row.get(0)?,
-                        name: row.get(1)?,
-                        thickness_mm: row.get(2)?,
-                        stations: Vec::new(),
-                        outline,
-                        profile_axis_deg: row.get(4)?,
-                        profile_step_mm: row.get(5)?,
-                        smoothed: row.get::<_, i64>(6)? != 0,
-                        smooth_level: row.get(7)?,
-                        finger_holes: row
-                            .get::<_, Option<String>>(8)?
-                            .and_then(|j| serde_json::from_str(&j).ok())
-                            .unwrap_or_default(),
-                    })
-                },
+                tool_from_row,
             )
             .map_err(|e| match e {
                 rusqlite::Error::QueryReturnedNoRows => StoreError::NotFound(id),
@@ -441,17 +447,52 @@ impl Store {
         Ok(tool)
     }
 
-    /// Every tool in the library (not in the trash), ordered by id.
+    /// Every tool in the library (not in the trash), ordered by id. Two statements whatever
+    /// the size of the library: one for the rows and one for all their stations.
     pub fn list_tools(&self) -> Result<Vec<Tool>, StoreError> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id FROM tools WHERE deleted_at IS NULL ORDER BY id")?;
-        let ids: Vec<i64> = stmt
-            .query_map([], |row| row.get(0))?
+        self.list_where("deleted_at IS NULL")
+    }
+
+    /// The tools waiting in the trash, ordered by id; the same two-query read as `list_tools`.
+    pub fn list_trashed(&self) -> Result<Vec<Tool>, StoreError> {
+        self.list_where("deleted_at IS NOT NULL")
+    }
+
+    /// Read the tools matching `where_clause` in one row query, then all stations in one more
+    /// query grouped by tool id and attached. Shared by the two list paths so they cannot
+    /// drift apart; `get_tool` stays its own two tiny queries for a single tool.
+    fn list_where(&self, where_clause: &str) -> Result<Vec<Tool>, StoreError> {
+        let sql = format!("SELECT {TOOL_COLUMNS} FROM tools WHERE {where_clause} ORDER BY id");
+        let mut stmt = self.conn.prepare(&sql)?;
+        let mut tools: Vec<Tool> = stmt
+            .query_map([], tool_from_row)?
             .collect::<Result<Vec<_>, _>>()?;
-        let mut tools = Vec::with_capacity(ids.len());
-        for id in ids {
-            tools.push(self.get_tool(id)?);
+        if tools.is_empty() {
+            return Ok(tools);
+        }
+        // stations in one query, in the order the per-tool read gave: by tool, then ordinal
+        let mut by_tool: std::collections::HashMap<i64, Vec<Station>> =
+            std::collections::HashMap::new();
+        let mut st = self.conn.prepare(
+            "SELECT tool_id, u, thickness_mm FROM thickness_stations ORDER BY tool_id, ordinal",
+        )?;
+        let rows = st.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                Station {
+                    u: row.get(1)?,
+                    thickness_mm: row.get(2)?,
+                },
+            ))
+        })?;
+        for r in rows {
+            let (id, s) = r?;
+            by_tool.entry(id).or_default().push(s);
+        }
+        for t in &mut tools {
+            if let Some(stations) = by_tool.remove(&t.id) {
+                t.stations = stations;
+            }
         }
         Ok(tools)
     }
@@ -495,22 +536,6 @@ impl Store {
             .conn
             .execute("UPDATE tools SET deleted_at = NULL WHERE id = ?1", [id])?;
         Ok(n > 0)
-    }
-
-    /// Every trashed tool, ordered by id.
-    pub fn list_trashed(&self) -> Result<Vec<Tool>, StoreError> {
-        let ids: Vec<i64> = {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT id FROM tools WHERE deleted_at IS NOT NULL ORDER BY id")?;
-            let rows = stmt.query_map([], |row| row.get(0))?;
-            rows.collect::<Result<Vec<_>, _>>()?
-        };
-        let mut tools = Vec::with_capacity(ids.len());
-        for id in ids {
-            tools.push(self.get_tool(id)?);
-        }
-        Ok(tools)
     }
 
     /// Purge every trashed tool: the row is removed and its stored bins are pruned, exactly as
@@ -1511,5 +1536,108 @@ mod tests {
             store.get_bin(one.id),
             Err(StoreError::NotFound(_))
         ));
+    }
+
+    /// Number of statements SQLite prepared on this test's connection; `trace_v2` reports
+    /// each `Stmt` event. A module-level cell because the trace callback is a plain `fn`.
+    static STMT_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    fn count_stmt(_ev: rusqlite::trace::TraceEvent<'_>) {
+        STMT_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[test]
+    fn list_tools_prepares_two_statements_not_one_per_tool() {
+        let mut store = Store::open_in_memory().unwrap();
+        let outline: Vec<Point> = (0..40)
+            .map(|i| {
+                let a = std::f64::consts::TAU * i as f64 / 40.0;
+                Point {
+                    x: 20.0 * a.cos(),
+                    y: 70.0 * a.sin(),
+                }
+            })
+            .collect();
+        let mut ids = Vec::new();
+        for i in 0..20 {
+            ids.push(
+                store
+                    .create_tool(&format!("tool {i}"), Some(20.0), &outline, &[])
+                    .unwrap()
+                    .id,
+            );
+        }
+        for &id in &ids {
+            store
+                .replace_stations(
+                    id,
+                    &[
+                        Station {
+                            u: 0.0,
+                            thickness_mm: 33.0,
+                        },
+                        Station {
+                            u: 50.0,
+                            thickness_mm: 13.0,
+                        },
+                    ],
+                )
+                .unwrap();
+        }
+        store.trash_tool(ids[2]).unwrap();
+
+        // count what list_tools prepares on this connection
+        STMT_COUNT.store(0, std::sync::atomic::Ordering::Relaxed);
+        store.conn.trace_v2(
+            rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(count_stmt),
+        );
+        let listed = store.list_tools().unwrap();
+        store
+            .conn
+            .trace_v2(rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT, None);
+        let n = STMT_COUNT.load(std::sync::atomic::Ordering::Relaxed);
+        println!(
+            "list_tools prepared {n} statements for {} tools",
+            listed.len()
+        );
+        assert!(
+            n <= 4,
+            "list_tools prepared {n} statements for {} tools (expected <= 4: tools, stations, and the where-clause variants)",
+            listed.len()
+        );
+
+        // and the output is unchanged: equal to get_tool, stations attached, order by id
+        assert_eq!(listed.len(), 19);
+        for t in &listed {
+            assert_eq!(
+                *t,
+                store.get_tool(t.id).unwrap(),
+                "get_tool differs for {}",
+                t.id
+            );
+        }
+        let two = listed.iter().find(|t| t.id == ids[1]).unwrap();
+        assert_eq!(two.stations.len(), 2);
+        assert!(listed.windows(2).all(|w| w[0].id < w[1].id));
+
+        // the trashed path is the same shape
+        STMT_COUNT.store(0, std::sync::atomic::Ordering::Relaxed);
+        store.conn.trace_v2(
+            rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(count_stmt),
+        );
+        let trashed = store.list_trashed().unwrap();
+        store
+            .conn
+            .trace_v2(rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT, None);
+        let tn = STMT_COUNT.load(std::sync::atomic::Ordering::Relaxed);
+        println!(
+            "list_trashed prepared {tn} statements for {} tools",
+            trashed.len()
+        );
+        assert!(tn <= 4, "list_trashed prepared {tn} statements");
+        assert_eq!(trashed.len(), 1);
+        assert_eq!(trashed[0], store.get_tool(ids[2]).unwrap());
     }
 }

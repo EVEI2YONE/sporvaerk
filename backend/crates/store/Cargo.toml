@@ -10,3 +10,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 rusqlite.workspace = true
+
+[dev-dependencies]
+# The statement-count test traces prepared statements; the feature is test-only.
+rusqlite = { workspace = true, features = ["trace"] }
