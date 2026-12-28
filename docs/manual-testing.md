@@ -95,9 +95,16 @@ while a photo is still on the workbench.
    or **not saved**. The inspector's one primary button is **Generate bin →**: it lands any
    pending edit, stores the traced ring as **tool N** (the first free number), builds its bin
    with the defaults and opens the bin view on the result.
-4. **Bin & 3D** — the bin view opens on the new tool with its bin already built: the panel
-   shows the volume, triangle count, grid and watertightness, the STL link and the 3D view,
-   and the **Bin** form regenerates it with other options. The header's **← Back to the trace**
+4. **Bin & 3D** — the bin view opens on the new tool with its bin already built. On the left
+   a collapsible **Bin settings** drawer holds the parameters: the **Tools** list, then the
+   groups **Dimensions** (height units, grid readout), **Cutout** (depth, clearance with the
+   Snug/Standard/Loose/Roomy chips, top chamfer), **Base** (stacking lip, magnets), **Board**
+   (placed tools, `+ <name>`, Fit grid, New bin, Snap) and **Tool** (thickness profile and the
+   outline editor). Each group closes to a summary of what it decided, so an unused group
+   takes one line; the drawer itself collapses to a rail with the ◀ toggle so the panes take
+   the width. To the right: the tool meta line, the volume / triangle count / grid /
+   watertightness, the STL link, and the 2D layout beside the 3D view. **Generate bin** sits
+   in the drawer footer and rebuilds with the current options. The header's **← Back to the trace**
    returns to the workbench with the ring intact; a bin opened from the library with no photo in
    play offers **← Back to home** instead.
 5. The 3D view: drag to orbit, wheel to zoom, **Home / Top / Front / Right / Fit** for the

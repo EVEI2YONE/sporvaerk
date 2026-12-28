@@ -32,7 +32,6 @@
   import HomeStep from './components/HomeStep.svelte';
   import TraceStep from './components/TraceStep.svelte';
   import BinStep from './components/BinStep.svelte';
-  import ToolDetail from './components/ToolDetail.svelte';
   import {
     backFrom,
     backLabel,
@@ -428,27 +427,7 @@
     <p class="error" role="alert">{libraryError}</p>
   {/if}
 
-  <main class={step === 'bin' ? 'with-library' : ''}>
-    {#if step === 'bin'}
-      <aside class="library">
-      <ul>
-        {#each tools as tool (tool.id)}
-          <li>
-            <button
-              class={tool.id === selectedId ? 'active' : ''}
-              onclick={() => selectTool(tool.id)}
-              data-testid="tool-row"
-            >
-              <span>{tool.name}</span>
-              <span class="muted">{tool.thickness_mm === null ? '—' : `${tool.thickness_mm} mm`}</span>
-            </button>
-          </li>
-        {:else}
-          <li class="muted">No tools yet.</li>
-        {/each}
-      </ul>
-      </aside>
-    {/if}
+  <main class={step === 'bin' ? 'with-drawer' : ''}>
     <div class="stack">
       {#if step === 'trace'}
         <TraceStep
@@ -486,12 +465,8 @@
           onupdated={(t) => {
             upsert(t);
           }}
+          onselect={selectTool}
         />
-        {#if selected}
-          {#key selected.id}
-            <ToolDetail tool={selected} onupdated={upsert} />
-          {/key}
-        {/if}
       {/if}
     </div>
   </main>
@@ -559,36 +534,13 @@
   }
   main {
     display: grid;
-    grid-template-columns: minmax(240px, 320px) 1fr;
+    grid-template-columns: 1fr;
     gap: 1rem;
     padding: 1rem;
     align-items: start;
   }
-  main:not(.with-library) {
-    grid-template-columns: 1fr;
-  }
-  .library {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-  .library ul {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-  }
-  .library li button {
-    width: 100%;
-    display: flex;
-    justify-content: space-between;
-    text-align: left;
-    gap: 0.5rem;
-  }
-  .library li button.active {
-    border-color: var(--accent);
+  main.with-drawer {
+    grid-template-columns: minmax(0, 1fr);
   }
   .stack {
     display: flex;

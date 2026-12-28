@@ -11,15 +11,16 @@ an endpoint rather than the UI growing a second implementation.
 ## Shape
 
 ```
-App.svelte              the shell: header (brand, ← Back, Home · Trace · Bin stops), the trace view or the bin view with its library
+App.svelte              the shell: header (brand, ← Back, Home · Trace · Bin stops), the trace view
+                         or the bin view (BinStep owns its settings drawer)
   HomeStep.svelte        the photo uploader, the tool library (per-card name rename and trash)
                          and the trash panel
   TraceStep.svelte       the trace workbench: canvas over the photo/result, inspector sections Scale/Trace/Outline
-  BinStep.svelte         the bin view: options form, then the 2D layout plane beside the 3D view
+  BinStep.svelte         the bin view: collapsible Bin settings drawer (Tools/Dimensions/Cutout/
+                         Base/Board/Tool groups) beside the 2D layout plane and the 3D view
   LayoutPlane.svelte     the 2D plane: grid, placed pockets, drag and quarter-turn handles
   BinViewer.svelte       the 3D view of a generated STL (Threlte + three's STLLoader); its
                          edge overlay comes from lib/viewer.ts
-  ToolDetail.svelte      a tool's stations and the profile form; emits the updated tool
 lib/api.ts              fetch wrappers: listTools, createTool, renameTool, setThicknessProfile, the trace calls, the stored bins (listBins, createBin, updateBin, deleteBin), the trash (listTrashed, trashTool, restoreTool, purgeTool, emptyTrash)
 lib/nav.ts              pure view navigation: the trail (pushTrail, backFrom), the Back label, the Home · Trace · Bin stops
 lib/zoom.ts             pure zoom/pan and content-box pointer mapping
@@ -33,6 +34,7 @@ lib/editorTools.ts      the point editor dock: groups, icons, labels, key badges
   Icon.svelte           the small lucide-style stroke icons the dock buttons draw
 lib/trace.ts, outline.ts, stations.ts, home.ts   the remaining pure helpers
 lib/viewer.ts           the 3D edge overlay: edgeOverlay(geometry, mode), disposeOverlay, palette
+lib/drawer.ts           the drawer sections' summaries, clearance presets, the active chip
 ```
 
 The API base is the page origin. In production axum serves both the static assets and

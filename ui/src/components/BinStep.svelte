@@ -6,6 +6,7 @@
     layoutBin,
     listBins,
     setOutline,
+    setThicknessProfile,
     updateBin,
     type BinOptions,
     type BinResult,
@@ -14,7 +15,9 @@
     type Tool,
   } from '../lib/api';
   import { formatBinInfo, outlineBox, parseOutline } from '../lib/outline';
+  import { formatDepths, parseStations } from '../lib/stations';
   import {
+    GRID_PITCH_MM,
     parseGrid,
     parseInset,
     parsePlacements,
@@ -32,6 +35,15 @@
     upsertPlacement,
     type BoardSnapshot,
   } from '../lib/layoutState';
+  import {
+    CLEARANCE_PRESETS,
+    activeClearancePreset,
+    baseSummary,
+    boardSummary,
+    cutoutSummary,
+    dimensionsSummary,
+    toolSummary,
+  } from '../lib/drawer';
   import BinViewer from './BinViewer.svelte';
   import LayoutPlane from './LayoutPlane.svelte';
 
@@ -41,14 +53,17 @@
     busy,
     initialBin,
     onupdated,
+    onselect,
   }: {
     tool: Tool | null;
-    /** Every stored tool: the board can hold more than the selected one. */
+    /** Every stored tool: the drawer lists them and the board can hold several. */
     tools?: Tool[];
     busy: boolean;
     /** A bin the app already generated (right after the tool was created). */
     initialBin: BinResult | null;
     onupdated: (tool: Tool) => void;
+    /** Pick another tool from the drawer's list. */
+    onselect?: (id: number) => void;
   } = $props();
 
   let outlineText = $state('');
@@ -56,6 +71,9 @@
   let error = $state<string | null>(null);
   let binResult = $state<BinResult | null>(null);
   let generating = $state(false);
+
+  /** The settings drawer: collapsible to a narrow rail so the panes take the full width. */
+  let drawerOpen = $state(true);
 
   /** The board: every placed tool, and the grid the API answered for it. */
   let grid = $state<Grid | null>(null);
@@ -78,9 +96,17 @@
   // Bin options: the defaults are the backend's (lip + magnets on, depth 20, clearance 1).
   let heightUnits = $state('4');
   let cutoutDepth = $state('20');
+  let clearance = $state('1');
   let chamfer = $state('0');
   let magnets = $state(true);
   let lip = $state(true);
+
+  // The tool's thickness profile (the stations form lives in the drawer's Tool section).
+  let stationsText = $state('');
+  let profileStep = $state('0.1');
+  let profileError = $state<string | null>(null);
+  let depths = $state<string | null>(null);
+  let profileBusy = $state(false);
 
   const outline = $derived(tool?.outline ?? []);
   const toolMap = $derived(new Map(tools.map((t) => [t.id, t.outline])));
@@ -186,6 +212,7 @@
     placements = row.placements;
     heightUnits = String(row.height_units);
     cutoutDepth = String(row.cutout_depth);
+    clearance = String(row.clearance);
     chamfer = String(row.cutout_chamfer);
     magnets = row.magnets;
     lip = row.stacking_lip;
@@ -242,6 +269,9 @@
     if (id === shownId) return;
     shownId = id;
     outlineText = tool && tool.outline.length > 0 ? JSON.stringify(tool.outline) : '';
+    stationsText = tool ? tool.stations.map((s) => `${s.u} ${s.thickness_mm}`).join('\n') : '';
+    depths = null;
+    profileError = null;
     error = null;
     outlineError = null;
     if (!tool) return;
@@ -254,6 +284,7 @@
     return {
       height_units: Number(heightUnits),
       cutout_depth: Number(cutoutDepth),
+      clearance: Number(clearance),
       cutout_chamfer: Number(chamfer),
       magnets,
       stacking_lip: lip,
@@ -269,11 +300,14 @@
       error = 'cutout depth must be a positive number';
       return false;
     }
+    if (!Number.isFinite(opts.clearance) || (opts.clearance ?? 0) < 0) {
+      error = 'clearance must be zero or more';
+      return false;
+    }
     return true;
   }
 
-  async function saveOutline(event: SubmitEvent) {
-    event.preventDefault();
+  async function saveOutline() {
     if (!tool) return;
     let points;
     try {
@@ -291,6 +325,33 @@
       outlineError = e instanceof Error ? e.message : String(e);
     } finally {
       generating = false;
+    }
+  }
+
+  async function saveProfile() {
+    if (!tool) return;
+    let stations;
+    try {
+      stations = parseStations(stationsText);
+    } catch (e) {
+      profileError = e instanceof Error ? e.message : String(e);
+      return;
+    }
+    const stepMm = Number(profileStep);
+    if (!Number.isFinite(stepMm) || stepMm < 0) {
+      profileError = 'step must be a non-negative number';
+      return;
+    }
+    profileBusy = true;
+    try {
+      const res = await setThicknessProfile(tool.id, stations, stepMm);
+      onupdated(res.tool);
+      depths = formatDepths(res.depths);
+      profileError = null;
+    } catch (e) {
+      profileError = e instanceof Error ? e.message : String(e);
+    } finally {
+      profileBusy = false;
     }
   }
 
@@ -414,181 +475,454 @@
       generating = false;
     }
   }
+
+  /** The clearance field's chips: a click writes that millimetre value into the field. */
+  function setClearance(mm: number) {
+    clearance = String(mm);
+  }
+
+  const clearanceMm = $derived(Number(clearance));
+  const gridSize = $derived(
+    grid ? `${grid.x * GRID_PITCH_MM} × ${grid.y * GRID_PITCH_MM} mm` : null,
+  );
 </script>
 
-<section class="step">
-  <h2>Bin &amp; 3D</h2>
-
+<section class="binview">
   {#if !tool}
     <p class="muted">Trace an outline first, or pick a stored tool from the library.</p>
   {:else}
-    <p class="muted">
-      {tool.name}
-      · measured thickness: {tool.thickness_mm === null ? 'not set' : `${tool.thickness_mm} mm`}
-      {#if box}
-        · outline {box.width.toFixed(1)} × {box.height.toFixed(1)} mm · {tool.outline.length} points
-      {:else}
-        · no outline yet
-      {/if}
-    </p>
+    <div class={drawerOpen ? 'layout' : 'layout collapsed'}>
+      <aside class="drawer" data-testid="drawer" aria-label="Bin settings">
+        <div class="drawer-head">
+          {#if drawerOpen}
+            <span class="drawer-title">Bin settings</span>
+          {/if}
+          <button
+            type="button"
+            class="drawer-toggle"
+            onclick={() => (drawerOpen = !drawerOpen)}
+            aria-expanded={drawerOpen}
+            title={drawerOpen ? 'Collapse the settings' : 'Expand the settings'}
+            data-testid="drawer-toggle"
+          >
+            {drawerOpen ? '◀' : '▶'}
+          </button>
+        </div>
 
-    <form onsubmit={generate} class="bin-form">
-      <h3>Bin</h3>
-      <div class="row">
-        <div>
-          <label for="height-units">Height units</label>
-          <input id="height-units" bind:value={heightUnits} inputmode="decimal" data-testid="height-units" />
-        </div>
-        <div>
-          <label for="cutout-depth">Cutout depth (mm)</label>
-          <input id="cutout-depth" bind:value={cutoutDepth} inputmode="decimal" data-testid="cutout-depth" />
-        </div>
-        <div>
-          <label for="chamfer">Top chamfer (mm)</label>
-          <input id="chamfer" bind:value={chamfer} inputmode="decimal" data-testid="chamfer" />
-        </div>
-      </div>
-      <div class="row checks">
-        <label class="check"><input type="checkbox" bind:checked={lip} /> stacking lip</label>
-        <label class="check"><input type="checkbox" bind:checked={magnets} /> magnets</label>
-      </div>
-      <button type="submit" disabled={generating || tool.outline.length === 0} data-testid="generate-bin">
-        {generating ? 'Generating…' : 'Generate bin'}
-      </button>
-      {#if tool.outline.length === 0}
-        <p class="muted">Save an outline first.</p>
-      {/if}
-    </form>
+        {#if drawerOpen}
+          <form class="drawer-form" onsubmit={generate}>
+            <div class="drawer-body">
+              <section class="tools-group" data-testid="tool-list">
+                <h4>Tools</h4>
+                <ul>
+                  {#each tools as t (t.id)}
+                    <li>
+                      <button
+                        type="button"
+                        class={t.id === tool.id ? 'active' : ''}
+                        onclick={() => onselect?.(t.id)}
+                        data-testid="tool-row"
+                      >
+                        <span>{t.name}</span>
+                        <span class="muted">{t.thickness_mm === null ? '—' : `${t.thickness_mm} mm`}</span>
+                      </button>
+                    </li>
+                  {:else}
+                    <li class="muted">No tools yet.</li>
+                  {/each}
+                </ul>
+              </section>
 
-    <div class="board-bar" data-testid="board-bar">
-      <span class="muted placed-count">
-        {placements.length} {placements.length === 1 ? 'tool' : 'tools'} on the board
-        {#if saveState === 'saving'}
-          · saving…
-        {:else if saveState === 'saved'}
-          · saved
-        {:else if saveState === 'failed'}
-          · not saved
+              <details class="sec" open data-testid="sec-dimensions">
+                <summary>
+                  <span class="sec-name">Dimensions</span>
+                  <span class="sec-val" data-testid="summary-dimensions">
+                    {dimensionsSummary(Number(heightUnits), grid, true)}
+                  </span>
+                </summary>
+                <div class="sec-body">
+                  <label for="height-units">Height units</label>
+                  <input id="height-units" bind:value={heightUnits} inputmode="decimal" data-testid="height-units" />
+                  <p class="readout" data-testid="grid-readout">
+                    {#if grid}
+                      {grid.x}×{grid.y} grid · {gridSize}
+                    {:else}
+                      grid is fitted when the bin is generated
+                    {/if}
+                  </p>
+                </div>
+              </details>
+
+              <details class="sec" open data-testid="sec-cutout">
+                <summary>
+                  <span class="sec-name">Cutout</span>
+                  <span class="sec-val" data-testid="summary-cutout">
+                    {cutoutSummary(Number(cutoutDepth), clearanceMm, Number(chamfer))}
+                  </span>
+                </summary>
+                <div class="sec-body">
+                  <label for="cutout-depth">Cutout depth (mm)</label>
+                  <input id="cutout-depth" bind:value={cutoutDepth} inputmode="decimal" data-testid="cutout-depth" />
+                  <label for="clearance">Clearance (mm)</label>
+                  <input id="clearance" bind:value={clearance} inputmode="decimal" data-testid="clearance" />
+                  <div class="chips" role="group" aria-label="Clearance presets">
+                    {#each CLEARANCE_PRESETS as p (p.name)}
+                      <button
+                        type="button"
+                        class={activeClearancePreset(clearanceMm) === p.name ? 'chip on' : 'chip'}
+                        aria-pressed={activeClearancePreset(clearanceMm) === p.name}
+                        title={`${p.name}: ${p.mm} mm`}
+                        onclick={() => setClearance(p.mm)}
+                        data-testid={`clearance-preset-${p.name}`}
+                      >
+                        {p.name}
+                      </button>
+                    {/each}
+                  </div>
+                  <label for="chamfer">Top chamfer (mm)</label>
+                  <input id="chamfer" bind:value={chamfer} inputmode="decimal" data-testid="chamfer" />
+                </div>
+              </details>
+
+              <details class="sec" open data-testid="sec-base">
+                <summary>
+                  <span class="sec-name">Base</span>
+                  <span class="sec-val" data-testid="summary-base">
+                    {baseSummary(lip, magnets)}
+                  </span>
+                </summary>
+                <div class="sec-body">
+                  <label class="check"><input type="checkbox" bind:checked={lip} data-testid="stacking-lip" /> stacking lip</label>
+                  <label class="check"><input type="checkbox" bind:checked={magnets} data-testid="magnets" /> magnets</label>
+                </div>
+              </details>
+
+              <details class="sec" data-testid="sec-board">
+                <summary>
+                  <span class="sec-name">Board</span>
+                  <span class="sec-val" data-testid="summary-board">
+                    {boardSummary(placements.length, snapStep, saveState)}
+                  </span>
+                </summary>
+                <div class="sec-body" data-testid="board-bar">
+                  <span class="placed-count muted">
+                    {placements.length} {placements.length === 1 ? 'tool' : 'tools'} on the board
+                    {#if saveState === 'saving'}
+                      · saving…
+                    {:else if saveState === 'saved'}
+                      · saved
+                    {:else if saveState === 'failed'}
+                      · not saved
+                    {/if}
+                  </span>
+                  {#each unplaced as t (t.id)}
+                    <button type="button" onclick={() => add(t.id)} disabled={generating} data-testid={`add-tool-${t.id}`}>
+                      + {t.name}
+                    </button>
+                  {/each}
+                  {#if placements.length > 0}
+                    <button type="button" onclick={fit} disabled={generating} data-testid="fit-grid" title="Fit the grid to the placed tools">
+                      Fit grid
+                    </button>
+                    <button type="button" onclick={newBin} disabled={generating} data-testid="new-bin" title="Discard this board and start a new bin">
+                      New bin
+                    </button>
+                  {/if}
+                  <label class="snap-pick">
+                    Snap
+                    <select bind:value={snapStep} data-testid="snap-step" title="Snap a dropped tool to this step">
+                      {#each SNAP_STEPS as s (s)}
+                        <option value={s}>{s === 0 ? 'Off' : `${s} mm`}</option>
+                      {/each}
+                    </select>
+                  </label>
+                </div>
+              </details>
+
+              <details class="sec" data-testid="sec-tool">
+                <summary>
+                  <span class="sec-name">Tool</span>
+                  <span class="sec-val" data-testid="summary-tool">
+                    {toolSummary(tool)}
+                  </span>
+                </summary>
+                <div class="sec-body">
+                  <h5>Thickness profile</h5>
+                  <label for="stations">Stations — one "u thickness" per line (mm along the axis)</label>
+                  <textarea
+                    id="stations"
+                    rows="4"
+                    bind:value={stationsText}
+                    placeholder="0 33&#10;50 13"
+                    data-testid="stations-input"
+                  ></textarea>
+                  <label for="step">Depth step (mm)</label>
+                  <input id="step" bind:value={profileStep} inputmode="decimal" data-testid="step-input" />
+                  <button type="button" onclick={() => saveProfile()} disabled={profileBusy} data-testid="save-profile">
+                    {profileBusy ? 'Saving…' : 'Save profile'}
+                  </button>
+                  {#if profileError}
+                    <p class="error" role="alert">{profileError}</p>
+                  {/if}
+                  {#if depths}
+                    <p class="depths" data-testid="depths">Pocket depths: {depths}</p>
+                  {/if}
+
+                  <details class="sub" data-testid="sec-outline">
+                    <summary>Edit the outline points</summary>
+                    <label for="outline">
+                      Points in millimetres, centred on the tool — JSON or one "x y" per line
+                    </label>
+                    <textarea
+                      id="outline"
+                      rows="4"
+                      bind:value={outlineText}
+                      placeholder="-20 -10&#10;20 -10&#10;20 10&#10;-20 10"
+                      data-testid="outline-input"
+                    ></textarea>
+                    <button type="button" onclick={() => saveOutline()} disabled={generating} data-testid="save-outline">
+                      {generating ? 'Saving…' : 'Save outline'}
+                    </button>
+                    {#if outlineError}
+                      <p class="error" role="alert">{outlineError}</p>
+                    {/if}
+                  </details>
+                </div>
+              </details>
+
+              {#if error}
+                <p class="error" role="alert">{error}</p>
+              {/if}
+            </div>
+
+            <div class="drawer-foot">
+              <button type="submit" class="primary" disabled={generating || tool.outline.length === 0} data-testid="generate-bin">
+                {generating ? 'Generating…' : 'Generate bin'}
+              </button>
+              {#if tool.outline.length === 0}
+                <p class="muted small">Save an outline first.</p>
+              {/if}
+            </div>
+          </form>
         {/if}
-      </span>
-      {#each unplaced as t (t.id)}
-        <button type="button" onclick={() => add(t.id)} disabled={generating} data-testid={`add-tool-${t.id}`}>
-          + {t.name}
-        </button>
-      {/each}
-      {#if placements.length > 0}
-        <button type="button" onclick={fit} disabled={generating} data-testid="fit-grid" title="Fit the grid to the placed tools">
-          Fit grid
-        </button>
-        <button type="button" onclick={newBin} disabled={generating} data-testid="new-bin" title="Discard this board and start a new bin">
-          New bin
-        </button>
-      {/if}
-      <label class="snap-pick">
-        Snap
-        <select bind:value={snapStep} data-testid="snap-step" title="Snap a dropped tool to this step">
-          {#each SNAP_STEPS as s (s)}
-            <option value={s}>{s === 0 ? 'Off' : `${s} mm`}</option>
-          {/each}
-        </select>
-      </label>
-    </div>
+      </aside>
 
-    {#if error}
-      <p class="error" role="alert">{error}</p>
-    {/if}
+      <div class="workspace">
+        <div class="ws-head">
+          <p class="muted tool-line">
+            {tool.name}
+            · measured thickness: {tool.thickness_mm === null ? 'not set' : `${tool.thickness_mm} mm`}
+            {#if box}
+              · outline {box.width.toFixed(1)} × {box.height.toFixed(1)} mm · {tool.outline.length} points
+            {:else}
+              · no outline yet
+            {/if}
+          </p>
+          {#if binResult}
+            <p class="info" data-testid="bin-info">
+              {formatBinInfo(binResult.volume, binResult.triangles, binResult.grid)}
+              {#if !binResult.watertight}· not watertight{/if}
+            </p>
+            <a href={binResult.url} download="bin.stl" data-testid="download-stl">Download STL</a>
+          {/if}
+        </div>
 
-    {#if binResult}
-      <p class="info" data-testid="bin-info">
-        {formatBinInfo(binResult.volume, binResult.triangles, binResult.grid)}
-        {#if !binResult.watertight}· not watertight{/if}
-      </p>
-      <a href={binResult.url} download="bin.stl" data-testid="download-stl">Download STL</a>
-    {/if}
-
-    <div class="split">
-      <div class="pane pane-2d" data-testid="layout-pane">
-        {#if grid && placements.length > 0}
-          <LayoutPlane
-            {grid}
-            {placements}
-            tools={toolMap}
-            {insetMm}
-            {snapStep}
-            busy={generating}
-            onplace={place}
-            onnudge={nudge}
-            onremove={removePlaced}
-          />
-        {:else}
-          <p class="muted placeholder">Generate a bin to lay out its pocket.</p>
-        {/if}
-      </div>
-      <div class="pane pane-3d">
-        <BinViewer url={binResult?.url ?? null} />
+        <div class="split">
+          <div class="pane pane-2d" data-testid="layout-pane">
+            {#if grid && placements.length > 0}
+              <LayoutPlane
+                {grid}
+                {placements}
+                tools={toolMap}
+                {insetMm}
+                {snapStep}
+                busy={generating}
+                onplace={place}
+                onnudge={nudge}
+                onremove={removePlaced}
+              />
+            {:else}
+              <p class="muted placeholder">Generate a bin to lay out its pocket.</p>
+            {/if}
+          </div>
+          <div class="pane pane-3d">
+            <BinViewer url={binResult?.url ?? null} />
+          </div>
+        </div>
       </div>
     </div>
-
-    <details class="outline-edit">
-      <summary>Edit the outline points</summary>
-      <form onsubmit={saveOutline}>
-        <label for="outline">
-          Points in millimetres, centred on the tool — JSON or one "x y" per line
-        </label>
-        <textarea
-          id="outline"
-          rows="5"
-          bind:value={outlineText}
-          placeholder="-20 -10&#10;20 -10&#10;20 10&#10;-20 10"
-          data-testid="outline-input"
-        ></textarea>
-        <button type="submit" disabled={generating} data-testid="save-outline">
-          {generating ? 'Saving…' : 'Save outline'}
-        </button>
-      </form>
-      {#if outlineError}
-        <p class="error" role="alert">{outlineError}</p>
-      {/if}
-    </details>
   {/if}
 </section>
 
 <style>
-  .step {
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 1rem;
-    background: var(--panel);
+  .binview {
+    min-width: 0;
   }
-  h2 {
-    margin: 0 0 0.25rem;
-    font-size: 1.05rem;
-  }
-  h3 {
-    margin: 1rem 0 0.5rem;
-    font-size: 0.9rem;
+  h4 {
+    margin: 0 0 0.4rem;
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
     color: var(--muted);
-    font-weight: 500;
+    font-weight: 600;
+  }
+  h5 {
+    margin: 0.2rem 0 0.1rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+    font-weight: 600;
   }
   .muted {
     color: var(--muted);
-    margin: 0 0 0.75rem;
   }
-  form {
+  .small {
+    font-size: 0.78rem;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 0.75rem;
+    align-items: stretch;
+    min-height: calc(100vh - 120px);
+  }
+  .layout.collapsed {
+    grid-template-columns: 40px minmax(0, 1fr);
+  }
+  .drawer {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    max-width: 460px;
+    overflow: hidden;
+    position: sticky;
+    top: 0.5rem;
+    max-height: calc(100vh - 100px);
+    min-height: calc(100vh - 100px);
+    align-self: start;
   }
-  .row {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 0.5rem;
-  }
-  .row.checks {
+  .drawer-head {
     display: flex;
-    gap: 1rem;
     align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem;
+    padding: 0.5rem 0.6rem;
+    border-bottom: 1px solid var(--line);
+  }
+  .drawer-title {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .drawer-toggle {
+    background: none;
+    border: none;
+    color: var(--muted);
+    padding: 0.1rem 0.3rem;
+    font-size: 0.75rem;
+  }
+  .drawer-toggle:hover {
+    color: var(--text);
+  }
+  .drawer-form {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .drawer-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.4rem 0.65rem 0.75rem;
+    overflow-y: auto;
+    flex: 1;
+    min-height: 0;
+  }
+  .tools-group ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+  .tools-group li button {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    text-align: left;
+    font-size: 0.82rem;
+    padding: 0.25rem 0.5rem;
+  }
+  .tools-group li button.active {
+    border-color: var(--accent);
+  }
+  .sec {
+    border-top: 1px solid var(--line);
+    padding: 0.45rem 0 0.2rem;
+  }
+  .sec summary {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    cursor: pointer;
+    list-style: none;
+  }
+  .sec summary::-webkit-details-marker {
+    display: none;
+  }
+  .sec summary::before {
+    content: '▸';
+    color: var(--muted);
+    font-size: 0.7rem;
+  }
+  .sec[open] summary::before {
+    content: '▾';
+  }
+  .sec-name {
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .sec-val {
+    margin-left: auto;
+    color: var(--muted);
+    font-family: ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.72rem;
+    text-align: right;
+  }
+  .sec-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding-top: 0.45rem;
+  }
+  .sec-body input {
+    width: 100%;
+  }
+  .readout {
+    margin: 0.1rem 0 0.2rem;
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .chips {
+    display: flex;
+    gap: 0.3rem;
+    flex-wrap: wrap;
+    margin: 0.05rem 0 0.35rem;
+  }
+  .chip {
+    font-size: 0.74rem;
+    padding: 0.15rem 0.5rem;
+  }
+  .chip.on {
+    border-color: var(--accent);
+    color: var(--accent);
   }
   .check {
     display: flex;
@@ -600,34 +934,19 @@
   .check input {
     width: auto;
   }
-  textarea {
+  .drawer-body textarea {
     font-family: ui-monospace, monospace;
     resize: vertical;
+    width: 100%;
   }
-  .error {
-    color: var(--danger);
+  .placed-count {
+    font-size: 0.78rem;
+    margin: 0.1rem 0;
   }
-  .info {
-    color: var(--accent);
-    font-variant-numeric: tabular-nums;
-    margin: 0.75rem 0 0.25rem;
-  }
-  a {
-    color: var(--accent);
-  }
-  .board-bar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    align-items: center;
-    margin-top: 0.75rem;
-  }
-  .board-bar .placed-count {
-    margin: 0;
-  }
-  .board-bar button {
-    font-size: 0.8rem;
-    padding: 0.25rem 0.55rem;
+  .sec-body > button {
+    align-self: flex-start;
+    font-size: 0.78rem;
+    padding: 0.25rem 0.6rem;
   }
   .snap-pick {
     display: flex;
@@ -635,41 +954,102 @@
     gap: 0.35rem;
     font-size: 0.8rem;
     color: var(--muted);
-    margin: 0;
+    margin: 0.1rem 0 0;
   }
   .snap-pick select {
     font-size: 0.75rem;
     padding: 0.15rem 0.3rem;
     width: auto;
   }
+  .sub {
+    margin-top: 0.5rem;
+    border-top: 1px dashed var(--line);
+    padding-top: 0.4rem;
+  }
+  .sub summary {
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 0.8rem;
+    margin-bottom: 0.35rem;
+  }
+  .sub textarea,
+  .sub button {
+    margin-top: 0.25rem;
+  }
+  .drawer-foot {
+    border-top: 1px solid var(--line);
+    padding: 0.6rem 0.65rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+  .drawer-foot button {
+    width: 100%;
+  }
+  .primary:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .error {
+    color: var(--danger);
+    margin: 0.2rem 0 0;
+    font-size: 0.8rem;
+  }
+  .depths {
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.78rem;
+    margin: 0.15rem 0 0;
+  }
+  .workspace {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-height: 0;
+  }
+  .ws-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.75rem;
+  }
+  .tool-line {
+    margin: 0;
+    font-size: 0.85rem;
+  }
+  .info {
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+    margin: 0;
+    font-size: 0.85rem;
+  }
+  .ws-head a {
+    color: var(--accent);
+    font-size: 0.85rem;
+  }
   .split {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 0.75rem;
-    margin-top: 0.75rem;
     align-items: stretch;
+    flex: 1;
+    min-height: 0;
   }
   .pane {
     min-width: 0;
-    height: 420px;
+    min-height: 460px;
   }
   .placeholder {
     margin: 0;
   }
   @media (max-width: 900px) {
+    .layout,
+    .layout.collapsed {
+      grid-template-columns: 1fr;
+    }
     .split {
       grid-template-columns: 1fr;
     }
-  }
-  .outline-edit {
-    margin-top: 1.25rem;
-    border-top: 1px solid var(--line);
-    padding-top: 0.75rem;
-  }
-  .outline-edit summary {
-    cursor: pointer;
-    color: var(--muted);
-    font-size: 0.85rem;
-    margin-bottom: 0.5rem;
   }
 </style>
