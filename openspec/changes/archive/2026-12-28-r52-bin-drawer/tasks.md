@@ -31,5 +31,5 @@
 | Browser: tool switch | click `Wera 26 RA-R` in the drawer | tool line reads Wera, outline 40.4 × 201.8 mm · 146 points; active row Wera |
 | Browser: profile in drawer | open Tool, stations `0 33`/`50 13`, Save profile | `Pocket depths: 33.0 / 23.0 mm`; summary `2 stations`; outline editor nested and open |
 | Gate | `nix flake check --keep-going` | pending |
-| Archive | `nix run .#openspec -- archive r52-bin-drawer --yes` | pending |
-| Specs after archive | `nix run .#openspec -- validate --all --strict` | pending |
+| Archive | `nix run .#openspec -- archive r52-bin-drawer --yes` | `Totals: + 2, ~ 1, - 0` → archived as `2026-12-28-r52-bin-drawer` |
+| Specs after archive | `nix run .#openspec -- validate --all --strict` | 13 specs passed, 1 failed: the unrelated open change `r50-plumb-trace` (empty delta, present before this change) |
