@@ -200,6 +200,14 @@ export async function purgeTool(id: number): Promise<void> {
   if (!res.ok) throw new Error(await failure(res));
 }
 
+/** Rename a stored tool; the answer is the whole tool with its new name. */
+export function renameTool(id: number, name: string): Promise<Tool> {
+  return request<Tool>(`/api/tools/${id}/name`, {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  });
+}
+
 /** Permanently delete every trashed tool; answers how many were purged. */
 export async function emptyTrash(): Promise<number> {
   const out = await request<{ purged: number }>('/api/tools/trash/empty', { method: 'POST' });

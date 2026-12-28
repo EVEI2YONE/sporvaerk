@@ -1,6 +1,7 @@
 // The home page's pure helpers: the trace summary, the size label, the card meta line,
-// the relative time and the name filter. The uploader itself has no stage machine any more:
-// a drop uploads the photo, and the trace starts only after the scale is confirmed.
+// the relative time, the name filter and the inline-rename rule. The uploader itself has no
+// stage machine any more: a drop uploads the photo, and the trace starts only after the
+// scale is confirmed.
 import type { Traced } from './api';
 
 /** The one-line summary of what a finished trace found, for the toast and the card. */
@@ -72,4 +73,15 @@ export function nextToolName(tools: { name: string }[]): string {
 /** The trash control's label: plain "Trash" while empty, "Trash (n)" once something waits there. */
 export function trashLabel(count: number): string {
   return count > 0 ? `Trash (${count})` : 'Trash';
+}
+
+/** Trim a name draft; inner spacing is kept as typed. */
+export function cleanName(draft: string): string {
+  return draft.trim();
+}
+
+/** Whether a draft should be posted: non-empty after trimming and different from the name it replaces. */
+export function shouldRename(current: string, draft: string): boolean {
+  const next = cleanName(draft);
+  return next !== '' && next !== current;
 }

@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import type { Tool } from '../lib/api';
-  import { filterTools, toolCardMeta, trashLabel } from '../lib/home';
+  import { cleanName, filterTools, shouldRename, toolCardMeta, trashLabel } from '../lib/home';
   import Icon from './Icon.svelte';
   import ToolThumb from './ToolThumb.svelte';
 
@@ -16,6 +17,7 @@
     onrestore,
     onpurge,
     onemptied,
+    onrename,
     onresume,
   }: {
     tools: Tool[];
@@ -31,6 +33,7 @@
     onrestore?: (id: number) => void;
     onpurge?: (id: number) => void;
     onemptied?: () => void;
+    onrename?: (id: number, name: string) => void;
     onresume?: () => void;
   } = $props();
 
@@ -42,6 +45,10 @@
   // permanent action.
   let showTrash = $state(false);
   let confirmingEmpty = $state(false);
+  // One card's name at a time is an editable field: the draft lives here, not on the tool.
+  let editingId = $state<number | null>(null);
+  let draft = $state('');
+  let nameEl = $state<HTMLInputElement | undefined>();
 
   const visible = $derived.by(() => {
     const list = filterTools(tools, query);
@@ -53,6 +60,28 @@
     const file = input.files?.[0];
     if (file) onfile(file);
     input.value = '';
+  }
+
+  /**
+   * One click on a card's name turns it into a field holding the current name, focused and
+   * selected. The field sits above the card's open button, so its clicks and keys never open
+   * the tool; Enter commits, Escape cancels, and leaving the field commits by the same rule.
+   */
+  async function startRename(tool: Tool) {
+    editingId = tool.id;
+    draft = tool.name;
+    await tick();
+    nameEl?.focus();
+    nameEl?.select();
+  }
+
+  /** Close the field; post the trimmed name only when it is non-empty and differs from the old one. */
+  function commitRename(tool: Tool) {
+    if (editingId !== tool.id) return;
+    editingId = null;
+    if (onrename && shouldRename(tool.name, draft)) {
+      onrename(tool.id, cleanName(draft));
+    }
   }
 
   function drop(event: DragEvent) {
@@ -268,13 +297,46 @@
         <ul class="cards">
           {#each visible as tool (tool.id)}
             <li class="card">
-              <button class="card-body" onclick={() => onopen(tool.id)} data-testid="tool-card">
+              <div class="card-body">
+                <button
+                  type="button"
+                  class="card-open"
+                  onclick={() => onopen(tool.id)}
+                  aria-label="Open {tool.name}"
+                  data-testid="tool-card"
+                ></button>
                 <span class="thumb"><ToolThumb points={tool.outline} /></span>
                 <span class="body">
-                  <span class="title">{tool.name}</span>
+                  {#if editingId === tool.id}
+                    <input
+                      class="name-input"
+                      bind:this={nameEl}
+                      bind:value={draft}
+                      aria-label="Tool name"
+                      data-testid="rename-input-{tool.id}"
+                      onkeydown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          commitRename(tool);
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          editingId = null;
+                        }
+                      }}
+                      onblur={() => commitRename(tool)}
+                    />
+                  {:else}
+                    <button
+                      type="button"
+                      class="card-name"
+                      title="Click to rename"
+                      onclick={() => startRename(tool)}
+                      data-testid="name-{tool.id}">{tool.name}</button
+                    >
+                  {/if}
                   <span class="meta">{toolCardMeta(tool)}</span>
                 </span>
-              </button>
+              </div>
               {#if ontrash}
                 <button
                   type="button"
@@ -486,6 +548,7 @@
     border-radius: 12px;
   }
   .card-body {
+    position: relative;
     width: 100%;
     display: flex;
     flex-direction: column;
@@ -496,9 +559,69 @@
     border: 1px solid var(--glass-b);
     border-radius: 12px;
   }
-  button.card-body:hover {
+  .card-body:hover {
     background: var(--glass-hover);
     border-color: var(--accent);
+  }
+  /* The card's open target is one transparent button covering the whole card; the content
+     layer above it lets clicks through, and the name is the one thing that takes its own. */
+  .card-open {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: 12px;
+    cursor: pointer;
+  }
+  .card-open:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .card-body > .thumb,
+  .card-body > .body {
+    position: relative;
+    z-index: 2;
+    pointer-events: none;
+  }
+  /* The name is its own target: one click edits it instead of opening the bin. */
+  .card-name {
+    position: relative;
+    z-index: 3;
+    pointer-events: auto;
+    display: block;
+    width: 100%;
+    padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    text-align: left;
+    font: inherit;
+    font-weight: 600;
+    font-size: 0.84rem;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: text;
+  }
+  .card-name:hover,
+  .card-name:focus-visible {
+    color: var(--accent);
+  }
+  .name-input {
+    position: relative;
+    z-index: 3;
+    pointer-events: auto;
+    width: 100%;
+    padding: 0.05rem 0.25rem;
+    font-size: 0.84rem;
+    font-weight: 600;
+    background: var(--inset);
+    color: var(--text);
+    border: 1px solid var(--accent);
+    border-radius: 4px;
   }
   /* The destructive secondary: quiet at rest, --danger on hover and focus, never competing
      with the card's open target. */
@@ -506,6 +629,7 @@
     position: absolute;
     top: 0.4rem;
     right: 0.4rem;
+    z-index: 4;
     width: 28px;
     height: 28px;
     display: grid;

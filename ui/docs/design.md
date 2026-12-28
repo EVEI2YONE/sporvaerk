@@ -12,13 +12,14 @@ an endpoint rather than the UI growing a second implementation.
 
 ```
 App.svelte              the shell: header (brand, ← Back, Home · Trace · Bin stops), the trace view or the bin view with its library
-  HomeStep.svelte        the photo uploader, the tool library (per-card trash) and the trash panel
+  HomeStep.svelte        the photo uploader, the tool library (per-card name rename and trash)
+                         and the trash panel
   TraceStep.svelte       the trace workbench: canvas over the photo/result, inspector sections Scale/Trace/Outline
   BinStep.svelte         the bin view: options form, then the 2D layout plane beside the 3D view
   LayoutPlane.svelte     the 2D plane: grid, placed pockets, drag and quarter-turn handles
   BinViewer.svelte       the 3D view of a generated STL (Threlte + three's STLLoader)
   ToolDetail.svelte      a tool's stations and the profile form; emits the updated tool
-lib/api.ts              fetch wrappers: listTools, createTool, setThicknessProfile, the trace calls, the stored bins (listBins, createBin, updateBin, deleteBin), the trash (listTrashed, trashTool, restoreTool, purgeTool, emptyTrash)
+lib/api.ts              fetch wrappers: listTools, createTool, renameTool, setThicknessProfile, the trace calls, the stored bins (listBins, createBin, updateBin, deleteBin), the trash (listTrashed, trashTool, restoreTool, purgeTool, emptyTrash)
 lib/nav.ts              pure view navigation: the trail (pushTrail, backFrom), the Back label, the Home · Trace · Bin stops
 lib/zoom.ts             pure zoom/pan and content-box pointer mapping
 lib/layout.ts           pure 2D layout geometry: grid/inset/placements headers, placed points, turns, clamp, drag

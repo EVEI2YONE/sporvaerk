@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Traced, TracedOutline } from './api';
-import { filterTools, nextToolName, sizeLabel, toolCardMeta, traceSummary, whenLabel, trashLabel } from './home';
+import { filterTools, nextToolName, sizeLabel, toolCardMeta, traceSummary, whenLabel, trashLabel, cleanName, shouldRename } from './home';
 
 const ring = (w: number, h: number, pts: number): TracedOutline => ({
   points: Array.from({ length: pts }, (_, i) => ({ x: (i % 2) * w, y: (i % 2) * h })),
@@ -89,5 +89,24 @@ describe('trashLabel', () => {
     expect(trashLabel(0)).toBe('Trash');
     expect(trashLabel(1)).toBe('Trash (1)');
     expect(trashLabel(3)).toBe('Trash (3)');
+  });
+});
+
+describe('cleanName', () => {
+  it('trims a name draft and keeps inner spacing', () => {
+    expect(cleanName('  tool 1  ')).toBe('tool 1');
+    expect(cleanName('Bahco  2101')).toBe('Bahco  2101');
+    expect(cleanName('   ')).toBe('');
+    expect(cleanName('')).toBe('');
+  });
+});
+
+describe('shouldRename', () => {
+  it('is true only for a non-empty name that differs from the current one', () => {
+    expect(shouldRename('tool 1', '  tool 2 ')).toBe(true);
+    expect(shouldRename('tool 1', 'tool 1')).toBe(false);
+    expect(shouldRename('tool 1', '  tool 1  ')).toBe(false);
+    expect(shouldRename('tool 1', '   ')).toBe(false);
+    expect(shouldRename('tool 1', '')).toBe(false);
   });
 });

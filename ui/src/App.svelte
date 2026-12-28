@@ -9,6 +9,7 @@
     listTrashed,
     maskPreviewUrl,
     purgeTool,
+    renameTool,
     restoreTool,
     trashTool,
     saveTraceOutline,
@@ -123,6 +124,16 @@
     try {
       await restoreTool(id);
       await refresh();
+    } catch (e) {
+      libraryError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  /** Rename a tool; the answer is the whole tool, so the library and the aside follow. */
+  async function onrename(id: number, name: string) {
+    try {
+      const tool = await renameTool(id, name);
+      upsert(tool);
     } catch (e) {
       libraryError = e instanceof Error ? e.message : String(e);
     }
@@ -381,6 +392,7 @@
     {onrestore}
     {onpurge}
     {onemptied}
+    {onrename}
     onresume={() => navigate('trace')}
   />
 {:else}

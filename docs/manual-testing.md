@@ -22,9 +22,13 @@ nix run .#serve -- --port 8787 --db "$db"
 
 `nix run .#serve` passes `--port`, `--db` and `--ui-dir` through: the last one points at the
 built SPA. Open http://127.0.0.1:8787/ — the tool library and the bin panel are there.
-Each tool card carries a trash button in its top-right corner (muted at rest, `--danger` on
-hover, a sibling of the card's open target so it never opens the bin). It moves the tool to
-the trash: the card leaves the library, the bar shows **Trash (n)**, and the tool's stored bins
+Each tool card opens its bin when you click the thumbnail or the meta line. Two things on the
+card differ: **click the name** and it becomes a focused text field holding the current name,
+with the text selected — type, then **Enter** commits (blanks and unchanged names close by
+themselves and post nothing), **Escape** cancels, and clicking away commits by the same rule;
+**click the trash button** in the top-right corner (muted at rest, `--danger` on hover) to
+move the tool to the trash without opening the bin — the card leaves the library, the bar
+shows **Trash (n)**, and the tool's stored bins
 keep their placements so a restore brings the layout back whole. **Trash (n)** opens the trash
 panel: each card offers **Restore** and **Delete forever**, and **Empty trash** asks once inline
 (**Delete forever** / **Cancel**) because it is permanent — purging a tool prunes its stored
@@ -247,6 +251,8 @@ The response headers carry the grid and each tool's quarter turn (`x-sporvaerk-r
 
 `GET /health` → `{"status":"ok","tools":3}`.
 
+The rename route: `POST /api/tools/{id}/name` with `{"name":"…"}` trims the name and answers
+200 with the updated tool (blank name 409, unknown id 404; a trashed tool renames too).
 The trash routes: `POST /api/tools/{id}/trash` and `POST /api/tools/{id}/restore` (204; an
 unknown id is 404), `GET /api/tools?trash=1` (the trashed tools), `POST
 /api/tools/trash/empty` → `{"purged":n}`, and `DELETE /api/tools/{id}` as the purge (the hard

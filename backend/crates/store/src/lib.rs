@@ -381,6 +381,19 @@ impl Store {
         Ok(())
     }
 
+    /// Change a tool's name in place (trimmed by the caller). A missing id is NotFound; a
+    /// trashed tool is renamed too, its row is still there.
+    pub fn rename_tool(&mut self, id: i64, name: &str) -> Result<Tool, StoreError> {
+        let n = self.conn.execute(
+            "UPDATE tools SET name = ?1 WHERE id = ?2",
+            rusqlite::params![name, id],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(id));
+        }
+        self.get_tool(id)
+    }
+
     /// Read one tool and its stations, ordered along the profile axis.
     pub fn get_tool(&self, id: i64) -> Result<Tool, StoreError> {
         let mut tool = self
@@ -1243,6 +1256,35 @@ mod tests {
         assert!(store.trash_tool(tool.id).unwrap());
         assert_eq!(store.list_trashed().unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_tool_name_can_be_changed() {
+        let mut store = Store::open_in_memory().unwrap();
+        let tool = store.create_tool("old", None, &[], &[]).unwrap();
+        let renamed = store.rename_tool(tool.id, "new").unwrap();
+        assert_eq!(renamed.id, tool.id);
+        assert_eq!(renamed.name, "new");
+        assert_eq!(store.get_tool(tool.id).unwrap().name, "new");
+        assert_eq!(store.list_tools().unwrap()[0].name, "new");
+    }
+
+    #[test]
+    fn renaming_a_missing_tool_is_not_found() {
+        let mut store = Store::open_in_memory().unwrap();
+        assert!(matches!(
+            store.rename_tool(9999, "x"),
+            Err(StoreError::NotFound(9999))
+        ));
+    }
+
+    #[test]
+    fn a_trashed_tool_can_still_be_renamed() {
+        let mut store = Store::open_in_memory().unwrap();
+        let tool = store.create_tool("old", None, &[], &[]).unwrap();
+        assert!(store.trash_tool(tool.id).unwrap());
+        assert_eq!(store.rename_tool(tool.id, "new").unwrap().name, "new");
+        assert_eq!(store.list_trashed().unwrap()[0].name, "new");
     }
 
     #[test]

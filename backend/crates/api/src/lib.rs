@@ -359,6 +359,30 @@ async fn set_outline(
     Ok(Json(store.get_tool(id)?))
 }
 
+/// The body of `POST /api/tools/{id}/name`: the new name, trimmed before storing.
+#[derive(Deserialize)]
+pub struct SetName {
+    pub name: String,
+}
+
+/// Rename a tool. A blank name is refused like a create with one; a missing tool is 404.
+async fn rename_tool(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(body): Json<SetName>,
+) -> Result<Json<sporvaerk_store::Tool>, ApiError> {
+    let name = body.name.trim();
+    if name.is_empty() {
+        return Err(ApiError::Conflict("name must not be empty".into()));
+    }
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
+    let tool = store.rename_tool(id, name)?;
+    Ok(Json(tool))
+}
+
 /// Build a bin for one stored tool: auto-size the grid from the tool's outline and fit
 /// clearance, centre the tool in it, grow the pocket by the clearance, carry the tool's
 /// depth and thickness profile, and return the binary STL with what was proven about it.
@@ -1105,6 +1129,7 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/tools/{id}", get(get_tool).delete(delete_tool))
         .route("/api/tools/{id}/trash", post(trash_tool))
         .route("/api/tools/{id}/restore", post(restore_tool))
+        .route("/api/tools/{id}/name", post(rename_tool))
         .route("/api/tools/{id}/thickness-profile", post(set_profile))
         .route("/api/tools/{id}/outline", post(set_outline))
         .route("/api/bins/generate", post(generate_bin))
@@ -1483,6 +1508,51 @@ mod tests {
             let (status, _) = send(&app, "POST", uri, None).await;
             assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_tool_is_renamed_over_http() {
+        let app = app();
+        let (_, created) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({ "name": "old" })),
+        )
+        .await;
+        let id = created["id"].as_i64().unwrap();
+
+        let (status, json) = send(
+            &app,
+            "POST",
+            &format!("/api/tools/{id}/name"),
+            Some(serde_json::json!({ "name": "  new name  " })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["name"], "new name");
+        assert_eq!(json["id"], id);
+
+        let (_, list) = send(&app, "GET", "/api/tools", None).await;
+        assert_eq!(list[0]["name"], "new name");
+
+        // a blank name is refused, a missing tool is 404
+        let (status, _) = send(
+            &app,
+            "POST",
+            &format!("/api/tools/{id}/name"),
+            Some(serde_json::json!({ "name": "   " })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        let (status, _) = send(
+            &app,
+            "POST",
+            "/api/tools/9999/name",
+            Some(serde_json::json!({ "name": "x" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
