@@ -100,11 +100,10 @@
     applyView('home');
   }
 
-  // The canvas mounts after the geometry resolves; fit once both exist.
-  let fitted = $state(false);
+  // Fit once the canvas and geometry exist, and again when the model's size changes.
   $effect(() => {
-    if (!fitted && camera && controls && geometry) {
-      fitted = true;
+    if (camera && controls && geometry && camera.userData.radius !== radius) {
+      camera.userData.radius = radius;
       fit();
     }
   });
