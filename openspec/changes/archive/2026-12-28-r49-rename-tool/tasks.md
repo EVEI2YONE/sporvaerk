@@ -35,5 +35,6 @@
 | Browser: open vs rename | 5173 | thumb and meta open the bin (`← Back to home`); name opens the field, bin closed |
 | Browser: trash | 5173 | probe card leaves the library → `Trash (2)`, then purged |
 | Gate | `nix flake check --keep-going` | `running 12 flake checks` → `all checks passed!` (treefmt, pre-commit, clippy, fmt, backend-tests, ui-tests, ui-build, openspec, devshell-hook, pins, backend-smoke) |
-| Specs after archive | `nix run .#openspec -- validate --all --strict` | 14 passed, 0 failed (14 items) |
+| Specs at the gate | `nix log .#checks.x86_64-linux.openspec` | 14 passed, 0 failed (14 items: 12 specs + m7a + the open r49 change) |
+| Specs after archive | `nix run .#openspec -- validate --all --strict` | 13 passed, 0 failed (13 items: 12 specs + m7a) |
 | Bundle | `ui/dist` rebuilt, 8787 restarted | carries `rename-input-`, `Click to rename` |
