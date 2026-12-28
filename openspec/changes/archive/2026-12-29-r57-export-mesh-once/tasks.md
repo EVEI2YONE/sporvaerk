@@ -26,3 +26,4 @@
 | Timing after | release probe | `export()` 1.24–1.30 ms vs two-call path 2.37–2.39 ms (1.13 ms saved); 850284-byte STL both, watertight true |
 | Gate | `nix flake check --keep-going` | `all checks passed!` |
 | Archive | `nix run .#openspec -- archive r57-export-mesh-once --yes` | `Task status: complete`, archived as `2026-12-29-r57-export-mesh-once` (skip_specs, no delta) |
+| Live endpoint | `curl -w "%{time_total}" /api/bins/layout` ×5 on the rebuilt release binary | 0.058–0.066 s, same headers (563686.3841 mm³, 17948 tris, watertight true), same 897484-byte STL |
