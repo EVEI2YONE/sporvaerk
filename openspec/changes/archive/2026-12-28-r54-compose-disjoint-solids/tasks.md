@@ -25,5 +25,6 @@
 | Whole workspace | `cargo test` (release via nix develop) | 46 + 34 + 45 + 28 + 22 passed; 0 failed |
 | Lints | `cargo clippy --all-targets` | clean, no warnings in geom |
 | Timing after | release probe perfprobe6 | 3×5×4 magnets+lip 74.1 ms (was 185.4), 17 004 tris, vol 713336.5848, watertight; lip-only 49.1 ms (was 69.0) |
-| Gate | `nix flake check --keep-going` | pending |
-| Archive | `nix run .#openspec -- archive r54-compose-disjoint-solids --yes` | pending |
+| Gate | `nix flake check --keep-going` | `all checks passed!` (rebuilt sporvaerk, clippy, fmt, test, openspec-validate, backend-smoke) |
+| Archive | `nix run .#openspec -- archive r54-compose-disjoint-solids --yes` | `+ 1 added`, `Totals: + 1, ~ 0, - 0`; archived as `2026-12-28-r54-compose-disjoint-solids` |
+| Specs after archive | `nix run .#openspec -- validate --all --strict` | 13 passed, 1 failed (14 items): spec/geometry valid; the unrelated open change `r50-plumb-trace` (empty delta, present before this change) |
