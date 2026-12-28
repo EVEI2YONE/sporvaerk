@@ -26,6 +26,12 @@ pub const LIP_D2: f64 = 0.7;
 pub const LIP_D3: f64 = 1.2;
 pub const LIP_D4: f64 = LIP_D0 + LIP_D2;
 
+/// Magnet hole centres sit this far from the cell centre along each axis, mm.
+const MAGNET_OFFSET: f64 = 13.0;
+/// The widest magnet hole that keeps a 1 mm wall inside the bottom face of a cell's foot.
+pub const MAX_MAGNET_DIAMETER: f64 =
+    2.0 * ((GF_GRID - 0.5) / 2.0 - BASE_H_TOP - BASE_H_BOT - MAGNET_OFFSET - 1.0);
+
 /// The deepest pocket a bin of this height takes: the wall top less the base and a 2 mm floor.
 pub fn max_pocket_depth(height_units: f64) -> f64 {
     height_units * GF_HEIGHT_UNIT - GF_BASE_HEIGHT - 2.0
@@ -213,7 +219,8 @@ pub fn make_magnet_holes(spec: &BinSpec) -> Manifold {
             if !y_full.iter().any(|(fy, _)| (cy - fy).abs() < 0.01) {
                 continue;
             }
-            for (dx, dy) in [(-13.0, -13.0), (13.0, -13.0), (13.0, 13.0), (-13.0, 13.0)] {
+            let o = MAGNET_OFFSET;
+            for (dx, dy) in [(-o, -o), (o, -o), (o, o), (-o, o)] {
                 holes.push(mag.clone().translate(Vec3::new(cx + dx, cy + dy, 0.0)));
             }
         }

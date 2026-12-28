@@ -412,8 +412,14 @@ fn size_ok(v: f64, max: f64) -> bool {
 
 fn check_cuts<'a>(cuts: impl IntoIterator<Item = &'a sporvaerk_core::Cut>) -> Result<(), ApiError> {
     let ok = |v| size_ok(v, MAX_SIZE_MM);
-    let mut cuts = cuts.into_iter();
-    let ok = cuts.all(|c| ok(c.radius) && c.width.is_none_or(ok) && c.height.is_none_or(ok));
+    use sporvaerk_core::CutShape::{Circle, Cylinder, Square};
+    let ok = cuts.into_iter().all(|c| match c.shape {
+        Circle | Cylinder | Square => ok(c.radius),
+        // a missing side is cut as twice the radius
+        _ => [c.width, c.height]
+            .iter()
+            .all(|v| ok(v.unwrap_or(2.0 * c.radius))),
+    });
     require(ok, "a notch radius, width or height is out of range")
 }
 
@@ -449,7 +455,6 @@ async fn bin_for_tool(
     };
     check_height(spec.height_units)?;
     check_clearance(opts.clearance)?;
-    require(grid_fits(spec.grid_x, spec.grid_y), "the grid is too large")?;
 
     // auto-size from the outline's bounding box
     let clearance = opts.clearance.unwrap_or(1.0);
@@ -458,11 +463,6 @@ async fn bin_for_tool(
     if auto {
         let (min_x, max_x, min_y, max_y) = outline_bounds(&tool.outline);
         let (gx, gy) = auto_size(max_x - min_x, max_y - min_y, inset, clearance, false);
-        if !grid_fits(gx, gy) {
-            return Err(ApiError::Conflict(format!(
-                "the tool needs a {gx}x{gy} grid, larger than the generator supports"
-            )));
-        }
         if opts.grid_x.is_none() {
             spec.grid_x = gx;
         }
@@ -470,6 +470,7 @@ async fn bin_for_tool(
             spec.grid_y = gy;
         }
     }
+    require(grid_fits(spec.grid_x, spec.grid_y), "the grid is too large")?;
 
     let depth_override = effective_depth_override(None, tool.thickness_mm);
     let stations: Vec<sporvaerk_core::ThicknessStation> = tool
@@ -1144,9 +1145,11 @@ async fn generate_bin(Json(body): Json<GenerateBin>) -> Result<Response, ApiErro
     }
     let spec = &body.spec;
     require(grid_fits(spec.grid_x, spec.grid_y), "the grid is too large")?;
-    // a magnet hole stays inside its quarter of the cell and inside the base
-    let magnets_ok = size_ok(spec.magnet_diameter, sporvaerk_geom::shell::GF_GRID / 2.0)
-        && size_ok(spec.magnet_depth, sporvaerk_geom::shell::GF_BASE_HEIGHT);
+    // a magnet hole stays inside the foot's bottom face and inside the base
+    let magnets_ok = size_ok(
+        spec.magnet_diameter,
+        sporvaerk_geom::shell::MAX_MAGNET_DIAMETER,
+    ) && size_ok(spec.magnet_depth, sporvaerk_geom::shell::GF_BASE_HEIGHT);
     require(
         !spec.magnets || magnets_ok,
         "the magnet size is out of range",
@@ -1880,6 +1883,54 @@ mod tests {
         let id = create_outlined(&app, "a", 40.0, 20.0).await;
         let uri = format!("/api/tools/{id}/bin?clearance=-1");
         assert_eq!(send(&app, "POST", &uri, None).await.0, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn a_fixed_and_an_inferred_axis_share_the_cell_cap() {
+        let app = app();
+        let id = create_outlined(&app, "a", 20.0, 180.0).await;
+        let uri = format!("/api/tools/{id}/bin?grid_x=25");
+        assert_eq!(send(&app, "POST", &uri, None).await.0, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn a_fixed_axis_overrides_an_oversized_estimate() {
+        // inferred 11x11 is over the cell cap, the resolved 1x11 is not
+        let app = app();
+        let id = create_outlined(&app, "a", 430.0, 430.0).await;
+        let req = Request::builder()
+            .method("POST")
+            .uri(format!("/api/tools/{id}/bin?grid_x=1"));
+        let res = app.oneshot(req.body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_magnet_hole_stays_inside_the_foot() {
+        let body = serde_json::json!({
+            "grid_x": 1, "grid_y": 1, "height_units": 4, "magnet_diameter": 8
+        });
+        let (status, _) = send(&app(), "POST", "/api/bins/generate", Some(body)).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(BinSpec::default().magnet_diameter <= sporvaerk_geom::shell::MAX_MAGNET_DIAMETER);
+    }
+
+    #[tokio::test]
+    async fn a_rectangle_notch_needs_no_radius() {
+        let body = serde_json::json!({ "name": "a", "thickness_mm": null, "finger_holes": [
+            { "x": 0, "y": 0, "radius": 0, "shape": "rectangle", "width": 10, "height": 20 }
+        ] });
+        let (status, _) = send(&app(), "POST", "/api/tools", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+
+    #[tokio::test]
+    async fn an_omitted_notch_side_is_checked_as_twice_the_radius() {
+        let body = serde_json::json!({ "name": "a", "thickness_mm": null, "finger_holes": [
+            { "x": 0, "y": 0, "radius": 600, "shape": "rectangle", "height": 20 }
+        ] });
+        let (status, _) = send(&app(), "POST", "/api/tools", Some(body)).await;
+        assert_eq!(status, StatusCode::CONFLICT);
     }
 
     #[tokio::test]
