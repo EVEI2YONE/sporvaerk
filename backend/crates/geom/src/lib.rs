@@ -464,6 +464,49 @@ mod tests {
         );
         assert!(shell_composed.get_mesh_gl64(-1).is_watertight());
     }
+
+    #[test]
+    fn the_base_deck_is_the_same_solid_either_way() {
+        // 3x5 full cells: the memoised deck must equal a deck built fresh per cell.
+        use crate::shell::{GF_GRID, base_cell_layout, base_deck};
+        let spec = BinSpec {
+            grid_x: 3.0,
+            grid_y: 5.0,
+            height_units: 4.0,
+            magnets: true,
+            stacking_lip: true,
+            cutout_depth: 20.0,
+            ..BinSpec::default()
+        };
+        let x = base_cell_layout(spec.grid_x, GF_GRID);
+        let y = base_cell_layout(spec.grid_y, GF_GRID);
+        let memo = base_deck(&x, &y);
+        let mut fresh = Vec::new();
+        for (cy, ch) in &y {
+            for (cx, cw) in &x {
+                fresh.push(
+                    crate::shell::base_unit(cw - 0.5, ch - 0.5).translate(Vec3::new(*cx, *cy, 0.0)),
+                );
+            }
+        }
+        let reference = Manifold::compose(&fresh);
+        assert_eq!(memo.num_tri(), reference.num_tri(), "deck triangles");
+        assert_close(memo.volume(), reference.volume(), 1e-6, "deck volume");
+
+        // A fractional grid (2.5 wide) ends in a half-width cell: its own bucket, not the
+        // full-size unit — a wrong reuse would widen the deck to 105 mm and overlap.
+        let xf = base_cell_layout(2.5, GF_GRID);
+        let yf = base_cell_layout(2.0, GF_GRID);
+        assert_eq!(xf.len(), 3, "two full cells and a half cell");
+        let deck = base_deck(&xf, &yf);
+        let b = deck.bounding_box();
+        assert_close(b.max.x, 52.25, 1e-6, "fractional deck max x");
+        assert_close(b.min.x, -52.25, 1e-6, "fractional deck min x");
+        assert!(deck.get_mesh_gl64(-1).is_watertight());
+        // and the fractional deck is smaller than a full 3x2 deck over the same 2 cells
+        let full = base_deck(&base_cell_layout(3.0, GF_GRID), &yf);
+        assert!(deck.volume() < full.volume(), "partial cell is narrower");
+    }
 }
 
 #[cfg(test)]
