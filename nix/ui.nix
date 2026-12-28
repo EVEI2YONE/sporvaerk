@@ -140,7 +140,7 @@ in
 
       installPhase = ''
         mkdir -p $out
-        echo "PASS vitest: parseStations, formatDepths, parseOutline, outlineBox, formatBinInfo, orderCorners, outlinePaths, viewPosition, fitDistance, orbitLimits, gridFor, traceSummary, sizeLabel, toolCardMeta, whenLabel, filterTools, scaleSummary, traceSummaryLine, outlineSummary, outlineActionRow, showCandidatePicker, scaleViewLabel, chordLabel, ariaShortcut, midpoints, pressTarget, editCursor, pushTrail, backFrom, backLabel, stopLabel, viewStops, backTargetFor, trashLabel, cleanName, shouldRename, parseGrid, placedPoints, clampPlacements, parsePlacements, gridFor, addPlacement, snapPlacement, nudgePlacement, sameBoard, binBody, edgeOverlay, dimensionsSummary, activeClearancePreset; svelte-check clean" > $out/result
+        echo "PASS vitest: parseStations, formatDepths, parseOutline, outlineBox, formatBinInfo, orderCorners, outlinePaths, viewPosition, fitDistance, orbitLimits, gridFor, traceSummary, sizeLabel, toolCardMeta, whenLabel, filterTools, scaleSummary, traceSummaryLine, outlineSummary, outlineActionRow, showCandidatePicker, scaleViewLabel, chordLabel, ariaShortcut, midpoints, pressTarget, editCursor, pushTrail, backFrom, backLabel, stopLabel, viewStops, backTargetFor, trashLabel, cleanName, shouldRename, parseGrid, placedPoints, clampPlacements, parsePlacements, gridFor, addPlacement, snapPlacement, nudgePlacement, sameBoard, binBody, edgeOverlay, recolorOverlay, dimensionsSummary, activeClearancePreset; svelte-check clean" > $out/result
       '';
     };
 

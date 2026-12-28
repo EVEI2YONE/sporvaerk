@@ -5,7 +5,7 @@
   import type { PerspectiveCamera } from 'three';
   import { DoubleSide } from 'three';
   import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import {
     VIEWS,
     fitDistance,
@@ -18,6 +18,7 @@
     SOLID,
     disposeOverlay,
     edgeOverlay,
+    recolorOverlay,
     type ViewerMode,
   } from '../lib/viewer';
 
@@ -40,14 +41,29 @@
   // The edge overlay is built from the viewer's own geometry state, not a threlte parent
   // child: a child reading `useParent()` keeps the first mesh it saw (its `fromStore().current`
   // subscribes only inside an effect), which left the previous bin's lines around a new one.
+  //
+  // Two effects, not one: the rebuild reads `geometry` only (the current mode is read
+  // untracked), and the recolour reads `mode` and the built overlay. A single effect that
+  // both read and wrote `overlay` re-triggered itself on every pass - the drawer toggle
+  // ran EdgesGeometry 1000 times before Svelte aborted with effect_update_depth_exceeded.
   let overlay = $state.raw<ReturnType<typeof edgeOverlay> | null>(null);
+  let previous: ReturnType<typeof edgeOverlay> | null = null;
   $effect(() => {
     const g = geometry;
-    const m = mode;
-    disposeOverlay(overlay);
-    overlay = g ? edgeOverlay(g, m) : null;
+    const m = untrack(() => mode);
+    disposeOverlay(previous);
+    previous = g ? edgeOverlay(g, m) : null;
+    overlay = previous;
   });
-  onDestroy(() => disposeOverlay(overlay));
+  $effect(() => {
+    const m = mode;
+    const o = overlay;
+    if (o) recolorOverlay(o, m);
+  });
+  onDestroy(() => {
+    disposeOverlay(previous);
+    previous = null;
+  });
 
   $effect(() => {
     const current = url;

@@ -8,6 +8,7 @@ import {
   LineBasicMaterial,
   LineSegments,
   type BufferGeometry,
+  type Material,
 } from 'three';
 
 export type ViewerMode = 'solid' | 'edges';
@@ -29,6 +30,17 @@ export function edgeOverlay(geometry: BufferGeometry, mode: ViewerMode): LineSeg
   );
   lines.name = 'edge-overlay';
   return lines;
+}
+
+/**
+ * Recolour an existing overlay in place instead of rebuilding it. A mode switch changes the
+ * line colour and nothing else; rebuilding would pay a full EdgesGeometry pass over the mesh
+ * for a colour, and an overlay rebuilt inside an effect that also reads the state it writes
+ * re-triggers itself until Svelte aborts with effect_update_depth_exceeded.
+ */
+export function recolorOverlay(lines: LineSegments, mode: ViewerMode): void {
+  const material = lines.material as Material & { color?: { set(value: string): void } };
+  material.color?.set(edgeColor(mode));
 }
 
 /** Free an overlay's GPU resources; safe on null (no overlay yet). */

@@ -33,7 +33,8 @@ lib/outlineActions.ts   pure rules for the action row (one Generate bin control)
 lib/editorTools.ts      the point editor dock: groups, icons, labels, key badges (from shortcuts.ts)
   Icon.svelte           the small lucide-style stroke icons the dock buttons draw
 lib/trace.ts, outline.ts, stations.ts, home.ts   the remaining pure helpers
-lib/viewer.ts           the 3D edge overlay: edgeOverlay(geometry, mode), disposeOverlay, palette
+lib/viewer.ts           the 3D edge overlay: edgeOverlay(geometry, mode), recolorOverlay,
+                        disposeOverlay, palette
 lib/drawer.ts           the drawer sections' summaries, clearance presets, the active chip
 ```
 

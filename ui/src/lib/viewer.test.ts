@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BoxGeometry, type LineBasicMaterial } from 'three';
-import { disposeOverlay, edgeColor, edgeOverlay } from './viewer';
+import { disposeOverlay, edgeColor, edgeOverlay, recolorOverlay } from './viewer';
 
 function extent(lines: ReturnType<typeof edgeOverlay>) {
   lines.geometry.computeBoundingBox();
@@ -55,5 +55,25 @@ describe('edgeOverlay', () => {
 
   it('tolerates a null overlay', () => {
     expect(() => disposeOverlay(null)).not.toThrow();
+  });
+});
+
+describe('recolorOverlay', () => {
+  it('moves the material colour between the two mode colours in place', () => {
+    const lines = edgeOverlay(new BoxGeometry(10, 10, 10), 'solid');
+    const geo = lines.geometry;
+    const mat = lines.material as LineBasicMaterial;
+    recolorOverlay(lines, 'edges');
+    expect(mat.color.getHexString()).toBe('5ab4de');
+    recolorOverlay(lines, 'solid');
+    expect(mat.color.getHexString()).toBe('1e3d5c');
+    expect(lines.geometry).toBe(geo);
+    expect(lines.material).toBe(mat);
+  });
+
+  it('is a no-op in the mode the overlay already shows', () => {
+    const lines = edgeOverlay(new BoxGeometry(10, 10, 10), 'solid');
+    recolorOverlay(lines, 'solid');
+    expect((lines.material as LineBasicMaterial).color.getHexString()).toBe('1e3d5c');
   });
 });
