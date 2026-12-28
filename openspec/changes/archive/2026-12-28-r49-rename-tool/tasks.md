@@ -3,7 +3,7 @@
 - [x] 1.1 Red: store tests — `a_tool_name_can_be_changed`, `renaming_a_missing_tool_is_not_found`, `a_trashed_tool_can_still_be_renamed`.
   prove: `cargo test --locked -p sporvaerk-store` → `error[E0599]: no method named rename_tool found for struct Store`, 3 errors.
 - [x] 1.2 Red: api test — `a_tool_is_renamed_over_http` (trim, 200 with the tool, list carries it, blank 409, 9999 404).
-  prove: same run compiles the api test against the absent handler; then `cargo test --locked -p sporvaerk-api` → **46 passed**.
+  prove: the api red pass was not run before the handler: `cargo test -p sporvaerk-store` compiled only the store crate, so the api test was written red but first executed with the implementation in place — `cargo test --locked -p sporvaerk-api` → **46 passed**. The store red run (1.1) and the UI red run (1.5) are the red evidence for this change.
 - [x] 1.3 Store: `rename_tool(id, name)` — `UPDATE tools SET name = ?1 WHERE id = ?2`, read back with `get_tool`, 0 rows → `StoreError::NotFound(id)`.
   prove: store **28 passed** (3 new).
 - [x] 1.4 API: `POST /api/tools/{id}/name` — trim, blank 409, unknown 404, 200 with the updated tool; route registered beside `/restore`.
