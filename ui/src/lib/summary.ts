@@ -30,3 +30,13 @@ export function outlineSummary(
   if (!outline) return traced ? 'no candidate' : 'no outline yet';
   return `${outline.points.length} pts · ${outline.width_mm.toFixed(1)} × ${outline.height_mm.toFixed(1)} mm`;
 }
+
+/**
+ * The note the Outline section shows for the trace's plumb alignment: the angle when the
+ * tracer straightened the ring (>= 0.05 degrees), else "already plumb". The number comes from
+ * the API's `aligned_deg`; the UI never measures it.
+ */
+export function alignedNote(deg: number | null | undefined): string {
+  if (deg == null || Math.abs(deg) < 0.05) return 'long axis already plumb';
+  return `long axis straightened by ${Math.abs(deg).toFixed(1)}°`;
+}

@@ -245,6 +245,8 @@ pub struct TracedOutline {
     /// The mirror axis the outline was enforced about, when symmetry was enforced.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub symmetry: Option<sporvaerk_core::symmetry::SymmetryInfo>,
+    /// The plumb rotation applied to the ring, degrees (0.0 when already plumb or round).
+    pub aligned_deg: f64,
 }
 
 /// What `POST /api/traces/{id}/trace` answers.
@@ -339,7 +341,14 @@ fn store_traced(
     symmetrize: bool,
 ) -> Result<Traced, ApiError> {
     if let Some(first) = outlines.first() {
-        store.set_trace_outline(id, &first.points, level, model, symmetrize)?;
+        store.set_trace_outline(
+            id,
+            &first.points,
+            level,
+            model,
+            symmetrize,
+            Some(first.aligned_deg),
+        )?;
     }
     let traced = outlines
         .into_iter()
@@ -352,6 +361,7 @@ fn store_traced(
                 width_mm,
                 height_mm,
                 symmetry: o.symmetry,
+                aligned_deg: o.aligned_deg,
             }
         })
         .collect();
@@ -441,8 +451,16 @@ pub async fn smooth(
     })?;
     let mask = sporvaerk_trace::mask_from_png(&png)
         .map_err(|e| ApiError::Internal(format!("the stored mask cannot be decoded: {e}")))?;
-    let outlines = sporvaerk_trace::trace_trimmed_mask(&mask, mm_per_px, level, symmetrize)
-        .map_err(|e| ApiError::Conflict(e.to_string()))?;
+    // the plumb rotation is fixed at the trace: reuse the stored angle rather than
+    // re-measuring it on the re-smoothed ring (a different level moves the moments)
+    let outlines = sporvaerk_trace::trace_trimmed_mask_with(
+        &mask,
+        mm_per_px,
+        level,
+        symmetrize,
+        trace.aligned_deg,
+    )
+    .map_err(|e| ApiError::Conflict(e.to_string()))?;
     if outlines.is_empty() {
         return Err(ApiError::Conflict(
             "the stored mask traces to no outline at this level".into(),

@@ -102,6 +102,8 @@ export interface TracedOutline {
   height_mm: number;
   /** The mirror axis this outline was enforced about, when symmetry was on. */
   symmetry?: { angle_deg: number; through: [number, number]; score: number };
+  /** The plumb rotation the tracer applied, degrees (0 when already plumb or round). */
+  aligned_deg?: number;
 }
 
 /** What `POST /api/traces/{id}/trace` answers. */

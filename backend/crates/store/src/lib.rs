@@ -81,6 +81,9 @@ pub struct Trace {
     /// Whether the stored outline was enforced mirror-symmetric.
     #[serde(default)]
     pub symmetrize: bool,
+    /// The plumb rotation applied to the stored outline, degrees (NULL before a trace).
+    #[serde(default)]
+    pub aligned_deg: Option<f64>,
     /// The model that produced the stored mask, once a trace ran.
     #[serde(default)]
     pub model: Option<String>,
@@ -246,6 +249,12 @@ const MIGRATIONS: &[&str] = &[
     // restore brings the layout back whole.
     "
     ALTER TABLE tools ADD COLUMN deleted_at TEXT;
+    ",
+    // 10 -> 11: the plumb rotation applied to the session outline, degrees (NULL when no
+    // trace has run yet or the ring was already plumb). Fixed at the trace: a re-smooth
+    // reuses it instead of re-measuring.
+    "
+    ALTER TABLE traces ADD COLUMN aligned_deg REAL;
     ",
 ];
 
@@ -612,6 +621,7 @@ impl Store {
             outline: Vec::new(),
             level: default_trace_level(),
             symmetrize: false,
+            aligned_deg: None,
             model: None,
             photo: Vec::new(),
             mask_png: None,
@@ -677,6 +687,7 @@ impl Store {
     /// Store the traced outline (millimetres, the tool's frame), the smoothing level it was
     /// derived at, the model that produced the mask and whether it was enforced symmetric,
     /// on a trace session.
+    #[allow(clippy::too_many_arguments)]
     pub fn set_trace_outline(
         &mut self,
         id: i64,
@@ -684,11 +695,12 @@ impl Store {
         level: f64,
         model: &str,
         symmetrize: bool,
+        aligned_deg: Option<f64>,
     ) -> Result<(), StoreError> {
         let json = serde_json::to_string(outline).unwrap_or_else(|_| "[]".to_string());
         let n = self.conn.execute(
-            "UPDATE traces SET outline = ?1, level = ?2, model = ?3, symmetrize = ?4 WHERE id = ?5",
-            rusqlite::params![json, level, model, if symmetrize { 1 } else { 0 }, id],
+            "UPDATE traces SET outline = ?1, level = ?2, model = ?3, symmetrize = ?4, aligned_deg = ?5 WHERE id = ?6",
+            rusqlite::params![json, level, model, if symmetrize { 1 } else { 0 }, aligned_deg, id],
         )?;
         if n == 0 {
             return Err(StoreError::NotFound(id));
@@ -726,7 +738,7 @@ impl Store {
     pub fn get_trace(&self, id: i64) -> Result<Trace, StoreError> {
         self.conn
             .query_row(
-                "SELECT id, width, height, corners, sheet, mode, reference, mm_per_px, outline, photo, mask, level, model, symmetrize FROM traces WHERE id = ?1",
+                "SELECT id, width, height, corners, sheet, mode, reference, mm_per_px, outline, photo, mask, level, model, symmetrize, aligned_deg FROM traces WHERE id = ?1",
                 [id],
                 |row| {
                     Ok(Trace {
@@ -751,6 +763,7 @@ impl Store {
                         level: row.get(11)?,
                         model: row.get(12)?,
                         symmetrize: row.get::<_, i64>(13)? != 0,
+                        aligned_deg: row.get(14)?,
                     })
                 },
             )
@@ -1176,7 +1189,7 @@ mod tests {
                 .conn
                 .execute_batch(
                     "DROP TABLE bins; ALTER TABLE tools DROP COLUMN deleted_at; \
-                     PRAGMA user_version = 8;",
+                     ALTER TABLE traces DROP COLUMN aligned_deg; PRAGMA user_version = 8;",
                 )
                 .unwrap();
         }
@@ -1272,7 +1285,10 @@ mod tests {
             let store = Store::open(&path).unwrap();
             store
                 .conn
-                .execute_batch("ALTER TABLE tools DROP COLUMN deleted_at; PRAGMA user_version = 9;")
+                .execute_batch(
+                    "ALTER TABLE tools DROP COLUMN deleted_at; \
+                     ALTER TABLE traces DROP COLUMN aligned_deg; PRAGMA user_version = 9;",
+                )
                 .unwrap();
         }
         let mut store = Store::open(&path).unwrap();
@@ -1386,14 +1402,14 @@ mod tests {
         ];
         assert_eq!(trace.model, None, "no model before a trace");
         store
-            .set_trace_outline(trace.id, &outline, 0.8, "birefnet-v2", true)
+            .set_trace_outline(trace.id, &outline, 0.8, "birefnet-v2", true, None)
             .unwrap();
         let read = store.get_trace(trace.id).unwrap();
         assert_eq!(read.outline, outline);
         assert_eq!(read.level, 0.8);
         assert_eq!(read.model.as_deref(), Some("birefnet-v2"));
         assert!(matches!(
-            store.set_trace_outline(99, &outline, 0.5, "birefnet-v2", false),
+            store.set_trace_outline(99, &outline, 0.5, "birefnet-v2", false, None),
             Err(StoreError::NotFound(99))
         ));
     }
@@ -1409,7 +1425,7 @@ mod tests {
             Point { x: -10.0, y: 5.0 },
         ];
         store
-            .set_trace_outline(trace.id, &traced, 0.75, "birefnet-v2", true)
+            .set_trace_outline(trace.id, &traced, 0.75, "birefnet-v2", true, None)
             .unwrap();
         // move one vertex: a notch pulled in 2 mm
         let mut edited = traced.clone();
@@ -1639,5 +1655,37 @@ mod tests {
         assert!(tn <= 4, "list_trashed prepared {tn} statements");
         assert_eq!(trashed.len(), 1);
         assert_eq!(trashed[0], store.get_tool(ids[2]).unwrap());
+    }
+
+    #[test]
+    fn a_trace_stores_its_alignment_angle_and_a_hand_edit_keeps_it() {
+        let mut store = Store::open_in_memory().unwrap();
+        let photo = vec![0u8; 4];
+        let trace = store.create_trace(&photo, 2, 2).unwrap();
+        assert_eq!(trace.aligned_deg, None, "no angle before a trace");
+        let ring = vec![
+            Point { x: -10.0, y: -2.0 },
+            Point { x: 10.0, y: -2.0 },
+            Point { x: 10.0, y: 2.0 },
+            Point { x: -10.0, y: 2.0 },
+        ];
+        store
+            .set_trace_outline(trace.id, &ring, 0.5, "birefnet-v2", false, Some(-7.25))
+            .unwrap();
+        assert_eq!(store.get_trace(trace.id).unwrap().aligned_deg, Some(-7.25));
+        // a hand edit replaces the points only: the stored angle is unchanged
+        let edited = vec![
+            Point { x: -9.0, y: -2.0 },
+            Point { x: 9.0, y: -2.0 },
+            Point { x: 9.0, y: 2.0 },
+        ];
+        store.set_trace_points(trace.id, &edited).unwrap();
+        let after = store.get_trace(trace.id).unwrap();
+        assert_eq!(after.outline, edited);
+        assert_eq!(
+            after.aligned_deg,
+            Some(-7.25),
+            "the angle survives a hand edit"
+        );
     }
 }

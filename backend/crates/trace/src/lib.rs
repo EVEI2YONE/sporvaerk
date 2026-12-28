@@ -200,12 +200,24 @@ pub fn trace_trimmed_mask(
     level: f64,
     symmetrize: bool,
 ) -> Result<Vec<Outline>, TraceOutlineError> {
-    trace_mask(
+    trace_trimmed_mask_with(mask, mm_per_px, level, symmetrize, None)
+}
+
+/// As `trace_trimmed_mask`, with the plumb rotation fixed to `aligned` degrees when given.
+pub fn trace_trimmed_mask_with(
+    mask: &GrayImage,
+    mm_per_px: f64,
+    level: f64,
+    symmetrize: bool,
+    aligned: Option<f64>,
+) -> Result<Vec<Outline>, TraceOutlineError> {
+    contours::trace_mask_with(
         mask,
         mm_per_px,
         min_tool_area_px(mm_per_px),
         level,
         symmetrize,
+        aligned,
     )
 }
 

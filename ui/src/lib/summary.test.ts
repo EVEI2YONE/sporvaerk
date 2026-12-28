@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { outlineSummary, scaleSummary, traceSummaryLine } from './summary';
+import { alignedNote, outlineSummary, scaleSummary, traceSummaryLine } from './summary';
 
 describe('scaleSummary', () => {
   it('names the sheet and the rate once a paper scale is set', () => {
@@ -33,5 +33,20 @@ describe('outlineSummary', () => {
   it('says why there is no outline yet', () => {
     expect(outlineSummary(null, false)).toBe('no outline yet');
     expect(outlineSummary(null, true)).toBe('no candidate');
+  });
+});
+
+describe('alignedNote', () => {
+  it('names the angle when the tracer straightened the ring', () => {
+    expect(alignedNote(-3.4)).toBe('long axis straightened by 3.4°');
+    expect(alignedNote(12)).toBe('long axis straightened by 12.0°');
+  });
+  it('says the ring was already plumb below the threshold', () => {
+    expect(alignedNote(0)).toBe('long axis already plumb');
+    expect(alignedNote(0.04)).toBe('long axis already plumb');
+  });
+  it('treats a missing angle as plumb', () => {
+    expect(alignedNote(undefined)).toBe('long axis already plumb');
+    expect(alignedNote(null)).toBe('long axis already plumb');
   });
 });

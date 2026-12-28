@@ -4,6 +4,7 @@
 //! must have exactly one implementation: the pocket depth, its floor and its clamps.
 
 pub mod cut;
+pub mod plumb;
 pub mod smooth;
 pub mod symmetry;
 

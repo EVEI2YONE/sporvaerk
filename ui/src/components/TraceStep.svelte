@@ -39,7 +39,7 @@
     undo,
     type History,
   } from '../lib/history';
-  import { outlineSummary, scaleSummary, traceSummaryLine } from '../lib/summary';
+  import { alignedNote, outlineSummary, scaleSummary, traceSummaryLine } from '../lib/summary';
   import {
     IDENTITY,
     ZOOM_STEP,
@@ -1318,6 +1318,9 @@
                 for a symmetric tool (pliers, scissors, wrenches): fits the mirror axis, averages the
                 two halves and mirrors them. One-sided details are smoothed away.
               </p>
+              {#if pickedOutline}
+                <p class="muted small" data-testid="aligned-note">{alignedNote(pickedOutline.aligned_deg)}</p>
+              {/if}
               {#if maskUrl}
                 <label class="check">
                   <input type="checkbox" bind:checked={showMask} data-testid="mask-toggle" /> show the mask overlay

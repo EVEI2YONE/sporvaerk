@@ -3498,4 +3498,91 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND, "an unknown session is a 404");
     }
+
+    #[tokio::test]
+    async fn a_square_trace_reports_no_rotation() {
+        // a square: axis ratio 1, no long axis to straighten
+        let app = app_with_masker((1000, 1400, 1100, 1500));
+        let (_, traced) = traced_session_at(&app, 0.5).await;
+        let a = traced["outlines"][0]["aligned_deg"]
+            .as_f64()
+            .expect("aligned_deg");
+        assert_eq!(a, 0.0, "a square has no plumb rotation: {a}");
+    }
+
+    #[tokio::test]
+    async fn a_plumb_bar_trace_has_no_rotation_and_reports_zero() {
+        // the stub's axis-aligned 100 x 60 rectangle is already plumb
+        let app = app_with_masker((1000, 1400, 1100, 1460));
+        let (_, traced) = traced_session_at(&app, 0.5).await;
+        let a = traced["outlines"][0]["aligned_deg"]
+            .as_f64()
+            .expect("aligned_deg");
+        assert!(a.abs() < 0.5, "already plumb: {a}");
+        // the rounded rectangle keeps its w x h
+        let w = traced["outlines"][0]["width_mm"].as_f64().unwrap();
+        let h = traced["outlines"][0]["height_mm"].as_f64().unwrap();
+        assert!(w > h, "{w} x {h}: the wide bar stays wide");
+    }
+
+    #[tokio::test]
+    async fn a_tilted_trace_turns_plumb_and_keeps_its_origin() {
+        // the asymmetric stub paints a 200 x 400 px bar with a bump: its principal axis is
+        // vertical, and it sits centred at (1100, 1600) px of the 2100 x 2970 corrected photo
+        let app = app_with_asymmetric_masker((1000, 1400, 1200, 1800));
+        let (id, traced) = traced_session_at(&app, 0.5).await;
+        let a = traced["outlines"][0]["aligned_deg"]
+            .as_f64()
+            .expect("aligned_deg");
+        assert!(a.abs() < 5.0, "the bar is already near vertical: {a}");
+        let origin = traced["outlines"][0]["origin_mm"].as_array().unwrap();
+        let ox = origin[0].as_f64().unwrap();
+        let oy = origin[1].as_f64().unwrap();
+        assert!((ox - 110.0).abs() < 1.0, "origin x kept: {ox}");
+        assert!((oy - 160.0).abs() < 1.0, "origin y kept: {oy}");
+        // the session remembers the angle
+        let (_, session) = send(&app, "GET", &format!("/api/traces/{id}"), None).await;
+        assert!(
+            (session["aligned_deg"].as_f64().unwrap() - a).abs() < 1e-12,
+            "session stores the traced angle: {session}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_re_smooth_at_another_level_keeps_the_stored_angle() {
+        let app = app_with_asymmetric_masker((1000, 1400, 1200, 1800));
+        let (id, traced) = traced_session_at(&app, 0.5).await;
+        let first = traced["outlines"][0]["aligned_deg"].as_f64().unwrap();
+        let (status, again) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/smooth"),
+            Some(serde_json::json!({ "level": 0.9 })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "re-smooth: {again}");
+        let second = again["outlines"][0]["aligned_deg"].as_f64().unwrap();
+        assert_eq!(second, first, "the stored angle is reused, not re-measured");
+    }
+
+    #[tokio::test]
+    async fn a_hand_edit_keeps_the_stored_alignment() {
+        let app = app_with_asymmetric_masker((1000, 1400, 1200, 1800));
+        let (id, traced) = traced_session_at(&app, 0.5).await;
+        let a = traced["outlines"][0]["aligned_deg"].as_f64().unwrap();
+        let pts = traced["outlines"][0]["points"].clone();
+        let (status, session) = send(
+            &app,
+            "POST",
+            &format!("/api/traces/{id}/outline"),
+            Some(serde_json::json!({ "points": pts })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "hand edit: {session}");
+        assert_eq!(
+            session["aligned_deg"].as_f64().unwrap(),
+            a,
+            "the stored angle survives a hand edit"
+        );
+    }
 }

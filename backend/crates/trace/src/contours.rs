@@ -26,6 +26,9 @@ pub struct Outline {
     /// The mirror axis the outline was enforced about, when symmetry was enforced.
     #[serde(default)]
     pub symmetry: Option<SymmetryInfo>,
+    /// The plumb rotation applied to the ring, degrees (0.0 when already plumb or round).
+    #[serde(default)]
+    pub aligned_deg: f64,
 }
 
 /// Why a trace could not produce outlines.
@@ -55,6 +58,20 @@ pub fn trace_mask(
     min_area_px: f64,
     level: f64,
     symmetrize: bool,
+) -> Result<Vec<Outline>, TraceOutlineError> {
+    trace_mask_with(mask, mm_per_px, min_area_px, level, symmetrize, None)
+}
+
+/// As `trace_mask`, but with the plumb rotation FIXED to `aligned` degrees when given instead
+/// of measured on the smoothed ring. A re-smooth passes the angle stored at the trace so the
+/// same mask cannot come back at a different angle when the smoothing level moves.
+pub fn trace_mask_with(
+    mask: &GrayImage,
+    mm_per_px: f64,
+    min_area_px: f64,
+    level: f64,
+    symmetrize: bool,
+    aligned: Option<f64>,
 ) -> Result<Vec<Outline>, TraceOutlineError> {
     let closed = morph_close(&morph_close(mask, 1), 1);
     let cleaned = morph_open(&closed);
@@ -116,18 +133,8 @@ pub fn trace_mask(
         if smoothed.len() < 4 {
             continue;
         }
-        let (min_x, max_x) = span_points(&smoothed, 0);
-        let (min_y, max_y) = span_points(&smoothed, 1);
-        let cx = (min_x + max_x) / 2.0;
-        let cy = (min_y + max_y) / 2.0;
-        let points: Vec<Point> = smoothed
-            .iter()
-            .map(|p| Point {
-                x: p.x - cx,
-                y: p.y - cy,
-            })
-            .collect();
-        let holes: Vec<Vec<Point>> = holes_of[i]
+        // the holes in photo millimetres (smoothed), before the plumb rotation turns them
+        let hole_rings: Vec<Vec<Point>> = holes_of[i]
             .iter()
             .filter_map(|&h| contours.get(h))
             .filter(|c| {
@@ -144,7 +151,55 @@ pub fn trace_mask(
                     })
                     .collect();
                 smooth_ring(&closed_ring(mm), level)
-                    .into_iter()
+            })
+            .filter(|h| h.len() >= 4)
+            .collect();
+        // straighten the long axis onto the nearer of horizontal and vertical: the area-moment
+        // estimator of `sporvaerk_core::plumb`, measured on the smoothed ring (holes subtracted)
+        let aligned = aligned
+            .unwrap_or_else(|| sporvaerk_core::plumb::plumb_rotation(&smoothed, &hole_rings));
+        let rotate = |pts: &[Point]| -> Vec<Point> {
+            pts.iter()
+                .map(|p| sporvaerk_core::plumb::rotate_point(*p, aligned))
+                .collect()
+        };
+        let (ring, hole_rings, symmetry) = if aligned == 0.0 {
+            (smoothed, hole_rings, symmetry)
+        } else {
+            // rotate the ring, its holes and the mirror axis about the photo origin, then
+            // re-centre on the rotated ring's bounding box: the box drifts off the tool's spot
+            // otherwise (up to (w-h)*sin(delta)/2 mm)
+            let ring = rotate(&smoothed);
+            let holes: Vec<Vec<Point>> = hole_rings.iter().map(|h| rotate(h)).collect();
+            let symmetry = symmetry.map(|mut s| {
+                let through = sporvaerk_core::plumb::rotate_point(
+                    Point {
+                        x: s.through[0],
+                        y: s.through[1],
+                    },
+                    aligned,
+                );
+                s.through = [through.x, through.y];
+                s.angle_deg += aligned;
+                s
+            });
+            (ring, holes, symmetry)
+        };
+        let (min_x, max_x) = span_points(&ring, 0);
+        let (min_y, max_y) = span_points(&ring, 1);
+        let cx = (min_x + max_x) / 2.0;
+        let cy = (min_y + max_y) / 2.0;
+        let points: Vec<Point> = ring
+            .iter()
+            .map(|p| Point {
+                x: p.x - cx,
+                y: p.y - cy,
+            })
+            .collect();
+        let holes: Vec<Vec<Point>> = hole_rings
+            .iter()
+            .map(|h| {
+                h.iter()
                     .map(|p| Point {
                         x: p.x - cx,
                         y: p.y - cy,
@@ -164,6 +219,7 @@ pub fn trace_mask(
             holes,
             origin_mm: [cx, cy],
             symmetry,
+            aligned_deg: aligned,
         });
     }
     // Largest first: the caller keeps `outlines[0]` as the session's outline, and a model
@@ -446,5 +502,65 @@ mod tests {
         }
         // without the flag the same mask traces fine
         assert!(trace_mask(&m, 0.5, 100.0, 0.5, false).is_ok());
+    }
+
+    /// A mask of a rotated bar: a 200 x 40 px bar turned 20 degrees about the centre.
+    fn tilted_bar_mask() -> GrayImage {
+        let mut m = GrayImage::new(300, 300);
+        let t = 20f64.to_radians();
+        let (s, c) = (t.sin(), t.cos());
+        for y in 0..300u32 {
+            for x in 0..300u32 {
+                let dx = x as f64 - 150.0;
+                let dy = y as f64 - 150.0;
+                // inverse-rotate the pixel into the bar's own frame
+                let bx = dx * c + dy * s;
+                let by = -dx * s + dy * c;
+                if bx.abs() <= 100.0 && by.abs() <= 20.0 {
+                    m.put_pixel(x, y, image::Luma([255]));
+                }
+            }
+        }
+        m
+    }
+
+    #[test]
+    fn a_tilted_bar_is_straightened_and_reports_the_angle() {
+        let mask = tilted_bar_mask();
+        let out = trace_mask(&mask, 1.0, 100.0, 0.5, false).unwrap();
+        assert!(!out.is_empty(), "the tilted bar traces");
+        let o = &out[0];
+        // the ring turns back toward axis-aligned: 20 degrees of tilt, corrected to near 0
+        assert!(
+            o.aligned_deg.abs() > 10.0 && o.aligned_deg.abs() < 30.0,
+            "reports the tilt: got {}",
+            o.aligned_deg
+        );
+        // the corrected ring is wider than tall (the bar was horizontal-ish) and still large
+        let (w, h) = crate::outline_box(&o.points);
+        assert!(
+            w > 1.5 * h,
+            "the ring is plumb after the correction: {w} x {h}"
+        );
+        // and a second measurement of the straightened ring is ~0
+        let again = sporvaerk_core::plumb::plumb_rotation(&o.points, &o.holes);
+        assert!(again.abs() < 2.0, "already plumb: {again}");
+    }
+
+    #[test]
+    fn an_already_plumb_bar_reports_no_rotation() {
+        let mask = mask_with_rect(300, 300, 50, 130, 250, 170);
+        let out = trace_mask(&mask, 1.0, 100.0, 0.5, false).unwrap();
+        let o = &out[0];
+        assert!(
+            o.aligned_deg.abs() < 0.5,
+            "no rotation: got {}",
+            o.aligned_deg
+        );
+        let (w, h) = crate::outline_box(&o.points);
+        assert!(
+            (w - 200.0).abs() < 6.0 && (h - 40.0).abs() < 6.0,
+            "{w} x {h}"
+        );
     }
 }
