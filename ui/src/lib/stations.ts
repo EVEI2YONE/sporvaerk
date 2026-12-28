@@ -23,12 +23,9 @@ export function parseStations(text: string): Station[] {
     }
     stations.push({ u, thickness_mm: thickness });
   }
-  if (stations.length === 0) {
-    throw new Error('give at least one station, e.g. "0 20"');
-  }
   return stations;
 }
 
 export function formatDepths(depths: number[]): string {
-  return depths.map((d) => d.toFixed(1)).join(' / ') + ' mm';
+  return depths.length === 0 ? '' : depths.map((d) => d.toFixed(1)).join(' / ') + ' mm';
 }

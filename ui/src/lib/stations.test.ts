@@ -25,13 +25,14 @@ describe('parseStations', () => {
     expect(() => parseStations('0 0')).toThrow(/positive/);
   });
 
-  it('refuses an empty list', () => {
-    expect(() => parseStations('   ')).toThrow(/at least one station/);
+  it('reads a blank box as no stations, which clears the saved profile', () => {
+    expect(parseStations('   ')).toEqual([]);
   });
 });
 
 describe('formatDepths', () => {
   it('prints the API depths in millimetres with one decimal', () => {
     expect(formatDepths([34, 24])).toBe('34.0 / 24.0 mm');
+    expect(formatDepths([])).toBe('');
   });
 });
