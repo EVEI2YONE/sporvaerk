@@ -24,5 +24,5 @@
 | Workspace | `cargo test` | 46 + 34 + 47 + 29 + 22 passed; 0 failed |
 | Lints | `cargo clippy --all-targets` | clean |
 | Timing after | release probe | `export()` 1.24–1.30 ms vs two-call path 2.37–2.39 ms (1.13 ms saved); 850284-byte STL both, watertight true |
-| Gate | `nix flake check --keep-going` | pending |
-| Archive | `nix run .#openspec -- archive r57-export-mesh-once --yes` | pending |
+| Gate | `nix flake check --keep-going` | `all checks passed!` |
+| Archive | `nix run .#openspec -- archive r57-export-mesh-once --yes` | `Task status: complete`, archived as `2026-12-29-r57-export-mesh-once` (skip_specs, no delta) |
