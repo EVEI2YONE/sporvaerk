@@ -24,5 +24,6 @@
 | Store | `cargo test -p sporvaerk-store` | 30 passed; aligned_deg round-trips, hand edit keeps it |
 | API | `cargo test -p sporvaerk-api` | 51 passed; square 0, plumb 0, tilted plumb + origin kept, re-smooth keeps angle, hand edit keeps angle |
 | UI | `pnpm test`, `pnpm check` | 204 passed; 0 errors 0 warnings |
-| Gate | `nix flake check --keep-going` | pending |
-| Archive | `nix run .#openspec -- archive r50-plumb-trace --yes` | pending |
+| Gate | `nix flake check --keep-going` | `all checks passed!` (ui, ui-tests, ui-build, backend-smoke, openspec-validate) |
+| Archive | `nix run .#openspec -- archive r50-plumb-trace --yes` | `+ 1 added`, `Totals: + 3, ~ 0, - 0`; archived as `2026-12-29-r50-plumb-trace` |
+| Specs after archive | `nix run .#openspec -- validate --all --strict` | 13 passed, 0 failed (13 items) — the open-change blocker is gone |
