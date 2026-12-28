@@ -204,3 +204,7 @@ export function binBody(s: BoardSnapshot): BinSaveBody {
     placements: s.placements,
   };
 }
+
+/** The backend's depth rule: at least 5 mm, at most the height less base (4.75) and floor (2). */
+export const MIN_DEPTH_MM = 5;
+export const maxDepthMm = (heightUnits: number) => heightUnits * 7 - 4.75 - 2;

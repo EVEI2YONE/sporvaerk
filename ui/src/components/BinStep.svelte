@@ -21,10 +21,12 @@
     type Grid,
   } from '../lib/layout';
   import {
+    MIN_DEPTH_MM,
     SNAP_STEPS,
     addPlacement,
     binBody,
     gridFor,
+    maxDepthMm,
     modeFor,
     removePlacement,
     sameBoard,
@@ -261,8 +263,8 @@
   }
 
   function validateOptions(opts: BinOptions): boolean {
-    if (!Number.isFinite(opts.height_units) || (opts.height_units ?? 0) <= 0) {
-      error = 'height units must be a positive number';
+    if (!Number.isFinite(opts.height_units) || maxDepthMm(opts.height_units ?? 0) < MIN_DEPTH_MM) {
+      error = `height units are too low for a ${MIN_DEPTH_MM} mm pocket`;
       return false;
     }
     if (!Number.isFinite(opts.cutout_depth) || (opts.cutout_depth ?? 0) <= 0) {

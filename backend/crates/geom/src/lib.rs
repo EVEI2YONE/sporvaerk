@@ -92,8 +92,7 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
         }
     }
 
-    let floor_z = shell::GF_BASE_HEIGHT;
-    let max_depth = wall_top_z - floor_z - 2.0;
+    let max_depth = shell::max_pocket_depth(spec.height_units);
     for p in pockets {
         if let Some(c) = pocket::pocket_cutter(p, spec, wall_top_z, max_depth, outer_w, outer_h) {
             cutters.push(c);

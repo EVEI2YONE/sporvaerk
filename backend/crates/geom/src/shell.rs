@@ -26,6 +26,11 @@ pub const LIP_D2: f64 = 0.7;
 pub const LIP_D3: f64 = 1.2;
 pub const LIP_D4: f64 = LIP_D0 + LIP_D2;
 
+/// The deepest pocket a bin of this height takes: the wall top less the base and a 2 mm floor.
+pub fn max_pocket_depth(height_units: f64) -> f64 {
+    height_units * GF_HEIGHT_UNIT - GF_BASE_HEIGHT - 2.0
+}
+
 /// A rounded rectangle centred at the origin, counter-clockwise. Corners are tessellated to
 /// `sporvaerk_core::CURVE_TOLERANCE_MM`: a large corner radius gets more segments, a small
 /// one fewer, so the chord error is the same everywhere.

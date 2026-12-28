@@ -383,6 +383,14 @@ async fn rename_tool(
     Ok(Json(tool))
 }
 
+/// Refuse a bin too low to take the shallowest pocket the depth rule cuts.
+fn check_height(height_units: f64) -> Result<(), ApiError> {
+    let min = sporvaerk_core::MIN_POCKET_DEPTH_MM;
+    let ok = sporvaerk_geom::shell::max_pocket_depth(height_units) >= min;
+    let msg = || format!("height_units {height_units} leaves no room for a {min} mm pocket");
+    ok.then_some(()).ok_or_else(|| ApiError::Conflict(msg()))
+}
+
 /// Build a bin for one stored tool: auto-size the grid from the tool's outline and fit
 /// clearance, centre the tool in it, grow the pocket by the clearance, carry the tool's
 /// depth and thickness profile, and return the binary STL with what was proven about it.
@@ -413,6 +421,7 @@ async fn bin_for_tool(
         cutout_chamfer: opts.cutout_chamfer.unwrap_or(0.0),
         ..BinSpec::default()
     };
+    check_height(spec.height_units)?;
 
     // auto-size from the outline's bounding box
     let clearance = opts.clearance.unwrap_or(1.0);
@@ -600,6 +609,7 @@ async fn nest_bin(
     if body.tool_ids.is_empty() {
         return Err(ApiError::Conflict("tool_ids must not be empty".into()));
     }
+    check_height(body.height_units)?;
     let tools: Vec<sporvaerk_store::Tool> = {
         let store = state
             .store
@@ -760,9 +770,7 @@ async fn layout_bin(
     State(state): State<AppState>,
     Json(body): Json<LayoutRequest>,
 ) -> Result<Response, ApiError> {
-    if body.height_units <= 0.0 {
-        return Err(ApiError::Conflict("height_units must be positive".into()));
-    }
+    check_height(body.height_units)?;
     if body.placements.is_empty() {
         return Err(ApiError::Conflict("placements must not be empty".into()));
     }
@@ -990,6 +998,7 @@ fn bin_draft(body: &BinBody) -> Result<BinDraft, ApiError> {
             "grid_x, grid_y and height_units must be positive".into(),
         ));
     }
+    check_height(body.height_units)?;
     if !sporvaerk_core::grid_fits(grid_x, grid_y) {
         return Err(ApiError::Conflict(format!(
             "a {}x{} grid is larger than the generator supports",
@@ -1096,6 +1105,7 @@ async fn delete_bin(
 /// Generate a Gridfinity bin and return it as a binary STL. The headers carry what was
 /// proven about the solid: its volume, its triangle count and whether the mesh is closed.
 async fn generate_bin(Json(body): Json<GenerateBin>) -> Result<Response, ApiError> {
+    check_height(body.spec.height_units)?;
     if body.spec.grid_x <= 0.0 || body.spec.grid_y <= 0.0 || body.spec.height_units <= 0.0 {
         return Err(ApiError::Conflict(
             "grid_x, grid_y and height_units must be positive".into(),
@@ -1800,6 +1810,13 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn a_bin_too_low_for_the_shallowest_pocket_is_refused() {
+        let body = serde_json::json!({ "grid_x": 1.0, "grid_y": 1.0, "height_units": 1.0 });
+        let (status, _) = send(&app(), "POST", "/api/bins/generate", Some(body)).await;
+        assert_eq!(status, StatusCode::CONFLICT);
     }
 
     #[tokio::test]

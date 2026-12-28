@@ -51,9 +51,12 @@ pub fn station_depth(station: &ThicknessStation, t_max: f64, step: f64) -> f64 {
     quantise_depth_up(depth_at(station.thickness_mm, t_max), step)
 }
 
+/// The shallowest pocket that is cut, mm.
+pub const MIN_POCKET_DEPTH_MM: f64 = 5.0;
+
 /// The pocket depth clamp: `min(max_depth, max(5, value))`.
 pub fn clamp_pocket_depth(value: f64, max_depth: f64) -> f64 {
-    max_depth.min(5.0_f64.max(value))
+    max_depth.min(MIN_POCKET_DEPTH_MM.max(value))
 }
 
 /// The depth a placed tool inherits with no override: its measured thickness, else the bin's
@@ -148,7 +151,7 @@ pub fn cap_bands(bands: &[Band], ceiling: f64, step: f64) -> Vec<Band> {
             .map(|b| Band {
                 u0: b.u0,
                 u1: b.u1,
-                depth_mm: ceiling.min(5.0_f64.max(quantise_depth_up(b.depth_mm, step))),
+                depth_mm: ceiling.min(MIN_POCKET_DEPTH_MM.max(quantise_depth_up(b.depth_mm, step))),
             })
             .collect::<Vec<_>>(),
     )
