@@ -1,13 +1,12 @@
 <script lang="ts">
   import { T, Canvas } from '@threlte/core';
-  import { Edges, Gizmo, Grid, OrbitControls } from '@threlte/extras';
+  import { Gizmo, Grid, OrbitControls } from '@threlte/extras';
   import type { OrbitControls as OrbitControlsImpl } from 'three/examples/jsm/controls/OrbitControls.js';
   import type { PerspectiveCamera } from 'three';
   import { DoubleSide } from 'three';
   import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
   import { onDestroy } from 'svelte';
   import {
-    EDGE_THRESHOLD_DEG,
     VIEWS,
     fitDistance,
     gridFor,
@@ -15,12 +14,16 @@
     viewPosition,
     type ViewName,
   } from '../lib/trace';
+  import {
+    SOLID,
+    disposeOverlay,
+    edgeOverlay,
+    type ViewerMode,
+  } from '../lib/viewer';
 
   let { url }: { url: string | null } = $props();
 
   // The legacy preview's palette: the solid colour, its edge colour and the grid's two greys.
-  const SOLID = '#5ab4de';
-  const SOLID_EDGE = '#1e3d5c';
   const GRID_CELL = '#27272a';
   const GRID_SECTION = '#3f3f46';
   const BG = '#0d0d0f';
@@ -29,10 +32,22 @@
   let radius = $state(60);
   let failure = $state<string | null>(null);
   let loadedUrl = $state<string | null>(null);
-  let mode = $state<'solid' | 'edges'>('solid');
+  let mode = $state<ViewerMode>('solid');
 
   let camera = $state<PerspectiveCamera | undefined>();
   let controls = $state<OrbitControlsImpl | undefined>();
+
+  // The edge overlay is built from the viewer's own geometry state, not a threlte parent
+  // child: a child reading `useParent()` keeps the first mesh it saw (its `fromStore().current`
+  // subscribes only inside an effect), which left the previous bin's lines around a new one.
+  let overlay = $state.raw<ReturnType<typeof edgeOverlay> | null>(null);
+  $effect(() => {
+    const g = geometry;
+    const m = mode;
+    disposeOverlay(overlay);
+    overlay = g ? edgeOverlay(g, m) : null;
+  });
+  onDestroy(() => disposeOverlay(overlay));
 
   $effect(() => {
     const current = url;
@@ -163,11 +178,10 @@
             opacity={mode === 'edges' ? 0.3 : 1}
             side={DoubleSide}
           />
-          <Edges
-            thresholdAngle={EDGE_THRESHOLD_DEG}
-            color={mode === 'solid' ? SOLID_EDGE : SOLID}
-          />
         </T.Mesh>
+        {#if overlay}
+          <T is={overlay} />
+        {/if}
       </T.Group>
 
       <OrbitControls

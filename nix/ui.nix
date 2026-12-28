@@ -140,7 +140,7 @@ in
 
       installPhase = ''
         mkdir -p $out
-        echo "PASS vitest: parseStations, formatDepths, parseOutline, outlineBox, formatBinInfo, orderCorners, outlinePaths, viewPosition, fitDistance, orbitLimits, gridFor, traceSummary, sizeLabel, toolCardMeta, whenLabel, filterTools, scaleSummary, traceSummaryLine, outlineSummary, outlineActionRow, showCandidatePicker, scaleViewLabel, chordLabel, ariaShortcut, midpoints, pressTarget, editCursor, pushTrail, backFrom, backLabel, stopLabel, viewStops, backTargetFor, trashLabel, cleanName, shouldRename, parseGrid, placedPoints, clampPlacements, parsePlacements, gridFor, addPlacement, snapPlacement, nudgePlacement, sameBoard, binBody; svelte-check clean" > $out/result
+        echo "PASS vitest: parseStations, formatDepths, parseOutline, outlineBox, formatBinInfo, orderCorners, outlinePaths, viewPosition, fitDistance, orbitLimits, gridFor, traceSummary, sizeLabel, toolCardMeta, whenLabel, filterTools, scaleSummary, traceSummaryLine, outlineSummary, outlineActionRow, showCandidatePicker, scaleViewLabel, chordLabel, ariaShortcut, midpoints, pressTarget, editCursor, pushTrail, backFrom, backLabel, stopLabel, viewStops, backTargetFor, trashLabel, cleanName, shouldRename, parseGrid, placedPoints, clampPlacements, parsePlacements, gridFor, addPlacement, snapPlacement, nudgePlacement, sameBoard, binBody, edgeOverlay; svelte-check clean" > $out/result
       '';
     };
 
@@ -170,6 +170,7 @@ in
       grep -Fq "rename-input-" ${ui}/assets/*.js
       grep -Fq "outline-actions" ${ui}/assets/*.js
       grep -Fq "/mask" ${ui}/assets/*.js
+      grep -Fq "edge-overlay" ${ui}/assets/*.js
       echo "PASS ui bundle carries the three-step workflow, both scale paths, the bin panel and the 3D view" > $out
     '';
   };

@@ -17,7 +17,8 @@ App.svelte              the shell: header (brand, ← Back, Home · Trace · Bin
   TraceStep.svelte       the trace workbench: canvas over the photo/result, inspector sections Scale/Trace/Outline
   BinStep.svelte         the bin view: options form, then the 2D layout plane beside the 3D view
   LayoutPlane.svelte     the 2D plane: grid, placed pockets, drag and quarter-turn handles
-  BinViewer.svelte       the 3D view of a generated STL (Threlte + three's STLLoader)
+  BinViewer.svelte       the 3D view of a generated STL (Threlte + three's STLLoader); its
+                         edge overlay comes from lib/viewer.ts
   ToolDetail.svelte      a tool's stations and the profile form; emits the updated tool
 lib/api.ts              fetch wrappers: listTools, createTool, renameTool, setThicknessProfile, the trace calls, the stored bins (listBins, createBin, updateBin, deleteBin), the trash (listTrashed, trashTool, restoreTool, purgeTool, emptyTrash)
 lib/nav.ts              pure view navigation: the trail (pushTrail, backFrom), the Back label, the Home · Trace · Bin stops
@@ -31,6 +32,7 @@ lib/outlineActions.ts   pure rules for the action row (one Generate bin control)
 lib/editorTools.ts      the point editor dock: groups, icons, labels, key badges (from shortcuts.ts)
   Icon.svelte           the small lucide-style stroke icons the dock buttons draw
 lib/trace.ts, outline.ts, stations.ts, home.ts   the remaining pure helpers
+lib/viewer.ts           the 3D edge overlay: edgeOverlay(geometry, mode), disposeOverlay, palette
 ```
 
 The API base is the page origin. In production axum serves both the static assets and

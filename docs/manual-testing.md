@@ -103,6 +103,8 @@ while a photo is still on the workbench.
 5. The 3D view: drag to orbit, wheel to zoom, **Home / Top / Front / Right / Fit** for the
    camera, **Edges** toggles solid ↔ translucent edges, and the axis gizmo at bottom-right shows
    which way is which. The bin rests on a 10 mm grid floor.
+   When the bin changes — a tool added, removed, dragged or refitted — the solid and its
+   edge lines redraw together; no outline from the previous bin stays on screen.
 
 From the shell, the same flow is `POST /api/traces` (raw JPEG/PNG body) → `POST
 /api/traces/{id}/sheet` (or `/reference`) → `POST /api/traces/{id}/trace` (`{"model": "birefnet-v2-lite"}`) →
