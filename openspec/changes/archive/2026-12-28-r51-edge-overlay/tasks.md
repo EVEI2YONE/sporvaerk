@@ -25,5 +25,5 @@
 | Browser: overlay shrinks | remove tool 7 → 3x5 | mesh 17948 tris `[-62.8,-104.8,0,62.8,104.8,32.4]`; one `edge-overlay` 18204 verts same bounds |
 | Browser: mode toggle | Edges ↔ Solid | overlay colour `#1e3d5c` ↔ `#5ab4de` with the mesh `#5ab4de` ↔ `#27272a`; bounds unchanged |
 | Gate | `nix flake check --keep-going` | `running 8 flake checks` → `all checks passed!` |
-| Archive | `nix run .#openspec -- archive r51-edge-overlay --yes` | pending |
-| Specs after archive | `nix run .#openspec -- validate --all --strict` | pending |
+| Archive | `nix run .#openspec -- archive r51-edge-overlay --yes` | `Totals: + 1, ~ 0, - 0` → archived as `2026-12-28-r51-edge-overlay` |
+| Specs after archive | `nix run .#openspec -- validate --all --strict` | 13 specs passed, 1 failed: the unrelated open change `r50-plumb-trace` (empty delta, present before this change) |
