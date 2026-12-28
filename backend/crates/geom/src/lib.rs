@@ -358,11 +358,11 @@ mod tests {
             step_mm: 0.1,
             stations: vec![
                 ProfileStation {
-                    f: 0.0,
+                    f: 0.45,
                     thickness_mm: 20.0,
                 },
                 ProfileStation {
-                    f: 1.0,
+                    f: 0.55,
                     thickness_mm: 8.0,
                 },
             ],
