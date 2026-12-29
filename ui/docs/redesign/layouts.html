@@ -1,0 +1,120 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width" />
+<title>sporvaerk layout passes</title>
+<link rel="stylesheet" href="../../src/app.css" />
+<style>
+  body { padding: 16px; height: auto; }
+  nav a { margin-right: 12px; }
+  h4 { margin: 22px 0 6px; color: var(--muted); font-weight: 600; }
+  .win { border: 1px solid var(--line-2); border-radius: 12px; overflow: hidden; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .top { padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .pad { padding: 14px; }
+  .cols { display: grid; grid-template-columns: var(--cols, 1fr 300px); gap: 12px; padding: 14px; align-items: start; }
+  .panel, .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+  .panel > * { margin: 0 0 9px; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .btn { display: inline-block; border: 1px solid var(--line-2); background: var(--elevated); border-radius: var(--radius-sm); padding: 5px 10px; }
+  .pri { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .wide { display: block; text-align: center; padding: 8px; }
+  .danger { color: var(--danger); border-color: var(--danger); }
+  .on { border-color: var(--accent); color: var(--accent); }
+  .off { opacity: 0.45; }
+  .in { display: block; background: var(--inset); border: 1px solid var(--line-2); border-radius: var(--radius-sm); padding: 5px 8px; }
+  .in.mono { font-family: monospace; white-space: pre; }
+  small, .dim { color: var(--muted); }
+  small { display: block; font-size: 11px; }
+  .grow { flex: 1; }
+  .sec { border-top: 1px solid var(--line); padding-top: 8px; }
+  svg { display: block; width: 100%; background: var(--inset); border-radius: 8px; }
+  b { font-weight: 600; }
+</style>
+<body>
+<script>
+  const P = Number(new URLSearchParams(location.search).get('pass') ?? 0);
+
+  // Every element that carries a feature from features.csv names its ids in data-f.
+  const t = (f, html, cls = '', tag = 'div') => `<${tag} class="${cls}" data-f="${f}">${html}</${tag}>`;
+  const b = (f, label, cls = '') => t(f, label, `btn ${cls}`, 'span');
+  const field = (f, label, value, hint = '', cls = '') =>
+    t(f, `<label>${label}</label><span class="in ${cls}">${value}</span>${hint && `<small>${hint}</small>`}`);
+  const row = (...c) => `<div class="row">${c.join('')}</div>`;
+  const sec = (title, value, body = '') =>
+    `<div class="sec">${row(`<b>${body ? '▾' : '▸'} ${title}</b><span class="grow"></span><small>${value}</small>`)}${body}</div>`;
+  const screen = (name, html) => `<h4>${name}</h4><div class="win">${html}</div>`;
+
+  // Drawings: the pliers from HomeStep's uploader art stand in for a photographed tool.
+  const PTS = '400 60 418 150 440 230 470 300 520 330 545 420 560 560 545 700 505 720 480 560 455 420 430 380 400 390 370 380 345 420 320 560 295 720 255 700 240 560 255 420 280 330 330 300 360 230 382 150'.split(' ');
+  const PAIRS = PTS.flatMap((v, i) => (i % 2 ? [] : [[+v, +PTS[i + 1]]]));
+  const tool = (x, y, s, extra = '') =>
+    `<g transform="translate(${x} ${y}) scale(${s}) translate(-400 -390)"><polygon points="${PTS}" fill="#3a4453" stroke="#3b9ece" stroke-width="${2 / s}"/>${extra}</g>`;
+  const dots = PAIRS.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="11" fill="var(--node)" stroke="var(--node-edge)" stroke-width="3"/>`).join('');
+  const svg = (h, inner) => `<svg viewBox="0 0 560 ${h}">${inner}</svg>`;
+  const sheet = (h) => `<rect x="110" y="14" width="340" height="${h - 28}" fill="#e8ebea"/>`;
+  const thumb = svg(300, tool(280, 150, 0.38));
+  const corners = (h) =>
+    `<polygon points="110,14 450,14 450,${h - 14} 110,${h - 14}" fill="none" stroke="#7ab8ff" stroke-width="3"/>` +
+    [[110, 14], [450, 14], [450, h - 14], [110, h - 14]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="9" fill="#7ab8ff" stroke="#fff"/>`).join('');
+  const board = (two) =>
+    svg(360, `<rect x="70" y="20" width="420" height="320" rx="6" fill="#1b2534"/>` +
+      `<path d="M210 20V340M350 20V340M70 180H490" stroke="#ffffff22"/>` +
+      tool(two ? 190 : 280, 180, 0.4) + (two ? tool(370, 180, 0.3) : '') +
+      (two ? '' : `<circle cx="345" cy="140" r="10" fill="#161a22" stroke="#3b9ece"/><circle cx="345" cy="220" r="10" fill="#161a22" stroke="#ff8a80"/>`));
+  const solid = svg(360, `<path d="M90 120 280 50 480 130 290 215Z" fill="#5ab4de"/><path d="M90 120 290 215V300L90 200Z" fill="#3f86a8"/><path d="M290 215 480 130V210L290 300Z" fill="#336f8c"/><g transform="translate(285 130) scale(1 .5) rotate(65)">${tool(0, 0, 0.3).replace('#3a4453', '#1e3d5c')}</g>`);
+  const card = (name, extra = '') => `<div class="card">${thumb}<b>${name}</b><small>56.8 × 198.5 mm · 24 pts · no thickness</small>${extra}</div>`;
+
+  /* ---- pass 0: today's screens, drawn from ui/src ------------------------------------- */
+  const header0 = row(t('F01', '<b>◈ sporvaerk</b>'), '<small>tool storage pipeline</small>', b('F02', '← Back to home'),
+    '<span class="grow"></span>', t('F03', 'Home · <b>Trace</b> · Bin'));
+
+  function pass0() {
+    const library = `<div class="top row"><b>◈ sporvaerk</b><small>tool storage pipeline</small><span class="grow"></span>${b('F04', '← Return to the trace in play')}</div>
+      <div class="pad">${t('F06', `<div class="cols" style="--cols:250px 1fr">${thumb}<div><h2>Drop a photo of your tools</h2><p class="dim">Put the tools on a sheet of paper and take a photo straight down. The sheet corners are found for you; confirm the scale, then the tool is traced.</p>${t('F07', '• A4, Letter, A3 or Tabloid paper, all four corners in frame<br>• Tools may cross the paper\'s edge<br>• JPG or PNG, top-down', 'dim')}<p>${b('F05', 'Upload photo', 'pri')}</p></div></div>`, 'card')}
+      <p class="row"><b class="dim">TOOLS 3</b><span class="grow"></span>${t('F12', 'Filter by name', 'in')}${b('F13', 'Recent')}${b('F14', 'Trash (1)')}</p>
+      <div class="grid">${t('F08 F09', card(t('F10', 'tool 1', '', 'u'), b('F11', '🗑'))) + card('tool 2') + card('tool 3')}</div></div>`;
+    const trash = `<div class="pad">${row('<b class="dim">TRASH 1</b><span class="grow"></span>', '<small>Delete all 1 forever?</small>', b('F15', 'Delete forever', 'danger'), b('F15', 'Cancel'), b('F14', '← Library'))}
+      <div class="grid">${card('old wrench', row(b('F14', 'Restore'), b('F15', 'Delete forever', 'danger')))}</div></div>`;
+    const zoom = t('F24', row('<span class="btn">−</span><small>100%</small><span class="btn">+</span><span class="btn">Fit</span>'));
+    const scale = `<div class="top">${header0}</div><div class="cols"><div>
+        ${row(t('F19', '<span class="btn on">Paper corners</span> <span class="btn">Caliper measure</span>'), '<span class="grow"></span>', zoom)}
+        ${t('F16 F20', svg(400, sheet(400) + tool(280, 200, 0.45) + corners(400)))}
+        <small>Scroll to zoom about the cursor · drag the photo to pan · drag a handle to move it, or nudge with the arrow keys.</small></div>
+      <div class="panel">${sec('Scale', 'not scaled yet', field('F17', 'Sheet size', 'A4 — 210 × 297 mm ▾', 'Detected: A4. Drag the four corners onto the sheet\'s corners.') +
+        b('F21', 'Apply paper scale', 'on') + t('F22', 'Not scaled yet', 'dim'))}
+        ${sec('Trace', 'scale first')}${sec('Outline', 'no outline yet')}
+        <div class="sec"><small>Caliper mode instead shows:</small>${t('F23', 'No paper found. Mark a length you know.')}${field('F18', 'Measured length (mm)', '100', '523.0 px between the handles')}${b('F21', 'Apply caliper scale', 'on')}</div></div></div>`;
+    const dock = row(b('F33 F34', '↖ Edit V', 'on'), b('F35', '− Remove point X'), b('F37', '↶'), b('F37', '↷'), b('F38', 'Reset'), b('F39', '? Keys'));
+    const outline = `<div class="top">${header0}</div><div class="cols"><div>
+        ${row('<span class="grow"></span>', zoom)}<div class="row">${dock}</div>
+        ${t('F33 F34 F36 F29', svg(400, sheet(400) + tool(280, 200, 0.45, dots)))}
+        ${t('F40', '24 points · drag a point to move it · press the outline to add one · arrows nudge 0.5 mm (Shift 2 mm) · Delete removes · saved', 'dim')}</div>
+      <div class="panel">${sec('Scale', 'A4 · 0.1000 mm/px ' + b('F25', 'Show scale'))}
+        ${sec('Trace', 'birefnet-v2 · 2 candidates', field('F26', 'Trace model', 'BiRefNet V2 — most accurate ▾') + b('F27', 'Trace again', 'on') + t('F28', 'birefnet-v2 · 2 candidates · 9.1 s', 'on'))}
+        ${sec('Outline', '24 pts · 56.8 × 198.5 mm', field('F31', 'Outline smoothing &nbsp; 0.50', '────●────', '0 keeps every corner the mask gave; 1 rounds the outline most.') +
+          t('F32', '☐ enforce symmetry<small>for a symmetric tool: averages the two halves. One-sided details are smoothed away.</small>') + t('F29', '☑ show the mask overlay') +
+          t('F30', `<small>Pick the tool outline</small><div class="in">56.8 × 198.5 mm · 24 pts ✓</div><div class="in">8.0 × 9.1 mm · 6 pts</div>`))}
+        <div class="sec">${b('F41', 'Generate bin →', 'pri wide')}</div></div></div>`;
+    const bin = `<div class="top">${header0.replace('<b>Trace</b> · Bin', 'Trace · <b>Bin</b>')}</div><div class="cols" style="--cols:200px 1fr">
+      ${t('F59', '<div class="in on">tool 1 &nbsp; —</div><div class="in">tool 2 &nbsp; —</div><div class="in">tool 3 &nbsp; —</div>')}
+      <div><div class="panel"><h3>Bin &amp; 3D</h3><p class="dim">tool 1 · measured thickness: not set · outline 56.8 × 198.5 mm · 24 points</p>
+        <div class="grid">${field('F42', 'Height units', '4')}${field('F43', 'Cutout depth (mm)', '20')}${field('F44', 'Top chamfer (mm)', '0')}</div>
+        ${t('F46', 'Cutout depth is cut as 18.25 mm in this bin.', 'dim')}${t('F45', '☑ stacking lip &nbsp; ☑ magnets')}${b('F47', 'Generate bin')}
+        ${row(t('F54', '<small>1 tool on the board · saved</small>'), b('F48', '+ tool 2'), b('F48', '+ tool 3'), b('F51', 'Fit grid'), b('F52', 'New bin'), t('F53', '<small>Snap: Off ▾</small>'))}
+        ${t('F56', '48213.4 mm³, 1892 triangles in a 2x5 grid', 'on')}${t('F57', '<u>Download STL</u>')}
+        <div class="cols" style="--cols:1fr 1fr;padding:0">${t('F49 F50', board(false))}${t('F55', row('<span class="btn">Home</span><span class="btn">Top</span><span class="btn">Front</span><span class="btn">Right</span><span class="btn">Fit</span><span class="btn">Edges</span>') + solid)}</div>
+        ${t('F58', '▸ Edit the outline points', 'sec dim')}</div><br>
+        <div class="panel"><h3>tool 1</h3><p class="dim">measured thickness: not set</p><b class="dim">Thickness profile</b>
+          ${field('F60', 'Stations — one "u thickness" per line (mm along the axis)', '0 33\n50 13', '', 'mono')}
+          ${field('F61', 'Axis angle (degrees). On the tool outline, u runs right at 0 and down at 90.', '0')}${field('F61', 'Depth step (mm)', '0.1')}
+          ${b('F60', 'Save profile')}${t('F62', 'Pocket depths: 23.0, 13.0', 'on')}</div></div></div>`;
+    return screen('1 · Library', library) + screen('1 · Trash', trash) + screen('2 · Scale', scale) +
+      screen('3 + 4 · Traced outline', outline) + screen('5 + 6 · Bin, 3D and depth profile', bin);
+  }
+
+  const PASSES = [pass0];
+  const names = ["Today's screens", 'Pass 1', 'Pass 2', 'Pass 3'];
+  document.body.innerHTML =
+    `<nav>${PASSES.map((_, i) => `<a href="?pass=${i}">${names[i]}</a>`).join('')}</nav><h2>${names[P]}</h2>${PASSES[P]()}`;
+</script>
+</body>
