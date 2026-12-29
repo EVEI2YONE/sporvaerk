@@ -235,6 +235,8 @@ its measurements; a scale bar or typed distance is recorded in the folder's `met
 
 **Parked (owner, 2026-12-20):** RealityScan work is paused while the Tracefinity +
 SolidCraft combination is built; task 1.6 (one real scan) stays blocked (D17).
+**Out of scope (owner, 2026-12-29):** RealityScan and everything related to it are out of
+scope for the current releases (R1-R11); M7a stays unarchived with task 1.6 blocked (D32).
 
 **Status (M7a, software done 2026-12-20; acceptance blocked on photos):**
 `packages.mesh-check` / `apps.mesh-check` (`checks.unit-meshcheck`),
@@ -1087,6 +1089,8 @@ M0 ──▶ M1 ──▶ M2 ──▶ M4
 - Not in this milestone: the foam path (`outline2foam` / `tray2foam` still read the tool SVG
   and a flat `tool_depth_mm`), depth zones drawn for a tool with no side photo, a revolved
   cradle.
+
+> **Out of scope for the release series:** RealityScan and everything related to it (M7a, `mesh-check`, `scripts/realityscan-export.cmd`, `docs/usage-realityscan.md`, the scan research report, the parked change `openspec/changes/m7a-scan-handoff`) — owner decision 2026-12-29, D32. R1-R11 deliver photo -> Tracefinity outline -> bin -> foam sheet.
 
 ## R1 — Rust backend foundation
 
