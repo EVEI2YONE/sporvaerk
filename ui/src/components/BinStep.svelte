@@ -42,6 +42,18 @@
     type BoardSnapshot,
   } from '../lib/layoutState';
   import {
+    canRedoBoard,
+    canUndoBoard,
+    currentBoard,
+    recordBoard,
+    redoBoard,
+    sameBoardState,
+    startBoardHistory,
+    undoBoard,
+    type BoardHistory,
+    type BoardState,
+  } from '../lib/binHistory';
+  import {
     CLEARANCE_PRESETS,
     activeClearancePreset,
     baseSummary,
@@ -86,6 +98,9 @@
   let placements = $state<Placement[]>([]);
   /** Bin-level finger channels: a scoop that spans several pockets, so it sits on the board. */
   let channels = $state<Cut[]>([]);
+  /** Undo/redo over the board: one snapshot per committed change (grid, placements, channels, options). */
+  let boardHistory = $state<BoardHistory | null>(null);
+  let historyBusy = $state(false);
   /** A request sequence number: a stale answer must not overwrite a newer board. */
   let seq = 0;
   /** Snap a dropped tool to this step (0 = off). */
@@ -153,12 +168,96 @@
       // adopt where the API actually cut: after a fit the group has been re-centred
       const answered = parsePlacements(res.placements);
       if (answered && answered.length === placements.length) placements = answered;
-      if (save) queueSave();
+      if (save) {
+        recordBoardState();
+        queueSave();
+      }
     } catch (e) {
       if (mine === seq) error = e instanceof Error ? e.message : String(e);
     } finally {
       if (mine === seq) generating = false;
     }
+  }
+
+  /** The board as an undoable snapshot, or null when there is nothing on it. */
+  function boardState(): BoardState | null {
+    if (!grid || placements.length === 0) return null;
+    const opts = options();
+    return {
+      grid,
+      placements,
+      channels,
+      height_units: opts.height_units ?? 0,
+      cutout_depth: opts.cutout_depth ?? 0,
+      cutout_chamfer: opts.cutout_chamfer ?? 0,
+      magnets: opts.magnets ?? true,
+      stacking_lip: opts.stacking_lip ?? true,
+      clearance: opts.clearance ?? 1,
+    };
+  }
+
+  /** Record the settled board as one history entry (skip an unchanged board). */
+  function recordBoardState() {
+    const st = boardState();
+    if (!st) return;
+    if (!boardHistory) {
+      boardHistory = startBoardHistory(st);
+      return;
+    }
+    if (sameBoardState(currentBoard(boardHistory), st)) return;
+    boardHistory = recordBoard(boardHistory, st);
+  }
+
+  /** Put a history state back on the board and rebuild the bin for it (no new entry). */
+  async function applyBoard(st: BoardState) {
+    grid = st.grid;
+    placements = st.placements;
+    channels = st.channels;
+    heightUnits = String(st.height_units);
+    cutoutDepth = String(st.cutout_depth);
+    clearance = String(st.clearance);
+    chamfer = String(st.cutout_chamfer);
+    magnets = st.magnets;
+    lip = st.stacking_lip;
+    await request('keep', false);
+    queueSave();
+  }
+
+  let canUndoHistory = $derived(boardHistory !== null && canUndoBoard(boardHistory));
+  let canRedoHistory = $derived(boardHistory !== null && canRedoBoard(boardHistory));
+
+  /** Undo one board change. */
+  async function undoBoardNow() {
+    if (!boardHistory || historyBusy) return;
+    const h = undoBoard(boardHistory);
+    if (!h) return;
+    historyBusy = true;
+    try {
+      boardHistory = h;
+      await applyBoard(currentBoard(h));
+    } finally {
+      historyBusy = false;
+    }
+  }
+
+  /** Redo one board change. */
+  async function redoBoardNow() {
+    if (!boardHistory || historyBusy) return;
+    const h = redoBoard(boardHistory);
+    if (!h) return;
+    historyBusy = true;
+    try {
+      boardHistory = h;
+      await applyBoard(currentBoard(h));
+    } finally {
+      historyBusy = false;
+    }
+  }
+
+  /** Start a fresh history at the board as it is now (after a load or a discard). */
+  function resetHistory() {
+    const st = boardState();
+    boardHistory = st ? startBoardHistory(st) : null;
   }
 
   /** The board as it would be stored, or null when there is nothing to store. The stored grid
@@ -233,6 +332,7 @@
     channels = row.channels ?? [];
     saveState = 'idle';
     lastSaved = snapshot();
+    resetHistory();
     void request('keep', false);
   }
 
@@ -264,6 +364,7 @@
         t.outline.length >= 3
           ? [seedPlacement(t.id, g, t.outline, parseInset(initialBin.inset) ?? 0)]
           : [];
+      resetHistory();
       return;
     }
     if (binResult) {
@@ -274,7 +375,7 @@
     placements = [];
     if (t.outline.length < 3) return;
     placements = [seedPlacement(t.id, null, t.outline, insetMm)];
-    void request('keep', false);
+    void request('keep', false).then(() => resetHistory());
   }
 
   // A different tool opens its bin; the board is no longer whatever the last tool showed.
@@ -291,6 +392,29 @@
     outlineError = null;
     if (!tool) return;
     void loadTool(tool);
+  });
+
+  // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y outside a text field step the board history.
+  $effect(() => {
+    const onkey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const el = event.target as HTMLElement | null;
+      const tag = el?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || el?.isContentEditable) return;
+      const k = event.key.toLowerCase();
+      if (k === 'z' && event.shiftKey) {
+        event.preventDefault();
+        void redoBoardNow();
+      } else if (k === 'z') {
+        event.preventDefault();
+        void undoBoardNow();
+      } else if (k === 'y') {
+        event.preventDefault();
+        void redoBoardNow();
+      }
+    };
+    window.addEventListener('keydown', onkey);
+    return () => window.removeEventListener('keydown', onkey);
   });
 
   const box = $derived(tool && tool.outline.length > 0 ? outlineBox(tool.outline) : null);
@@ -558,6 +682,7 @@
       if (tool.outline.length >= 3) {
         placements = [seedPlacement(tool.id, g, tool.outline, parseInset(res.inset) ?? 0)];
       }
+      recordBoardState();
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
       binResult = null;
@@ -717,6 +842,22 @@
                     <button type="button" onclick={newBin} disabled={generating} data-testid="new-bin" title="Discard this board and start a new bin">
                       New bin
                     </button>
+                    <button
+                      type="button"
+                      class="ghost"
+                      onclick={undoBoardNow}
+                      disabled={!canUndoHistory || generating || historyBusy}
+                      data-testid="bin-undo"
+                      title="Undo the last board change (Ctrl+Z)"
+                    >Undo</button>
+                    <button
+                      type="button"
+                      class="ghost"
+                      onclick={redoBoardNow}
+                      disabled={!canRedoHistory || generating || historyBusy}
+                      data-testid="bin-redo"
+                      title="Redo the last undone change (Ctrl+Shift+Z)"
+                    >Redo</button>
                   {/if}
                   <label class="snap-pick">
                     Snap
