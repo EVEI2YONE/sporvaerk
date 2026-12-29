@@ -21,4 +21,4 @@
 | API | `cargo test -p sporvaerk-api --lib` | 91 passed, 0 failed |
 | UI | `pnpm check`, `pnpm test` | 0 errors 0 warnings; 259 passed |
 | Gate | `nix flake check --keep-going` | `all checks passed!` |
-| Archive | `nix run .#openspec -- archive r71-tray-generators --yes` | archived as `2026-12-29-r71-tray-generators` |
+| Archive | `nix run .#openspec -- archive r71-tray-generators --yes` | archived as `2026-12-29-r71-tray-generators`; +6 added, ~0 modified; `validate --all --strict` 14 passed, 0 failed |
