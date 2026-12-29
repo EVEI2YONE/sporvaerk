@@ -5,6 +5,8 @@ import {
   binBody,
   channelAtBinCentre,
   channelsSummary,
+  channelWithShape,
+  channelWithSize,
   gridFor,
   modeFor,
   nudgePlacement,
@@ -293,5 +295,39 @@ describe('binBody with channels', () => {
     const one = channelAtBinCentre({ x: 2, y: 1 })!;
     const body = binBody({ ...board(), channels: [one] });
     expect(body.channels).toEqual([one]);
+  });
+});
+
+describe('channelWithShape', () => {
+  const ch = channelAtBinCentre({ x: 3, y: 4 })!;
+
+  it('keeps the centre and depth_override while switching to a circle', () => {
+    const next = channelWithShape({ ...ch, depth_override: 10 }, 'circle');
+    expect(next.shape).toBe('circle');
+    expect(next.x).toBe(63);
+    expect(next.y).toBe(84);
+    expect(next.depth_override).toBe(10);
+    expect(next.corner_radius).toBe(6);
+    expect(next.width).toBeNull();
+    expect(next.height).toBeNull();
+  });
+
+  it('keeps the width and height for a rectangle', () => {
+    const next = channelWithShape(ch, 'rectangle');
+    expect(next.shape).toBe('rectangle');
+    expect(next.width).toBe(40);
+    expect(next.height).toBe(12);
+  });
+});
+
+describe('channelWithSize', () => {
+  const ch = channelAtBinCentre({ x: 3, y: 4 })!;
+
+  it('changes only the side named', () => {
+    const next = channelWithSize(ch, 'width', 60);
+    expect(next.width).toBe(60);
+    expect(next.height).toBe(12);
+    expect(next.x).toBe(ch.x);
+    expect(next.y).toBe(ch.y);
   });
 });

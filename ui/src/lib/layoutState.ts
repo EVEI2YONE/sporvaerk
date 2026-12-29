@@ -3,6 +3,7 @@
 // fit-vs-keep rule is not buried in a component.
 
 import type { BinSaveBody, Cut, Placement, Point } from './api';
+import { cutWithShape, type HoleShape } from './holeShape';
 import { clampPlacement, gridCentre, halfExtent, type Grid } from './layout';
 import { NUDGE_MM, NUDGE_MM_SHIFT, nudgeDelta } from './zoom';
 
@@ -252,4 +253,15 @@ export function channelAtBinCentre(grid: Grid | null): Cut | null {
 export function channelsSummary(channels: Cut[]): string {
   if (channels.length === 0) return 'no channels';
   return channels.length === 1 ? '1 channel' : `${channels.length} channels`;
+}
+
+/** A copy of a channel with a new shape: the centre, rotation and depth_override stay, the
+ *  footprint follows the shape family (holeShape.cutWithShape is the one rule for both). */
+export function channelWithShape(channel: Cut, shape: HoleShape): Cut {
+  return cutWithShape(channel, shape);
+}
+
+/** A copy of a channel with one side changed (width or height), everything else kept. */
+export function channelWithSize(channel: Cut, side: 'width' | 'height', value: number): Cut {
+  return { ...channel, [side]: value };
 }

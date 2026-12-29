@@ -39,6 +39,8 @@
     addPlacement,
     binBody,
     channelAtBinCentre,
+    channelWithShape,
+    channelWithSize,
     channelsSummary,
     gridFor,
     modeFor,
@@ -691,6 +693,22 @@
     await request('keep');
   }
 
+  /** Change one channel's shape, keeping its centre and depth. */
+  async function setChannelShape(i: number, shape: string) {
+    channels = channels.map((ch, k) =>
+      k === i ? channelWithShape(ch, shape as Cut['shape']) : ch,
+    );
+    await request('keep');
+  }
+
+  /** Change one channel's width or height. */
+  async function setChannelSize(i: number, side: 'width' | 'height', value: string) {
+    const v = Number(value);
+    if (!Number.isFinite(v) || v <= 0) return;
+    channels = channels.map((ch, k) => (k === i ? channelWithSize(ch, side, v) : ch));
+    await request('keep');
+  }
+
   async function generate(event?: SubmitEvent) {
     event?.preventDefault();
     if (!tool) return;
@@ -903,7 +921,38 @@
                   </p>
                   {#each channels as ch, i (i)}
                     <div class="hole-row" data-testid="channel-row">
-                      <span class="hole-shape" data-testid="channel-shape">stadium {ch.width ?? ch.radius * 2} × {ch.height ?? ch.radius * 2}</span>
+                      <select
+                        class="hole-shape"
+                        aria-label="Channel shape"
+                        data-testid="channel-shape-select"
+                        disabled={generating}
+                        value={ch.shape}
+                        onchange={(e) => setChannelShape(i, e.currentTarget.value)}
+                      >
+                        {#each HOLE_SHAPES as s (s)}
+                          <option value={s}>{shapeLabel(s)}</option>
+                        {/each}
+                      </select>
+                      {#if sizedByRadius(ch.shape)}
+                        <span class="hole-shape" data-testid="channel-shape">{ch.shape} r{ch.radius}</span>
+                      {:else}
+                        <label for="channel-width-{i}">Width (mm)</label>
+                        <input
+                          id="channel-width-{i}"
+                          value={ch.width ?? ch.radius * 2}
+                          inputmode="decimal"
+                          data-testid="channel-width"
+                          onchange={(e) => setChannelSize(i, 'width', e.currentTarget.value)}
+                        />
+                        <label for="channel-height-{i}">Height (mm)</label>
+                        <input
+                          id="channel-height-{i}"
+                          value={ch.height ?? ch.radius * 2}
+                          inputmode="decimal"
+                          data-testid="channel-height"
+                          onchange={(e) => setChannelSize(i, 'height', e.currentTarget.value)}
+                        />
+                      {/if}
                       <button
                         type="button"
                         class="ghost"
