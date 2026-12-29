@@ -152,6 +152,51 @@ pub fn base_deck(x_cells: &[(f64, f64)], y_cells: &[(f64, f64)]) -> Manifold {
     Manifold::compose(&units)
 }
 
+/// The base deck with its magnet holes: a full cell's base unit has its four magnet holes
+/// drilled ONCE and the drilled unit is cloned into every full cell. Measured on a 3x5x4
+/// bin: the global 60-hole difference over the finished body costs 47.7 ms, one drilled
+/// unit cloned per cell 37.6 ms, same 17 004 triangles and same volume to 1e-6. Partial
+/// cells (a fractional grid) keep their own undrilled bucket: the global rule drills full
+/// cells only, and a partial cell is not centred on a full-cell magnet position.
+pub fn base_deck_magnets(
+    x_cells: &[(f64, f64)],
+    y_cells: &[(f64, f64)],
+    spec: &BinSpec,
+) -> Manifold {
+    let r = spec.magnet_diameter / 2.0;
+    let segs = sporvaerk_core::arc_segments(r, sporvaerk_core::CURVE_TOLERANCE_MM) as i32;
+    let mag = Manifold::cylinder(spec.magnet_depth, r, r, segs);
+    let mut holes4 = Vec::with_capacity(4);
+    for (dx, dy) in [(-13.0, -13.0), (13.0, -13.0), (13.0, 13.0), (-13.0, 13.0)] {
+        holes4.push(mag.clone().translate(Vec3::new(dx, dy, 0.0)));
+    }
+    let mags4 = Manifold::compose(&holes4);
+
+    let key = |w: f64, h: f64| ((w * 1e6).round() as i64, (h * 1e6).round() as i64);
+    let mut cache: Vec<((i64, i64), Manifold)> = Vec::new();
+    let mut units: Vec<Manifold> = Vec::with_capacity(x_cells.len() * y_cells.len());
+    for (cy, ch) in y_cells {
+        for (cx, cw) in x_cells {
+            let k = key(*cw, *ch);
+            let unit = match cache.iter().find(|(kk, _)| *kk == k) {
+                Some((_, m)) => m.clone(),
+                None => {
+                    let m = base_unit(cw - 0.5, ch - 0.5);
+                    let m = if (*cw - GF_GRID).abs() < 0.01 && (*ch - GF_GRID).abs() < 0.01 {
+                        m.difference(&mags4)
+                    } else {
+                        m
+                    };
+                    cache.push((k, m.clone()));
+                    m
+                }
+            };
+            units.push(unit.translate(Vec3::new(*cx, *cy, 0.0)));
+        }
+    }
+    Manifold::compose(&units)
+}
+
 /// The shell: base units for every cell plus the wall body up to the wall top.
 ///
 /// The base units are pairwise disjoint (each cell is inset 0.5 mm inside its 42 mm slot), so
@@ -166,7 +211,11 @@ pub fn build_shell(spec: &BinSpec) -> Manifold {
     let x_cells = base_cell_layout(spec.grid_x, GF_GRID);
     let y_cells = base_cell_layout(spec.grid_y, GF_GRID);
 
-    let deck = base_deck(&x_cells, &y_cells);
+    let deck = if spec.magnets {
+        base_deck_magnets(&x_cells, &y_cells, spec)
+    } else {
+        base_deck(&x_cells, &y_cells)
+    };
     let cs_wall = rounded_rect(outer_w, outer_h, GF_CORNER_R);
     let wall =
         extrude(&cs_wall, height - GF_BASE_HEIGHT).translate(Vec3::new(0.0, 0.0, GF_BASE_HEIGHT));

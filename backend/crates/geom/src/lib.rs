@@ -112,13 +112,9 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
     let mut body = shell::build_shell(spec);
     body = shell::add_lip_features(body, spec, outer_w, outer_h, wall_top_z);
 
+    // The magnet holes are already drilled into the shell (one drilled base unit,
+    // cloned per full cell — see shell::base_deck_magnets), so they are not a cutter here.
     let mut cutters: Vec<Manifold> = Vec::new();
-    if spec.magnets {
-        let magnets = shell::make_magnet_holes(spec);
-        if !magnets.is_empty() {
-            cutters.push(magnets);
-        }
-    }
 
     let floor_z = shell::GF_BASE_HEIGHT;
     let max_depth = wall_top_z - floor_z - 2.0;
@@ -512,6 +508,64 @@ mod tests {
         // and the fractional deck is smaller than a full 3x2 deck over the same 2 cells
         let full = base_deck(&base_cell_layout(3.0, GF_GRID), &yf);
         assert!(deck.volume() < full.volume(), "partial cell is narrower");
+    }
+
+    /// The numbers this opt must preserve: a 3x5x4 dressed bin, and the drilled deck vs the
+    /// global cutter (the oracle) — same volume to 1e-6, same triangle count, watertight.
+    #[test]
+    fn the_base_deck_with_magnets_equals_the_global_cut() {
+        use crate::shell::{GF_GRID, base_cell_layout, base_deck, base_deck_magnets};
+        let spec = BinSpec {
+            grid_x: 3.0,
+            grid_y: 5.0,
+            height_units: 4.0,
+            magnets: true,
+            stacking_lip: true,
+            cutout_depth: 20.0,
+            ..BinSpec::default()
+        };
+        let x = base_cell_layout(spec.grid_x, GF_GRID);
+        let y = base_cell_layout(spec.grid_y, GF_GRID);
+        let drilled = base_deck_magnets(&x, &y, &spec);
+        let oracle = base_deck(&x, &y).difference(&crate::shell::magnet_cutter_composed(&spec));
+        assert_eq!(
+            drilled.num_tri(),
+            oracle.num_tri(),
+            "drilled deck triangles"
+        );
+        assert_close(
+            drilled.volume(),
+            oracle.volume(),
+            1e-6,
+            "drilled deck volume",
+        );
+        assert!(
+            drilled.get_mesh_gl64(-1).is_watertight(),
+            "drilled deck watertight"
+        );
+
+        // a fractional 2.5-wide grid: only the two full cells get holes, the half cell none
+        let spec_f = BinSpec {
+            grid_x: 2.5,
+            grid_y: 2.0,
+            ..spec.clone()
+        };
+        let xf = base_cell_layout(spec_f.grid_x, GF_GRID);
+        let yf = base_cell_layout(spec_f.grid_y, GF_GRID);
+        let drilled_f = base_deck_magnets(&xf, &yf, &spec_f);
+        let oracle_f =
+            base_deck(&xf, &yf).difference(&crate::shell::magnet_cutter_composed(&spec_f));
+        assert_close(
+            drilled_f.volume(),
+            oracle_f.volume(),
+            1e-6,
+            "fractional drilled deck volume",
+        );
+        assert_eq!(
+            drilled_f.num_tri(),
+            oracle_f.num_tri(),
+            "fractional triangles"
+        );
     }
 
     #[test]
