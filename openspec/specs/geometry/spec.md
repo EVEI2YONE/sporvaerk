@@ -547,6 +547,8 @@ volume, triangle count and watertightness MUST match the unioned build for the s
 
 A stored bin MUST keep its bin-level channels (`channels` on the stored row): creating or
 replacing a bin with a channel stores it, and reading the bin back returns the same cuts.
+`POST /api/bins/layout` and `POST /api/bins/nest` MUST refuse a channel whose
+`depth_override` is non-positive or non-finite with 409.
 
 #### Scenario: A channel round-trips through the store
 
@@ -559,3 +561,8 @@ replacing a bin with a channel stores it, and reading the bin back returns the s
 - **WHEN** a bin is posted with a channel centred on the bin's wall edge
 - **THEN** the answer's cut is the clamped channel (the bin stays watertight), not a hole
   through the wall
+
+#### Scenario: A channel with a non-positive depth is refused
+
+- **WHEN** a channel is posted with `depth_override` 0 or negative
+- **THEN** the answer is 409 and no bin is built
