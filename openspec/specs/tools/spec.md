@@ -26,18 +26,6 @@ previous schema MUST migrate to this one without losing its tools.
 - **THEN** it is at the current migration, the tool is still listed, and its outline is empty
   with no profile meta
 
-### Requirement: A bin is auto-sized from its tool
-
-`sporvaerk-core` MUST size a grid from an outline's bounding box: `need = span + 2·inset +
-2·pre + 0.5 mm`, cells `max(1, ceil(need / (42·snap)))`, never above 25 units per axis or 100
-cells. The interior inset MUST be the wall thickness, or the stacking lip's 2.6 mm reach when
-the bin has a lip.
-
-#### Scenario: Whole-cell and half-grid sizing
-
-- **WHEN** `auto_size` is given 42×22 mm with a 1.6 mm inset, and again 35×20
-- **THEN** the grids are 2×1 and 1×1; a grid of 11×10 or 25.5×1 does not fit
-
 ### Requirement: A tool's pocket is centred, clearance-grown and depth-banded
 
 The bridge MUST shift the outline so its bounding-box centre sits at the bin's centre, grow it
@@ -75,3 +63,15 @@ be refused with 409.
 
 - **WHEN** the bin is asked for a tool created with no outline
 - **THEN** the response is 409
+
+### Requirement: A bin is auto-sized from its tool in whole cells
+
+`sporvaerk-core` MUST size a grid from an outline's bounding box in whole cells only: `need =
+span + 2·inset + 2·pre + 0.5 mm`, cells `max(1, ceil(need / 42))`, never above 25 units per
+axis or 100 cells. A fractional `grid_x` or `grid_y` MUST be refused with 409. The interior
+inset MUST be the wall thickness, or the stacking lip's 2.6 mm reach when the bin has a lip.
+
+#### Scenario: Whole-cell sizing
+
+- **WHEN** `auto_size` is given 42×22 mm with a 1.6 mm inset, and again 35×20
+- **THEN** the grids are 2×1 and 1×1; an 11×10 grid does not fit and 25.5×1 is refused

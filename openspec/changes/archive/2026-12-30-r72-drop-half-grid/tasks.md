@@ -30,8 +30,8 @@
 | Clippy | `cargo clippy --all-targets --locked` | clean |
 | UI | `pnpm check`, `pnpm test` | 0 errors 0 warnings; 20 files / 260 passed |
 | Gate | `nix flake check --keep-going` | `all checks passed!` |
-| Archive | `nix run .#openspec -- archive r72-drop-half-grid --yes` | pending |
-| Validate | `nix run .#openspec -- validate --all --strict` | pending |
+| Archive | `nix run .#openspec -- archive r72-drop-half-grid --yes` | archived as `2026-12-30-r72-drop-half-grid`; +2 added, -1 removed; `validate --all --strict` 14 passed, 0 failed |
+| Validate | `nix run .#openspec -- validate --all --strict` | 14 passed, 0 failed (14 items) |
 
 ## Not covered here
 
