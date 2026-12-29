@@ -35,3 +35,62 @@ describe('shapeLabel', () => {
     expect(shapeLabel('stadium')).toBe('stadium');
   });
 });
+
+import { HOLE_SHAPES, cutWithShape } from './holeShape';
+
+const cut = (over: Partial<import('./api').Cut> = {}): import('./api').Cut => ({
+  x: 0,
+  y: -13,
+  radius: 6,
+  shape: 'stadium',
+  width: 44,
+  height: 26,
+  rotation: 0,
+  corner_radius: null,
+  depth_override: null,
+  ...over,
+});
+
+describe('HOLE_SHAPES', () => {
+  it('lists the seven cut shapes', () => {
+    expect(HOLE_SHAPES).toEqual([
+      'circle',
+      'cylinder',
+      'square',
+      'rectangle',
+      'stadium',
+      'rounded_square',
+      'filleted_rectangle',
+    ]);
+  });
+});
+
+describe('cutWithShape', () => {
+  it('switching a stadium to a circle keeps the radius and clears the sides', () => {
+    const next = cutWithShape(cut({ shape: 'stadium', width: 44, height: 26, radius: 6 }), 'circle');
+    expect(next.shape).toBe('circle');
+    expect(next.radius).toBe(6);
+    expect(next.width).toBeNull();
+    expect(next.height).toBeNull();
+    expect(next.corner_radius).toBe(6);
+  });
+
+  it('switching a circle to a stadium sets the sides to twice the radius', () => {
+    const next = cutWithShape(cut({ shape: 'circle', radius: 5, width: null, height: null }), 'stadium');
+    expect(next.shape).toBe('stadium');
+    expect(next.width).toBe(10);
+    expect(next.height).toBe(10);
+    expect(next.corner_radius).toBe(5);
+  });
+
+  it('a square has no corner radius', () => {
+    const next = cutWithShape(cut({ shape: 'stadium' }), 'square');
+    expect(next.corner_radius).toBe(0);
+    expect(next.width).toBeNull();
+  });
+
+  it('keeps the depth override', () => {
+    const next = cutWithShape(cut({ depth_override: 10 }), 'rectangle');
+    expect(next.depth_override).toBe(10);
+  });
+});

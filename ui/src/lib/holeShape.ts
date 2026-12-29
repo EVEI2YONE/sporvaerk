@@ -24,3 +24,33 @@ export function cutHeight(cut: Cut): number {
 export function shapeLabel(shape: Cut['shape']): string {
   return shape.replace(/_/g, ' ');
 }
+
+/** The seven cut shapes a finger hole can be (sporvaerk_core::CutShape). */
+export type HoleShape = Cut['shape'];
+
+export const HOLE_SHAPES: HoleShape[] = [
+  'circle',
+  'cylinder',
+  'square',
+  'rectangle',
+  'stadium',
+  'rounded_square',
+  'filleted_rectangle',
+];
+
+/** A copy of `cut` with a new shape: the footprint is kept where the shape family allows.
+ *  Radius shapes keep the radius and drop the sides; extent shapes take width/height (from
+ *  the sides already set, else twice the radius). The corner radius follows the shape: the
+ *  radius for a circle, 0 for a square, half the short side for a stadium, unset otherwise. */
+export function cutWithShape(cut: Cut, shape: HoleShape): Cut {
+  const side = (v: number | null | undefined) => (v && v > 0 ? v : cut.radius * 2);
+  const w = side(cut.width);
+  const h = side(cut.height);
+  if (sizedByRadius(shape)) {
+    const corner = shape === 'circle' ? cut.radius : shape === 'square' ? 0 : null;
+    return { ...cut, shape, width: null, height: null, corner_radius: corner };
+  }
+  const corner =
+    shape === 'stadium' ? Math.min(w, h) / 2 : shape === 'square' ? 0 : null;
+  return { ...cut, shape, width: w, height: h, corner_radius: corner };
+}

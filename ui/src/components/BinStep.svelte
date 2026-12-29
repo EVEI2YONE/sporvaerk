@@ -19,7 +19,14 @@
   import { formatBinInfo, outlineBox, parseOutline } from '../lib/outline';
   import { formatDepths, parseStations } from '../lib/stations';
   import { notchAtLongEdge } from '../lib/holes';
-  import { cutHeight, cutWidth, shapeLabel, sizedByRadius } from '../lib/holeShape';
+  import {
+    HOLE_SHAPES,
+    cutHeight,
+    cutWidth,
+    cutWithShape,
+    shapeLabel,
+    sizedByRadius,
+  } from '../lib/holeShape';
   import {
     GRID_PITCH_MM,
     parseGrid,
@@ -549,6 +556,28 @@
     await saveHoles(next);
   }
 
+  /** Change one hole's shape, keeping the footprint and depth the shape family allows. */
+  async function setHoleShape(i: number, shape: string) {
+    const next = holes.map((h, k) => (k === i ? cutWithShape(h, shape as Cut['shape']) : h));
+    await saveHoles(next);
+  }
+
+  /** Change (or clear, with an empty string) one hole's depth override. */
+  async function setHoleDepth(i: number, value: string) {
+    const text = value.trim();
+    let depth: number | null = null;
+    if (text !== '') {
+      const d = Number(text);
+      if (!Number.isFinite(d) || d <= 0) {
+        holesError = 'depth must be a positive number';
+        return;
+      }
+      depth = d;
+    }
+    const next = holes.map((h, k) => (k === i ? { ...h, depth_override: depth } : h));
+    await saveHoles(next);
+  }
+
   /** Drop a pending nudge burst: whatever action comes next posts the board itself. */
   function flushNudge() {
     if (nudgeTimer) {
@@ -942,7 +971,18 @@
                   {/if}
                   {#each holes as h, i (i)}
                     <div class="hole-row" data-testid="hole-row">
-                      <span class="hole-shape" data-testid="hole-shape">{shapeLabel(h.shape)}</span>
+                      <select
+                        class="hole-shape"
+                        aria-label="Hole shape"
+                        data-testid="hole-shape-select"
+                        disabled={holesBusy}
+                        value={h.shape}
+                        onchange={(e) => setHoleShape(i, e.currentTarget.value)}
+                      >
+                        {#each HOLE_SHAPES as s (s)}
+                          <option value={s}>{shapeLabel(s)}</option>
+                        {/each}
+                      </select>
                       {#if sizedByRadius(h.shape)}
                         <label for="hole-radius-{i}">Radius (mm)</label>
                         <input
@@ -970,6 +1010,15 @@
                           onchange={(e) => setHoleSide(i, 'height', e.currentTarget.value)}
                         />
                       {/if}
+                      <label for="hole-depth-{i}">Depth (mm)</label>
+                      <input
+                        id="hole-depth-{i}"
+                        value={h.depth_override ?? ''}
+                        placeholder="pocket"
+                        inputmode="decimal"
+                        data-testid="hole-depth"
+                        onchange={(e) => setHoleDepth(i, e.currentTarget.value)}
+                      />
                       <button
                         type="button"
                         class="ghost"

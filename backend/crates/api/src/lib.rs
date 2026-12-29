@@ -399,6 +399,13 @@ async fn set_finger_holes(
                 "finger hole {i}: height must be positive, got {h}"
             )));
         }
+        if let Some(d) = c.depth_override
+            && (d <= 0.0 || !d.is_finite())
+        {
+            return Err(ApiError::Conflict(format!(
+                "finger hole {i}: depth_override must be positive, got {d}"
+            )));
+        }
     }
     let mut store = state
         .store
@@ -3917,6 +3924,117 @@ mod tests {
         assert!(
             on_wall < plain,
             "a channel on the wall still cuts: {on_wall} vs {plain}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_non_positive_hole_depth_is_refused() {
+        let app = app();
+        let outline = serde_json::json!([
+            {"x": -20.0, "y": -4.0}, {"x": 20.0, "y": -4.0},
+            {"x": 20.0, "y": 4.0}, {"x": -20.0, "y": 4.0}
+        ]);
+        let (_, tool) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({
+                "name": "d", "thickness_mm": 20.0, "outline": outline, "smoothed": false
+            })),
+        )
+        .await;
+        let id = tool["id"].as_i64().unwrap();
+
+        for bad in [0.0_f64, -2.0_f64] {
+            let (status, body) = send(
+                &app,
+                "POST",
+                &format!("/api/tools/{id}/finger-holes"),
+                Some(serde_json::json!({
+                    "finger_holes": [{
+                        "x": 0.0, "y": -13.0, "radius": 3.0, "shape": "cylinder",
+                        "depth_override": bad
+                    }]
+                })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CONFLICT, "depth {bad} refused: {body}");
+        }
+        let (_, got) = send(&app, "GET", &format!("/api/tools/{id}"), None).await;
+        assert!(got["finger_holes"].as_array().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_hole_depth_override_round_trips_and_cuts_at_that_depth() {
+        let app = app();
+        let outline = serde_json::json!([
+            {"x": -20.0, "y": -4.0}, {"x": 20.0, "y": -4.0},
+            {"x": 20.0, "y": 4.0}, {"x": -20.0, "y": 4.0}
+        ]);
+        let (_, tool) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({
+                "name": "d2", "thickness_mm": 20.0, "outline": outline, "smoothed": false
+            })),
+        )
+        .await;
+        let id = tool["id"].as_i64().unwrap();
+
+        let volume = |app: axum::Router, id: i64| async move {
+            let res = app
+                .oneshot(
+                    Request::post(format!("/api/tools/{id}/bin"))
+                        .header("content-type", "application/json")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            assert_eq!(res.headers().get("x-sporvaerk-watertight").unwrap(), "true");
+            res.headers()
+                .get("x-sporvaerk-volume-mm3")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .parse::<f64>()
+                .unwrap()
+        };
+
+        let (_, plain) = send(
+            &app,
+            "POST",
+            &format!("/api/tools/{id}/finger-holes"),
+            Some(serde_json::json!({
+                "finger_holes": [{"x": 0.0, "y": -13.0, "radius": 3.0, "shape": "cylinder"}]
+            })),
+        )
+        .await;
+        assert_eq!(
+            plain["finger_holes"][0]["depth_override"],
+            serde_json::json!(null)
+        );
+        let v_full = volume(app.clone(), id).await;
+
+        let (_, shallow) = send(
+            &app,
+            "POST",
+            &format!("/api/tools/{id}/finger-holes"),
+            Some(serde_json::json!({
+                "finger_holes": [{
+                    "x": 0.0, "y": -13.0, "radius": 3.0, "shape": "cylinder",
+                    "depth_override": 10.0
+                }]
+            })),
+        )
+        .await;
+        assert_eq!(shallow["finger_holes"][0]["depth_override"], 10.0);
+        let v_shallow = volume(app.clone(), id).await;
+        assert!(
+            v_shallow > v_full,
+            "a shallower override removes less: {v_shallow} vs {v_full}"
         );
     }
 }
