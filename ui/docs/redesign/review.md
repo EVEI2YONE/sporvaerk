@@ -57,3 +57,32 @@ Answers Review 1's structural findings. Open `layouts.html?pass=1`.
 - Left for later: everything about losing work (R1–R7), R14–R17.
 
 ![Pass 1](renders/pass1.png)
+
+## Review 2: pass 1
+
+Pass 1 is calmer, but drawing it showed what it still gets wrong, and what it broke.
+
+- **New in pass 1:** the step bar offers Size and Outline for a tool opened from the library, which has no photo to go back to.
+- **R1:** nothing warns that smoothing or symmetry will drop point edits.
+- **R2, R3, R5:** no working, updating or failed state anywhere.
+- **R6:** "New bin" sits beside everyday buttons and ✕ removes a tool at once.
+- **R4, R7:** the measured length is still pre-filled; "Reset" still does not say what it goes back to.
+- **R14, R15:** still open. On cards, "Trash" weighs as much as "Open".
+
+## Pass 2: nothing is lost without saying so
+
+Open `layouts.html?pass=2`. New ids N02–N08 are rows added to `features.csv`.
+
+| Review 2 point | Change | Needs |
+| --- | --- | --- |
+| R1 | Redraw asks first: keep my edits, or redraw | UI only |
+| R2 | "Making the bin…" locks the button | UI only |
+| R3 | The error stays on the step, with "Try again" | UI only |
+| R4 | Length starts empty; the button waits for it | UI only |
+| R5 | "Updating the bin…"; Download waits for the current solid | UI only |
+| R6 | New bin moves under "⋯"; trash, remove and new bin offer Undo | UI only (delete after the Undo time) |
+| R7 | "Back to traced" returns to the first traced ring | UI only (keep that ring) |
+| R14 | "Edit outline" on the Bin step, drawn without the photo | UI only (`POST /api/tools/{id}/outline` exists) |
+| R15 | The whole card opens the picker; a wrong file says why | UI only |
+
+![Pass 2](renders/pass2.png)

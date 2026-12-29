@@ -29,6 +29,9 @@
   .sec { border-top: 1px solid var(--line); padding-top: 8px; }
   svg { display: block; width: 100%; background: var(--inset); border-radius: 8px; }
   b { font-weight: 600; }
+  .note { border: 1px solid var(--line-2); border-radius: var(--radius-sm); padding: 7px 10px; margin: 0 0 9px; background: var(--elevated); }
+  .warn { border-color: #e0a84f; }
+  .bad { border-color: var(--danger); }
 </style>
 <body>
 <script>
@@ -120,43 +123,50 @@
   const step = (at, stage, panel, extra) => `${rail(at, extra)}<div class="cols"><div>${stage}</div><div class="panel">${panel}</div></div>`;
   const zoomBar = () => row('<span class="grow"></span>', t('F24', '<span class="btn">−</span> <small style="display:inline">100%</small> <span class="btn">+</span> <span class="btn">Fit</span>'));
 
+  const note = (f, html, kind = '') => t(f, html, `note ${kind}`);
+  const undo = (f, what) => note(f, `${what} &nbsp; <u>Undo</u>`);
+
   function redesign() {
+    const p2 = (html, before = '') => (P >= 2 ? html : before);
     const library = rail(0, b('F04', 'Continue: unfinished photo →')) + `<div class="pad">
-      ${t('F05 F06', `<h2>Drop a photo, or click anywhere here</h2>${t('F07', 'Tools on A4, Letter, A3 or Tabloid paper · all four corners in frame · shot straight down · JPG or PNG', 'dim')}<p>${b('F05', 'Choose photo', 'pri')}</p>`, 'card')}
+      ${t('F05 F06', `${p2(note('N07', 'That file is not a JPG or PNG.', 'bad'))}<h2>Drop a photo, or click anywhere here</h2>${t('F07', 'Tools on A4, Letter, A3 or Tabloid paper · all four corners in frame · shot straight down · JPG or PNG', 'dim')}<p>${b('F05', 'Choose photo', 'pri')}</p>`, 'card')}
       <p class="row">${b('F08', 'Tools 3', 'on')}${b('F14', 'Trash 1')}<span class="grow"></span>${t('F12', 'Filter by name', 'in')}${b('F13', 'Sort: recent ▾')}</p>
       <div class="grid">${['pliers', 'wrench', 'tool 3'].map((n, i) =>
-        t('F08 F09', card(i ? n : t('F10', `${n} ✎`, '', 'span'), row(b('F09', 'Open'), b('F11', 'Trash'))))).join('')}</div></div>`;
+        t('F08 F09', card(i ? n : t('F10', `${n} ✎`, '', 'span'), row(b('F09', 'Open'), p2('<span class="grow"></span>'), b('F11', p2('🗑', 'Trash')))))).join('')}</div>${p2(undo('N05', 'Moved “old wrench” to Trash'))}</div>`;
     const size = step(1,
       zoomBar() + t('F16 F20', svg(400, sheet(400) + tool(280, 200, 0.45) + corners(400))) +
         '<small>Drag the corners onto the paper. Arrow keys nudge a focused corner.</small>',
       `<h3>How big is it?</h3>${t('F19', '<span class="btn on">Paper corners</span> <span class="btn">Measure a length</span>')}
       ${field('F17', 'Paper', 'A4 (found) ▾')}${b('F21', 'Find the outline →', 'pri wide')}
       ${t('F26', sec('Options', 'trace model'))}
-      <div class="sec"><small>“Measure a length”, or when no paper is found:</small>${t('F23', 'No paper found. Mark a length you know.')}${field('F18', 'Length between the two marks (mm)', '100')}</div>`);
+      <div class="sec"><small>“Measure a length”, or when no paper is found:</small>${t('F23', 'No paper found. Mark a length you know.')}${field('F18', 'Length between the two marks (mm)', p2('<span class="dim">type what you measured</span>', '100'))}${p2(b('F21', 'Use this length', 'off'))}</div>`);
     const outline = step(2,
-      zoomBar() + row(b('F33 F34', 'Move / add', 'on'), b('F35', 'Remove'), b('F37', '↶'), b('F37', '↷'), b('F38', 'Reset'), b('F39', '?'), '<span class="grow"></span>', t('F25', '<span class="btn on">Outline</span> <span class="btn">Photo</span>')) +
+      zoomBar() + row(b('F33 F34', 'Move / add', 'on'), b('F35', 'Remove'), b('F37', '↶'), b('F37', '↷'), b('F38', p2('Back to traced', 'Reset')), b('F39', '?'), '<span class="grow"></span>', t('F25', '<span class="btn on">Outline</span> <span class="btn">Photo</span>')) +
         t('F33 F34 F36', svg(400, sheet(400) + tool(280, 200, 0.45, dots))) + row(t('F40', '24 points · saved', 'dim'), t('F22', '· 1 px = 0.10 mm', 'dim')),
       `<h3>Check the outline</h3>${field('F10', 'Name', 'pliers')}${field('N01', 'Thickness in mm (optional)', '—')}
       ${field('F31', 'Smoothing', '────●────')}${t('F32', '☐ Make both halves match')}${t('F29', '☑ Show what was detected')}
       ${t('F30', `<small>Found 2 shapes</small><span class="btn on">56.8 × 198.5 mm</span> <span class="btn">8 × 9 mm</span>`)}
-      ${t('F26 F27 F28', sec('Trace again', 'BiRefNet V2 · 9 s'))}${b('F41', 'Make the bin →', 'pri wide')}`);
-    const binPanel = (adv) => `${row(t('F10', '<h3>pliers ✎</h3>'), '<span class="grow"></span>', t('F54', '<small>saved</small>'))}
+      ${t('F26 F27 F28', sec('Trace again', 'BiRefNet V2 · 9 s'))}${p2(note('N08', 'Smoothing redraws the outline and drops 3 point edits.<br><span class="btn">Keep my edits</span> <span class="btn">Redraw</span>', 'warn'))}${b('F41', 'Make the bin →', 'pri wide')}`);
+    const binPanel = (adv) => `${row(t('F10', '<h3>pliers ✎</h3>'), p2(b('N06', 'Edit outline')), '<span class="grow"></span>', t('F54', '<small>saved</small>'))}
       ${t('F48 F59~', `<small>In this bin</small><div class="in">pliers ${b('F50', '⟳')} ${b('F50', '✕')}</div>${b('F48', '+ Add a tool ▾')}`)}
       ${row(field('F42', 'Height (units)', '4'), field('F43', 'Pocket depth (mm)', '20'), field('F44', 'Chamfer (mm)', '0'))}
       ${t('F46', 'Cut as 18.25 mm in this bin.', 'dim')}${t('F45', '☑ Stacking lip &nbsp; ☑ Magnets')}
-      ${t('F47~ F56', '<small>Updates as you type · 2 × 5 grid</small>')}${b('F57', 'Download STL', 'pri wide')}
-      ${t('F51 F52 F53', row(b('F51', 'Fit grid'), b('F52', 'New bin'), b('F53', 'Snap: off ▾')))}
+      ${t('F47~ F56', `<small>${p2('Updating the bin…', 'Updates as you type · 2 × 5 grid')}</small>`)}${b(p2('F57 N04', 'F57'), p2('Download STL (ready in a moment)', 'Download STL'), p2('pri wide off', 'pri wide'))}
+      ${t('F51 F52 F53', row(b('F51', 'Fit grid'), b('F52', p2('⋯ New bin', 'New bin')), b('F53', 'Snap: off ▾')))}${p2(undo('N05', 'Removed wrench from the bin'))}
       ${adv ? sec('Advanced', '', field('F60', 'Thickness stations (position, thickness)', '0 33\n50 13', '', 'mono') +
           row(field('F61', 'Axis angle°', '0'), field('F61', 'Depth step', '0.1')) + t('F62', 'Pocket depths: 23.0, 13.0', 'on') + b('F60', 'Save profile') +
           field('F58', 'Outline points (mm)', '-20 -10\n20 -10', '', 'mono'))
         : t('F58 F60', sec('Advanced', 'depth profile, raw points'))}`;
     const views = row('<span class="btn">Home</span><span class="btn">Top</span><span class="btn">Front</span><span class="btn">Right</span><span class="btn">Edges</span>');
     const stage = `<div class="cols" style="padding:0;--cols:1fr 1fr">${t('F49 F50', board(false))}${t('F55', views + solid)}</div>`;
-    return screen('1 · Photo (library)', library) + screen('1 · Trash tab', trash) + screen('2 · Size', size) + screen('3 · Outline', outline) +
+    const failed = P >= 2 ? screen('3 · Outline, while working or after a failure', step(2,
+      note('N03', 'Could not make the bin. Your outline is saved. &nbsp; <span class="btn">Try again</span>', 'bad') + svg(400, sheet(400) + tool(280, 200, 0.45, dots)),
+      `<h3>Check the outline</h3>${b('N02', 'Making the bin…', 'pri wide off')}<small>The button stays locked until the answer arrives.</small>`)) : '';
+    return screen('1 · Photo (library)', library) + screen('1 · Trash tab', trash) + screen('2 · Size', size) + screen('3 · Outline', outline) + failed +
       screen('4 · Bin', step(3, stage, binPanel(false))) + screen('4 · Bin, Advanced open', step(3, stage, binPanel(true)));
   }
 
-  const PASSES = [pass0, redesign];
+  const PASSES = [pass0, redesign, redesign];
   const names = ["Today's screens", 'Pass 1', 'Pass 2', 'Pass 3'];
   document.body.innerHTML =
     `<nav>${PASSES.map((_, i) => `<a href="?pass=${i}">${names[i]}</a>`).join('')}</nav><h2>${names[P]}</h2>${PASSES[P]()}`;
