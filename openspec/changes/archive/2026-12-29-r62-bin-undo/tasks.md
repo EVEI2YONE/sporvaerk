@@ -18,5 +18,5 @@
 | UI check | `pnpm check` | 0 errors, 0 warnings |
 | Browser proof (buttons) | Board group: add channel → Undo → Redo | add `74,557,678.9 → 74,555,671.3 mm³` (1 row), Undo → back to `74,557,678.9` (0 rows, Redo enabled), Redo → `74,555,671.3` (1 row) |
 | Browser proof (keyboard) | Ctrl+Z dispatched outside a text field | back to `74,557,678.9 mm³`, 0 rows |
-| Gate | `nix flake check --keep-going` | pending |
-| Archive | `nix run .#openspec -- archive r62-bin-undo --yes` | pending |
+| Gate | `nix flake check --keep-going` | `all checks passed!` (openspec-validate, backend-smoke, ui-build, ui-tests, clippy, fmt) |
+| Archive | `nix run .#openspec -- archive r62-bin-undo --yes` | archived as `2026-12-29-r62-bin-undo`; +1 added, ~0 modified; `validate --all --strict` 13 passed, 0 failed |
