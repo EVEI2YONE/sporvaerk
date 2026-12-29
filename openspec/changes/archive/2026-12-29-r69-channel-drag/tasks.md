@@ -22,5 +22,5 @@
 | Browser proof (nudge) | ArrowRight, then Shift+ArrowRight | `45.27`, then `47.27` (0.5 mm, 2 mm) |
 | Browser proof (clamp) | drag 400 px left | stops at `translate(22.6 84)` = inset 2.6 + half 20 |
 | Restore | `PUT /api/bins/7` channels `[]`, tool 4 holes `[]` | bins 4/7/8 channels 0; tools 4/5/7 holes 0 |
-| Gate | `nix flake check --keep-going` | pending |
-| Archive | `nix run .#openspec -- archive r69-channel-drag --yes` | pending |
+| Gate | `nix flake check --keep-going` | `all checks passed!` |
+| Archive | `nix run .#openspec -- archive r69-channel-drag --yes` | archived as `2026-12-29-r69-channel-drag`; +1 added, ~0 modified |
