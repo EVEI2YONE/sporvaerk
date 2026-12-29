@@ -27,4 +27,4 @@
 | Browser proof (remove) | Remove | back to 74,557,678.9 mm³, 0 rows, `no channels` |
 | Browser proof (persist) | full page reload, reopen the tool | still 74,555,671.3 mm³ and 1 row (the store kept it) |
 | Gate | `nix flake check --keep-going` | `all checks passed!` (openspec-validate, backend-smoke, ui-build, ui-tests, clippy, fmt) |
-| Archive | `nix run .#openspec -- archive r61-channels-through-layout --yes` | archived as `2026-12-29-r61-channels-through-layout`; `validate --all --strict` 15 passed, 0 failed |
+| Archive | `nix run .#openspec -- archive r61-channels-through-layout --yes` | archived as `2026-12-29-r61-channels-through-layout`; `validate --all --strict` 13 passed, 0 failed |
