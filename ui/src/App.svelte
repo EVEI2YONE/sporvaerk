@@ -28,23 +28,12 @@
   } from './lib/api';
   import { largestOutline } from './lib/trace';
   import { outlineBox } from './lib/outline';
-  import { nextToolName } from './lib/home';
+  import { cleanName, nextToolName } from './lib/home';
   import HomeStep from './components/HomeStep.svelte';
   import TraceStep from './components/TraceStep.svelte';
   import BinStep from './components/BinStep.svelte';
   import ToolDetail from './components/ToolDetail.svelte';
-  import {
-    backFrom,
-    backLabel,
-    backTargetFor,
-    pushTrail,
-    stopLabel,
-    viewStops,
-    type Trail,
-  } from './lib/nav';
-
-  /** The single page's three views: the library, the trace workbench, the bin. */
-  type Step = 'home' | 'trace' | 'bin';
+  import { steps, type View } from './lib/nav';
 
   let tools = $state<Tool[]>([]);
   /** The tools waiting in the trash: hidden from the library, restorable until emptied. */
@@ -53,9 +42,9 @@
   let libraryError = $state<string | null>(null);
 
   // The workflow: one upload, its scale, its trace and the tool it becomes.
-  let step = $state<Step>('home');
-  // The views left behind, oldest first: what the header's ← Back walks back through.
-  let trail = $state<Trail>([]);
+  let step = $state<View>('home');
+  // Whether the workbench shows the scale handles rather than the traced result.
+  let scaleShown = $state(false);
   let uploaded = $state<Uploaded | null>(null);
   let session = $state<TraceSession | null>(null);
   let photoUrl = $state<string | null>(null);
@@ -80,9 +69,15 @@
   let traceError = $state<string | null>(null);
 
   let selected = $derived(tools.find((t) => t.id === selectedId) ?? null);
-  // The header's navigation: where ← Back goes and which Home · Trace · Bin stops exist.
-  const stops = $derived(viewStops(step, uploaded !== null, selectedId !== null));
-  const backTo = $derived(backTargetFor(step, trail));
+  const bar = $derived(
+    steps({
+      view: step,
+      scaleShown,
+      hasPhoto: uploaded !== null,
+      traced: traced !== null,
+      hasTool: selectedId !== null,
+    }),
+  );
 
   const correctedUrl = $derived(
     session && session.mm_per_px != null
@@ -169,35 +164,10 @@
     else tools = [...tools, tool];
   }
 
-  /** Move to a view and remember the one left behind (home clears the trail). */
-  function navigate(to: Step) {
-    trail = pushTrail(trail, step, to);
-    step = to;
-  }
-
-  /** ← Back: the last view left behind, or home when nothing is behind this one. */
-  function goBack() {
-    const back = backFrom(trail);
-    if (back) {
-      step = back.to;
-      trail = back.rest;
-      return;
-    }
-    if (step !== 'home') {
-      step = 'home';
-      trail = [];
-    }
-  }
-
-  /** The header brand: the home library, keeping a photo in play recoverable from there. */
-  function goHome() {
-    navigate('home');
-  }
-
   function selectTool(id: number) {
     selectedId = id;
     autoBin = null;
-    navigate('bin');
+    step = 'bin';
   }
 
   /**
@@ -219,7 +189,7 @@
       traced = null;
       picked = null;
       traceMs = null;
-      navigate('trace');
+      step = 'trace';
     } catch (e) {
       photoError = e instanceof Error ? e.message : String(e);
     } finally {
@@ -235,6 +205,7 @@
     try {
       const res = await tracePhoto(id, modelId, smoothLevel, symmetrize);
       traced = res;
+      scaleShown = false;
       smoothLevel = res.level ?? smoothLevel;
       symmetrize = res.symmetrize ?? symmetrize;
       // The largest candidate is the tool, not the speck beside it.
@@ -346,13 +317,13 @@
     }
   }
 
-  /** The workbench's one primary button: store the traced ring as "tool N", build its bin and
-   *  open the bin view on the result. No name form, no create step. */
-  async function generateFromTrace() {
+  /** The workbench's one primary button: store the traced ring under the typed name, else
+   *  "tool N", build its bin and open the bin view on the result. */
+  async function generateFromTrace(name: string, thicknessMm: number | null) {
     if (!traced || picked === null) return;
     const outline = traced.outlines[picked];
     if (!outline) return;
-    await createFromOutline(nextToolName(tools), null, outline);
+    await createFromOutline(cleanName(name) || nextToolName(tools), thicknessMm, outline);
   }
 
   async function createFromOutline(name: string, thicknessMm: number | null, outline: TracedOutline) {
@@ -368,10 +339,10 @@
       upsert(tool);
       autoBin = bin;
       selectedId = tool.id;
-      navigate('bin');
+      step = 'bin';
     } catch (e) {
       photoError = e instanceof Error ? e.message : String(e);
-      navigate('bin');
+      step = 'bin';
     } finally {
       busy = false;
     }
@@ -379,13 +350,38 @@
 
 </script>
 
+<header>
+  <button class="brand" onclick={() => (step = 'home')} data-testid="brand-home" title="Home library">
+    <span class="mark" aria-hidden="true">◈</span>
+    <h1>sporvaerk</h1>
+  </button>
+  <span class="muted">tool storage pipeline</span>
+  <nav class="steps" aria-label="Steps" data-testid="nav-steps">
+    {#each bar as s, i (s.label)}
+      <button
+        class={s.current ? 'current' : ''}
+        aria-current={s.current ? 'step' : undefined}
+        disabled={!s.enabled}
+        onclick={() => {
+          step = s.view;
+          if (s.scale !== undefined) scaleShown = s.scale;
+        }}
+        data-testid="step-{s.label.toLowerCase()}">{i + 1} {s.label}</button
+      >
+    {/each}
+  </nav>
+</header>
+
+{#if libraryError}
+  <p class="error" role="alert">{libraryError}</p>
+{/if}
+
 {#if step === 'home'}
   <HomeStep
     {tools}
     {trashed}
     busy={busy}
     error={photoError}
-    hasTrace={uploaded !== null}
     onfile={onfile}
     onopen={selectTool}
     {ontrash}
@@ -393,41 +389,8 @@
     {onpurge}
     {onemptied}
     {onrename}
-    onresume={() => navigate('trace')}
   />
 {:else}
-  <header>
-    <button class="brand" onclick={goHome} data-testid="brand-home" title="Home library">
-      <span class="mark" aria-hidden="true">◈</span>
-      <h1>sporvaerk</h1>
-    </button>
-    <span class="muted">tool storage pipeline</span>
-    {#if backTo}
-      <button class="back" onclick={goBack} data-testid="nav-back" title="Go back">
-        {backLabel(backTo)}
-      </button>
-    {/if}
-    {#if stops.length > 0}
-      <nav class="stops" aria-label="Views" data-testid="nav-stops">
-        {#each stops as stop (stop)}
-          {#if stop === step}
-            <span class="stop current" aria-current="page" data-testid="nav-stop-{stop}"
-              >{stopLabel(stop)}</span
-            >
-          {:else}
-            <button class="stop" onclick={() => navigate(stop)} data-testid="nav-stop-{stop}"
-              >{stopLabel(stop)}</button
-            >
-          {/if}
-        {/each}
-      </nav>
-    {/if}
-  </header>
-
-  {#if libraryError}
-    <p class="error" role="alert">{libraryError}</p>
-  {/if}
-
   <main class={step === 'bin' ? 'with-library' : ''}>
     {#if step === 'bin'}
       <aside class="library">
@@ -455,6 +418,7 @@
           {uploaded}
           {session}
           {photoUrl}
+          {scaleShown}
           {correctedUrl}
           {maskUrl}
           {traced}
@@ -486,11 +450,15 @@
           onupdated={(t) => {
             upsert(t);
           }}
+          {onrename}
         />
         {#if selected}
-          {#key selected.id}
-            <ToolDetail tool={selected} onupdated={upsert} />
-          {/key}
+          <details class="advanced">
+            <summary>Advanced: depth profile</summary>
+            {#key selected.id}
+              <ToolDetail tool={selected} onupdated={upsert} />
+            {/key}
+          </details>
         {/if}
       {/if}
     </div>
@@ -500,6 +468,7 @@
 <style>
   header {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     gap: 0.75rem;
     padding: 0.75rem 1rem 0.25rem;
@@ -528,34 +497,22 @@
     color: var(--danger);
     margin: 0.75rem 1rem 0;
   }
-  .back {
-    margin-left: 0.75rem;
+  .steps {
+    display: flex;
+    gap: 0.35rem;
     font-size: 0.85rem;
+  }
+  .steps button {
     padding: 0.25rem 0.6rem;
   }
-  .stops {
-    margin-left: auto;
-    display: flex;
-    align-items: baseline;
-    gap: 0.45rem;
-    font-size: 0.85rem;
+  .steps .current {
+    border-color: var(--accent);
+    color: var(--accent);
   }
-  .stop {
-    background: none;
-    border: none;
-    padding: 0.15rem 0.25rem;
-    color: var(--muted);
+  .advanced summary {
     cursor: pointer;
-  }
-  .stop.current {
-    color: var(--text);
-    font-weight: 600;
-    cursor: default;
-  }
-  .stops .stop + .stop::before {
-    content: '·';
-    color: var(--dim);
-    margin-right: 0.45rem;
+    color: var(--muted);
+    margin-bottom: 0.5rem;
   }
   main {
     display: grid;

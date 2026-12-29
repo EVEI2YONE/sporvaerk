@@ -10,7 +10,6 @@
     trashed = [],
     busy,
     error,
-    hasTrace = false,
     onfile,
     onopen,
     ontrash,
@@ -18,15 +17,12 @@
     onpurge,
     onemptied,
     onrename,
-    onresume,
   }: {
     tools: Tool[];
     /** The tools waiting in the trash: recoverable until emptied. */
     trashed?: Tool[];
     busy: boolean;
     error: string | null;
-    /** A photo in play is still on the trace workbench: offer the way back to it. */
-    hasTrace?: boolean;
     onfile: (file: File) => void;
     onopen: (id: number) => void;
     ontrash?: (id: number) => void;
@@ -34,7 +30,6 @@
     onpurge?: (id: number) => void;
     onemptied?: () => void;
     onrename?: (id: number, name: string) => void;
-    onresume?: () => void;
   } = $props();
 
   let over = $state(false);
@@ -93,20 +88,6 @@
 </script>
 
 <div class="home">
-  <header class="bar">
-    <div class="brand">
-      <span class="mark" aria-hidden="true">◈</span>
-      <span class="name">sporvaerk</span>
-      <span class="tag">tool storage pipeline</span>
-    </div>
-    {#if hasTrace && onresume}
-      <span class="grow"></span>
-      <button type="button" class="resume" onclick={onresume} data-testid="resume-trace">
-        ← Return to the trace in play
-      </button>
-    {/if}
-  </header>
-
   <main class="inner">
     <section
       class="uploader {over ? 'over' : ''} {busy ? 'busy' : ''}"
@@ -361,36 +342,6 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
-  }
-  .bar {
-    height: 46px;
-    display: flex;
-    align-items: center;
-    padding: 0 1rem;
-    background: var(--panel);
-    border-bottom: 1px solid var(--line);
-  }
-  .resume {
-    font-size: 0.82rem;
-    padding: 0.25rem 0.6rem;
-  }
-  .brand {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-  }
-  .mark {
-    color: var(--accent);
-    font-size: 1rem;
-  }
-  .name {
-    font-weight: 700;
-    font-size: 0.95rem;
-    letter-spacing: 0.01em;
-  }
-  .tag {
-    color: var(--dim);
-    font-size: 0.78rem;
   }
   .inner {
     width: 100%;

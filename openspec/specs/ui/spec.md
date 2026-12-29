@@ -267,20 +267,19 @@ image pixels, and MUST post the two points and the typed millimetre length to
 
 ### Requirement: A trace's result is shown in the editor pane
 
-After a trace the Trace step MUST show the corrected photo with the picked outline drawn over it, in the outline's own frame, without the user scrolling, and MUST let the user return to the scale view with its handles and zoom intact. The Scale section's summary MUST offer one view control labelled with where it goes, never a "Traced result" button; the canvas toolbar MUST NOT hold it. With several candidates the picker MUST sit in the controls column when the trace lands.
+After a trace the Trace step MUST show the corrected photo with the picked outline drawn over it, in the outline's own frame, without the user scrolling, and MUST let the user return to the scale view with its handles and zoom intact. The header's **Size** and **Outline** steps MUST switch between the two; no other view control is offered. With several candidates the picker MUST sit in the controls column when the trace lands.
 
 #### Scenario: The corrected photo with the outline is shown after a trace
 
 - **WHEN** a trace answers one or more candidates
-- **THEN** the editor pane shows the corrected photo with the picked outline drawn on it, and a
-  single "Adjust the scale" control is present in the Scale section's summary with no button
-  labelled "Traced result"
+- **THEN** the editor pane shows the corrected photo with the picked outline drawn on it, and the
+  Outline step is marked current
 
 #### Scenario: The scale view comes back with its handles
 
-- **WHEN** the user presses the "Adjust the scale" control in the Scale summary after a trace
-- **THEN** the original photo with its handles, zoom and pan is shown again, the control reads
-  "← Back to the traced result", the Scale section is open, and the trace result still exists
+- **WHEN** the user presses the Size step after a trace
+- **THEN** the original photo with its handles, zoom and pan is shown again, the Scale section
+  is open, and the trace result still exists
 
 #### Scenario: The canvas toolbar holds only zoom after a trace
 
@@ -326,7 +325,7 @@ trace MUST NOT start when the scale request itself fails.
 
 #### Scenario: One click after the corners
 
-- **WHEN** four corners are set and Apply paper scale is clicked
+- **WHEN** four corners are set and Find the outline is clicked
 - **THEN** the scale is stored, the trace runs in the same action, and the candidate list, the
   mask and the outline appear
 
@@ -359,8 +358,8 @@ separate zoom and pan state so switching views is lossless, zoom by 1.15 per not
 
 #### Scenario: Zoom survives a tab switch
 
-- **WHEN** the result view is zoomed to 162 % and the user presses "Adjust the scale" and then
-  "← Back to the traced result"
+- **WHEN** the result view is zoomed to 162 % and the user presses the Size step and then the
+  Outline step
 - **THEN** the result view is still at 162 %, and the scale view has its own zoom untouched
 
 #### Scenario: Zooming out below 100 % centres the photo
@@ -477,7 +476,7 @@ scale.
 
 #### Scenario: Confirming the corners starts the trace
 
-- **WHEN** the user clicks Apply paper scale
+- **WHEN** the user clicks Find the outline
 - **THEN** the UI posts `/sheet` with the corners and then `/trace`, and shows the traced
   result
 
@@ -560,14 +559,14 @@ The trace step MUST map pointer positions and size its handles from the wrap's c
 ### Requirement: The trace view is one workbench page
 
 The trace view MUST render one page: the canvas in the centre and an inspector on the right,
-with no numbered step bar, no Next control and no step heading. The header MUST carry exactly
-one Back control and the Home · Trace stops.
+with no Next control and no step heading. The inspector MUST show the Scale section only with
+the scale canvas and the Outline section only with the traced canvas, each with one primary
+button.
 
-#### Scenario: No wizard chrome on the trace view
+#### Scenario: One primary button per canvas
 
-- **WHEN** a photo has been uploaded and the trace view is shown
-- **THEN** no Next button, no numbered step bar and no "Step 2" heading exist in the document,
-  and exactly one back control is present in the header
+- **WHEN** the traced result is shown
+- **THEN** the only primary button is Generate bin and no scale button is in the document
 
 #### Scenario: The inspector is the only control column
 
@@ -601,21 +600,6 @@ in words.
 - **WHEN** the photo has not been scaled yet
 - **THEN** the Scale summary reads "not scaled yet"
 
-### Requirement: The pages around the workbench stay reachable without the step bar
-
-With no step bar, the app MUST still offer a way out of the bin view: the header brand MUST
-return to the home library, and the bin view MUST offer a return to the trace workbench while
-a photo is in play — the header's Back control when the trace was the view left behind.
-
-#### Scenario: The brand returns home
-
-- **WHEN** the user presses the header brand on the trace or bin view
-- **THEN** the home library is shown
-
-#### Scenario: The bin view returns to the trace
-
-- **WHEN** a photo is in play and the user presses the header's Back control on the bin view
-- **THEN** the trace workbench is shown again
 
 ### Requirement: A traced ring is edited in place the moment it is shown
 
@@ -684,7 +668,7 @@ symmetry flip or picking another candidate MUST clear the edit.
 ### Requirement: Generate bin stores the ring and opens its bin in one click
 
 While an outline is traced and picked, the inspector MUST offer one primary control, **Generate
-bin →**, which flushes any pending edit, stores the traced ring as the next free `tool N`, builds
+bin →**, with an optional name and thickness above it, which flushes any pending edit, stores the traced ring under that name (else the next free `tool N`), builds
 its bin with the backend defaults and opens the bin view on the result. With no outline picked
 the control MUST NOT be offered.
 
@@ -990,50 +974,42 @@ and `pointerleave` MUST clear it.
 - **WHEN** the pointer leaves the canvas while over a vertex
 - **THEN** the cursor is `default`
 
-### Requirement: Every view offers a way back
+### Requirement: One step bar moves between every view
 
-The header MUST show one Back control on every view but home, labelled with its destination
-(`← Back to home`, `← Back to the trace`, `← Back to the bin`), which MUST return to the view
-last left behind and, with nothing behind it, to home. Beside it the Home · Trace · Bin stops
-MUST jump straight to a view, the current one marked; the Trace stop MUST appear only while a
-photo is in play. Home MUST show no Back control and no stops.
+Every view MUST carry one header with the brand and the steps **1 Photo · 2 Size · 3 Outline ·
+4 Bin**, the current one marked, and no Back control. Photo is the home library; Size and
+Outline are the workbench's scale and traced canvases; Bin needs a selected tool. A step with
+nothing to show MUST be disabled.
 
-#### Scenario: Back returns to the view left behind
+#### Scenario: The steps open as there is something to show
 
-- **WHEN** the user goes from the trace workbench to a bin and presses Back
-- **THEN** the workbench is shown again with its ring, and Back now reads `← Back to home`
+- **WHEN** the app has no photo and no selected tool
+- **THEN** only Photo is enabled
 
-#### Scenario: A library-opened bin goes back to home
+#### Scenario: A step jumps to its view
 
-- **WHEN** the user opens a stored tool from the home library and presses Back
+- **WHEN** a photo is traced and the user presses Size from the bin view
+- **THEN** the workbench shows the scale canvas and Size is marked current
+
+#### Scenario: The brand returns home
+
+- **WHEN** the user presses the header brand
 - **THEN** the home library is shown
-
-#### Scenario: The stops jump to a view
-
-- **WHEN** the user is on the trace workbench and presses the Bin stop
-- **THEN** the bin view is shown and the Bin stop is marked as the current view
-
-#### Scenario: Home has no navigation chrome
-
-- **WHEN** the home library is shown
-- **THEN** no Back control and no stop indicator exist in the document
 
 ### Requirement: Navigation keeps the trace in play
 
 Moving between views MUST NOT clear the photo, the trace session or the ring; only a new
-upload replaces them. While a photo is in play and home is shown, home MUST offer a return to
-the workbench.
+upload replaces them.
 
 #### Scenario: Going home keeps the ring
 
-- **WHEN** the user presses the brand or Back on the trace workbench
-- **THEN** home is shown with a return control and, pressed, the workbench still holds its ring
+- **WHEN** the user presses Photo on the trace workbench and then Outline
+- **THEN** the workbench still holds its ring
 
 #### Scenario: A new upload replaces the old trace
 
 - **WHEN** a photo is in play and the user uploads another photo
-- **THEN** the new photo's trace replaces the previous one and home's return control is still
-  offered
+- **THEN** the new photo's trace replaces the previous one
 
 ### Requirement: A tool card can be moved to the trash and the trash restored
 

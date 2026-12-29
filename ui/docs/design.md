@@ -11,7 +11,7 @@ an endpoint rather than the UI growing a second implementation.
 ## Shape
 
 ```
-App.svelte              the shell: header (brand, ← Back, Home · Trace · Bin stops), the trace view or the bin view with its library
+App.svelte              the shell: header (brand, Photo · Size · Outline · Bin steps), the trace view or the bin view with its library
   HomeStep.svelte        the photo uploader, the tool library (per-card name rename and trash)
                          and the trash panel
   TraceStep.svelte       the trace workbench: canvas over the photo/result, inspector sections Scale/Trace/Outline
@@ -20,7 +20,7 @@ App.svelte              the shell: header (brand, ← Back, Home · Trace · Bin
   BinViewer.svelte       the 3D view of a generated STL (Threlte + three's STLLoader)
   ToolDetail.svelte      a tool's stations and the profile form; emits the updated tool
 lib/api.ts              fetch wrappers: listTools, createTool, renameTool, setThicknessProfile, the trace calls, the stored bins (listBins, createBin, updateBin, deleteBin), the trash (listTrashed, trashTool, restoreTool, purgeTool, emptyTrash)
-lib/nav.ts              pure view navigation: the trail (pushTrail, backFrom), the Back label, the Home · Trace · Bin stops
+lib/nav.ts              which of the four header steps are current and enabled
 lib/zoom.ts             pure zoom/pan and content-box pointer mapping
 lib/layout.ts           pure 2D layout geometry: grid/inset/placements headers, placed points, turns, clamp, drag
 lib/layoutState.ts      the board's transitions: add/remove/upsert a placement, seed, fit vs keep, snap, nudge, the stored-board snapshot and equality

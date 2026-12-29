@@ -57,7 +57,7 @@
     type Box,
     type ZoomState,
   } from '../lib/zoom';
-  import { outlineActionRow, scaleViewLabel, showCandidatePicker } from '../lib/outlineActions';
+  import { outlineActionRow, showCandidatePicker } from '../lib/outlineActions';
   import { EDITOR_TOOL_GROUPS, ariaShortcut, chordLabel, type EditorToolId } from '../lib/editorTools';
   import { onDestroy, untrack } from 'svelte';
   import Icon from './Icon.svelte';
@@ -66,6 +66,7 @@
     uploaded,
     session,
     photoUrl,
+    scaleShown,
     correctedUrl,
     maskUrl,
     traced,
@@ -91,6 +92,8 @@
     uploaded: Uploaded | null;
     session: TraceSession | null;
     photoUrl: string | null;
+    /** The step bar asked for the scale handles rather than the traced result. */
+    scaleShown: boolean;
     correctedUrl: string | null;
     maskUrl: string | null;
     traced: Traced | null;
@@ -114,8 +117,8 @@
     onsymmetry: (on: boolean) => void;
     /** Save a hand-edited ring (the frame TracedOutline.points uses); true on success. */
     onoutline: (points: Point[]) => Promise<boolean>;
-    /** Hand the picked outline on to the bin view. */
-    oncontinue: () => void;
+    /** Hand the picked outline on to the bin view, with what the user typed for the tool. */
+    oncontinue: (name: string, thicknessMm: number | null) => void;
   } = $props();
 
   type Mode = 'sheet' | 'reference';
@@ -140,12 +143,15 @@
   let refEnd = $state<Point | null>(null);
   let refLength = $state('100');
 
-  // One editor, two views: the uploaded photo with its scale handles, or the rectified result
-  // with the mask overlaid. Each keeps its own zoom and pan so switching back loses nothing.
-  let view = $state<'photo' | 'result'>('photo');
+  // What the next tool is called and how thick it is; both optional.
+  let name = $state('');
+  let thickness = $state('');
+
+  // One editor, two canvases: the uploaded photo with its scale handles, or the rectified
+  // result with the mask overlaid. Each keeps its own zoom and pan so switching loses nothing.
   let zoomPhoto = $state<ZoomState>({ ...IDENTITY });
   let zoomResult = $state<ZoomState>({ ...IDENTITY });
-  const showResult = $derived(traced !== null && correctedUrl !== null && view === 'result');
+  const showResult = $derived(traced !== null && correctedUrl !== null && !scaleShown);
   const zoom = $derived(showResult ? zoomResult : zoomPhoto);
 
   function setZoom(v: ZoomState) {
@@ -221,7 +227,6 @@
       return;
     }
     lastTraced = t;
-    view = 'result';
     if (!samePhoto) zoomResult = { ...IDENTITY };
     if (!sliderBusy && typeof t.level === 'number') sliderLevel = t.level;
     if (!samePhoto && listEl) listEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -285,9 +290,8 @@
     mode = up.trace.mode === 'reference' || (!up.paper && unscaled) ? 'reference' : 'sheet';
     zoomPhoto = { ...IDENTITY };
     zoomResult = { ...IDENTITY };
-    // The auto path traces before this step mounts: keep the result view it arrived in.
-    // `seenTraced` is a plain variable, so reading it does not re-run this effect.
-    view = seenTraced !== null ? 'result' : 'photo';
+    name = '';
+    thickness = '';
   });
 
   // What the backend said the scale is: shown, never recomputed locally.
@@ -512,7 +516,6 @@
     if (corners.length !== 4) return;
     const ordered = orderCorners(corners);
     corners = ordered;
-    view = 'photo';
     // Confirming the scale starts the trace: the scale posts first, then `/trace`.
     onsheet(cornersToPairs(ordered), paper);
   }
@@ -521,7 +524,6 @@
     if (!refStart || !refEnd) return;
     const mm = Number(refLength);
     if (!Number.isFinite(mm) || mm <= 0) return;
-    view = 'photo';
     onreference([refStart.x, refStart.y], [refEnd.x, refEnd.y], mm);
   }
 
@@ -691,11 +693,6 @@
     selected = null;
     editError = null;
     saveState = 'idle';
-  }
-
-  /** One quiet control swaps the canvas between the traced result and the scale view. */
-  function toggleView() {
-    view = view === 'result' ? 'photo' : 'result';
   }
 
   function removeAt(index: number) {
@@ -904,6 +901,11 @@
 
   /** The one primary button: land any pending edit first, so the bin cuts the ring on screen. */
   async function generateNow() {
+    const mm = thickness.trim() === '' ? null : Number(thickness);
+    if (mm !== null && !(mm > 0)) {
+      editError = 'thickness must be a positive number of mm';
+      return;
+    }
     if (pendingSave !== null) {
       if (saveTimer !== null) {
         clearTimeout(saveTimer);
@@ -913,7 +915,7 @@
     } else if (inflight) {
       await inflight;
     }
-    oncontinue();
+    oncontinue(name, mm);
   }
 
 </script>
@@ -925,7 +927,7 @@
     <div class="grid">
       <div class="pane">
         <div class="toolbar">
-          {#if !(traced && correctedUrl)}
+          {#if !showResult}
             <div class="modes">
               <button class={mode === 'sheet' ? 'active' : ''} onclick={() => (mode = 'sheet')} data-testid="mode-sheet">
                 Paper corners
@@ -947,7 +949,7 @@
           </div>
         </div>
 
-        {#if traced && correctedUrl && view === 'result'}
+        {#if showResult && traced && correctedUrl}
           <div class="canvas-area">
             {#if editing}
               <div class="editor-dock" role="toolbar" aria-label="Point editor" data-testid="editor-dock">
@@ -1172,25 +1174,13 @@
       </div>
 
       <div class="controls">
-        <details class="sec" open={mmPerPx === null || view === 'photo'}>
+        {#if !showResult}
+        <details class="sec" open>
           <summary>
             <span class="sec-name">Scale</span>
             <span class="sec-val" data-testid="summary-scale">
               {scaleSummary(mmPerPx, session?.sheet ?? null, session?.mode ?? null)}
             </span>
-            {#if traced && correctedUrl}
-              <button
-                class="sec-action"
-                onclick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  toggleView();
-                }}
-                data-testid="scale-view-toggle"
-              >
-                {scaleViewLabel(view)}
-              </button>
-            {/if}
           </summary>
           <div class="sec-body">
             {#if mode === 'sheet'}
@@ -1205,8 +1195,8 @@
                   ? `Detected: ${uploaded.paper.toUpperCase()}. Drag the four corners onto the sheet's corners.`
                   : 'No sheet detected — drag the four corners onto the sheet, or use the caliper measure.'}
               </p>
-              <button class="primary" onclick={applySheet} disabled={busy || tracing || corners.length !== 4} data-testid="apply-sheet">
-                {tracing ? 'Scaling & tracing…' : 'Apply paper scale'}
+              <button class="cta-primary" onclick={applySheet} disabled={busy || tracing || corners.length !== 4} data-testid="apply-sheet">
+                {tracing ? 'Scaling & tracing…' : 'Find the outline →'}
               </button>
             {:else}
               {#if !uploaded.paper && (session?.mode ?? 'none') === 'none' && (session?.corners ?? null) === null}
@@ -1222,8 +1212,8 @@
                   no span yet
                 {/if}
               </p>
-              <button class="primary" onclick={applyReference} disabled={busy || tracing || !refStart || !refEnd} data-testid="apply-reference">
-                {tracing ? 'Scaling & tracing…' : 'Apply caliper scale'}
+              <button class="cta-primary" onclick={applyReference} disabled={busy || tracing || !refStart || !refEnd} data-testid="apply-reference">
+                {tracing ? 'Scaling & tracing…' : 'Find the outline →'}
               </button>
             {/if}
 
@@ -1237,6 +1227,7 @@
             </p>
           </div>
         </details>
+        {/if}
 
         <details class="sec" open={mmPerPx !== null && !traced}>
           <summary>
@@ -1275,7 +1266,8 @@
           </div>
         </details>
 
-        <details class="sec" open={traced !== null}>
+        {#if showResult}
+        <details class="sec" open>
           <summary>
             <span class="sec-name">Outline</span>
             <span class="sec-val" data-testid="summary-outline">
@@ -1353,16 +1345,17 @@
                   </ul>
                 </div>
               {/if}
-            {:else}
-              <p class="muted small">
-                Set the scale, then the trace lands here: smoothing, symmetry, the mask toggle and the
-                outline candidates.
-              </p>
             {/if}
           </div>
         </details>
+        {/if}
 
-        {#if pickedOutline && row}
+        {#if showResult && pickedOutline && row}
+          <div class="naming">
+            <label>Name <input bind:value={name} placeholder="tool name (optional)" data-testid="tool-name" /></label>
+            <label>Thickness in mm (optional, sets the pocket depth)
+              <input bind:value={thickness} inputmode="decimal" data-testid="tool-thickness" /></label>
+          </div>
           <div class="action-row" data-testid="outline-actions">
             <button class="cta-primary" onclick={generateNow} disabled={editBusy} data-testid="to-bin">
               {editBusy ? 'Working…' : 'Generate bin →'}
@@ -1713,14 +1706,15 @@
     gap: 0.4rem;
     padding-top: 0.55rem;
   }
-  /* A quiet section-level action in the summary row; the click must not also toggle the
-     <details> (preventDefault + stopPropagation on the button's handler). */
-  .sec-action {
-    flex: none;
-    padding: 0.1rem 0.45rem;
-    font-size: 0.74rem;
-    line-height: 1.3;
-    white-space: nowrap;
+  .naming {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    border-top: 1px solid var(--line);
+    padding-top: 0.6rem;
+  }
+  .naming input {
+    width: 100%;
   }
   .action-row {
     display: flex;

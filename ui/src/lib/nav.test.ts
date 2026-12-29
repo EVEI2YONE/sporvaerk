@@ -1,87 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { backFrom, backLabel, backTargetFor, pushTrail, stopLabel, viewStops } from './nav';
-import type { View } from './nav';
+import { steps } from './nav';
 
-describe('pushTrail', () => {
-  it('records the view being left', () => {
-    expect(pushTrail([], 'home', 'trace')).toEqual(['home']);
-    expect(pushTrail(['home'], 'trace', 'bin')).toEqual(['home', 'trace']);
+const at = { view: 'home', scaleShown: false, hasPhoto: false, traced: false, hasTool: false } as const;
+const enabled = (s: ReturnType<typeof steps>) => s.filter((x) => x.enabled).map((x) => x.label);
+const current = (s: ReturnType<typeof steps>) => s.filter((x) => x.current).map((x) => x.label);
+
+describe('steps', () => {
+  it('starts with only Photo open', () => {
+    expect(enabled(steps(at))).toEqual(['Photo']);
+    expect(current(steps(at))).toEqual(['Photo']);
   });
 
-  it('moving to the view you are on is not a move', () => {
-    expect(pushTrail(['home'], 'trace', 'trace')).toEqual(['home']);
+  it('opens Size for a photo and Outline once it is traced', () => {
+    expect(enabled(steps({ ...at, view: 'trace', hasPhoto: true }))).toEqual(['Photo', 'Size']);
+    expect(enabled(steps({ ...at, view: 'trace', hasPhoto: true, traced: true }))).toEqual(['Photo', 'Size', 'Outline']);
   });
 
-  it('home is the root: going there clears the trail', () => {
-    expect(pushTrail(['home', 'trace'], 'bin', 'home')).toEqual([]);
+  it('marks the canvas the workbench shows', () => {
+    const bench = { ...at, view: 'trace', hasPhoto: true, traced: true } as const;
+    expect(current(steps(bench))).toEqual(['Outline']);
+    expect(current(steps({ ...bench, scaleShown: true }))).toEqual(['Size']);
+    expect(current(steps({ ...bench, traced: false }))).toEqual(['Size']);
   });
 
-  it('does not mutate the trail it is given', () => {
-    const before: View[] = ['home'];
-    const next = pushTrail(before, 'trace', 'bin');
-    expect(before).toEqual(['home']);
-    expect(next).toEqual(['home', 'trace']);
-  });
-});
-
-describe('backFrom', () => {
-  it('pops the last view off the trail', () => {
-    expect(backFrom(['home', 'trace'])).toEqual({ to: 'trace', rest: ['home'] });
-  });
-
-  it('an empty trail has nowhere to go', () => {
-    expect(backFrom([])).toBeNull();
-  });
-
-  it('a trail of one goes back to home and leaves an empty trail', () => {
-    expect(backFrom(['home'])).toEqual({ to: 'home', rest: [] });
-  });
-});
-
-describe('backLabel', () => {
-  it('names the destination in the button text', () => {
-    expect(backLabel('home')).toBe('← Back to home');
-    expect(backLabel('trace')).toBe('← Back to the trace');
-    expect(backLabel('bin')).toBe('← Back to the bin');
-  });
-});
-
-describe('stopLabel', () => {
-  it('names each stop', () => {
-    expect(stopLabel('home')).toBe('Home');
-    expect(stopLabel('trace')).toBe('Trace');
-    expect(stopLabel('bin')).toBe('Bin');
-  });
-});
-
-describe('viewStops', () => {
-  it('home has no header, so no stops', () => {
-    expect(viewStops('home', true, true)).toEqual([]);
-  });
-
-  it('trace shows home and trace, and bin only when a tool is selected', () => {
-    expect(viewStops('trace', true, false)).toEqual(['home', 'trace']);
-    expect(viewStops('trace', true, true)).toEqual(['home', 'trace', 'bin']);
-  });
-
-  it('bin shows trace only while a photo is in play', () => {
-    expect(viewStops('bin', true, true)).toEqual(['home', 'trace', 'bin']);
-    expect(viewStops('bin', false, true)).toEqual(['home', 'bin']);
-  });
-});
-
-describe('backTargetFor', () => {
-  it('prefers the view that was actually left', () => {
-    expect(backTargetFor('bin', ['home', 'trace'])).toBe('trace');
-    expect(backTargetFor('trace', ['home'])).toBe('home');
-  });
-
-  it('falls back to home when nothing is behind the view', () => {
-    expect(backTargetFor('trace', [])).toBe('home');
-    expect(backTargetFor('bin', [])).toBe('home');
-  });
-
-  it('home itself has nowhere to go back to', () => {
-    expect(backTargetFor('home', [])).toBeNull();
+  it('opens Bin only with a tool, and offers no workbench without a photo', () => {
+    expect(enabled(steps({ ...at, view: 'bin', hasTool: true }))).toEqual(['Photo', 'Bin']);
   });
 });

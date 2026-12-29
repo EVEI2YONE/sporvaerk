@@ -1,7 +1,7 @@
 # Workflow review and layout passes
 
-Branch `fixes` at `999328c`. Findings come from reading `ui/src` (the app itself was not run:
-that needs the project's packages). The renders are drawings in `layouts.html`, built on the
+Branch `fixes` at `999328c`. Findings come from reading `ui/src` (phases 1–6; the app is run from
+"Building it" on). The renders are drawings in `layouts.html`, built on the
 app's own `app.css` tokens. `features.csv` is the feature list they are checked against.
 
 ## The workflow today
@@ -121,10 +121,41 @@ Open `layouts.html?pass=3`.
 
 Still open:
 
-- Nobody has tried these; they are drawings and nothing in `ui/src` changed.
+- At the end of phase 6 these were drawings; "Building it" below changes `ui/src`.
 - Moving tools on a phone is not designed.
 - On a short window Download should stay pinned in view.
 - A saved bin's fit gap has to be reloaded with it (`BinStep.adopt` skips it today).
 - The API has finger holes and channels; no screen offers them, today or here.
 
 To redraw the images: `xvfb-run -a python3 render.py 0 1 2 3`.
+
+## Building it, pass by pass
+
+Each pass is applied to `ui/src`, type-checked, unit-tested, driven in the running app and
+checked against `features.csv` (columns `app_before`, `app_pass1`…). The app ran with its real
+backend, with a brightness threshold standing in for the trace model, so trace quality was not
+tested.
+
+### Today's app, run
+
+- Confirmed: R1 (an edit is gone after smoothing, no warning), R2 (a double click stored two
+  "tool 1"), R5 (bin unchanged after saving a profile), R6 (New bin deleted it at once), R7
+  (Reset changed nothing after autosave).
+- **New, R19:** saving a depth profile wipes the "Pocket depths" line it has just received (F62).
+
+### Pass 1 in the app
+
+Built: the step bar on every view (Back, stops and the home bar are gone), one main button per
+canvas, name and thickness on the Outline step, rename on Bin, Download STL as a button, depth
+profile under Advanced, no "Generate bin" once a bin is on the board.
+
+Checked: 0 type errors, 178 unit tests pass (12 fewer: the Back and stops tests left with that
+code), 61 of 62 base features present or replaced (F62, as before). Specs and docs that
+described Back and the stops are updated.
+
+Review of it:
+
+- The drawing's "In this bin" list was not built; the tool sidebar stays.
+- A thickness silently replaces Cutout depth for that tool, so the Bin step now says so.
+- At 420 px wide the page scrolls sideways by 140 px (pass 3).
+- R1–R7 and R19 are all still there: pass 2.

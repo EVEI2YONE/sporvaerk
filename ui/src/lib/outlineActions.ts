@@ -21,8 +21,3 @@ export function outlineActionRow(state: { traced: boolean; picked: boolean }): A
 export function showCandidatePicker(count: number): boolean {
   return count > 1;
 }
-
-/** The one quiet view control's label: what it takes you to, never where you are. */
-export function scaleViewLabel(view: 'photo' | 'result'): string {
-  return view === 'result' ? 'Adjust the scale' : '← Back to the traced result';
-}

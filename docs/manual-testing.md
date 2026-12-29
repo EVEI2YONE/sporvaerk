@@ -45,12 +45,9 @@ cd ui && pnpm dev        # http://127.0.0.1:5173, proxies /api and /health
 The trace view is one workbench: the photo or its traced result in the centre, and an
 inspector on the right whose sections — **Scale**, **Trace**, **Outline** — collapse to the
 value they resolved (the sheet and mm/px, the model and candidate count, the point count and
-size). There is no step bar: every view but home carries one **← Back** control in the header,
-labelled with where it goes (**← Back to home**, **← Back to the trace**, **← Back to the bin**),
-which returns to the view you came from; beside it the **Home · Trace · Bin** stops jump straight
-to a view, the current one marked. The brand still returns to the home library — and it no
-longer throws the photo away: from home a **← Return to the trace in play** control appears
-while a photo is still on the workbench.
+size). Every view carries the same header: **1 Photo · 2 Size · 3 Outline · 4 Bin**. Photo is the
+library, Size and Outline are the workbench's two canvases, Bin is the selected tool's bin; a
+step with nothing to show is disabled, and moving between them keeps the photo and its outline.
 
 1. **Photo** — drop a photo of the tool lying flat on a sheet (A4, Letter, A3 or Tabloid) with
    the whole sheet in frame, or on any flat surface if you have a caliper measurement. Or drag a
@@ -62,18 +59,16 @@ while a photo is still on the workbench.
    every zoom, and a focused handle moves one image pixel per arrow key (Shift = 10). Two scale
    paths, both core:
    - **Paper corners**: four handles land on the detected sheet corners (drag them onto the
-     paper's own corners), pick the sheet size, press **Apply paper scale**.
+     paper's own corners), pick the sheet size, press **Find the outline →**.
    - **Caliper measure**: switch to it, drag the two handles onto the ends of the part you
-     measured, type the length in millimetres, press **Apply caliper scale**. The panel shows the
+     measured, type the length in millimetres, press **Find the outline →**. The panel shows the
      pixel span the handles cover, so the drag can be checked against the typed length.
    The mm/px the panel shows is the one the API answered. **Confirming the scale also traces**
    in the chosen model — **BiRefNet lite** (most accurate, ~7 s) or **ISNet** (fast, ~0.4 s) —
    so there is no separate trace click; **Trace again** re-runs it (e.g. after switching model).
 3. The result view shows the rectified sheet with the **traced mask washed over the photo** in
-   the accent colour and each candidate outline drawn on top. The **Scale** section's summary
-   carries a quiet **Adjust the scale** control (it reads **← Back to the traced result** when
-   pressed), which shows the corner handles again with their own zoom and pan intact; the
-   canvas toolbar holds only the zoom controls after a trace. The
+   the accent colour and each candidate outline drawn on top. The **Size** step shows the corner
+   handles again with their own zoom and pan intact, and **Outline** returns to the result. The
    **show the mask overlay** checkbox hides the wash to read the outline alone. With more
    than one candidate the **Outline** section lists them with a check mark on the picked
    row; with exactly one candidate no picker is shown. The point editor is on the moment the
@@ -93,13 +88,11 @@ while a photo is still on the workbench.
    to Edit. A press away from the ring pans the view. Every committed edit is stored as it lands (about
    400 ms later, `POST /api/traces/{id}/outline`); the hint line reads **saving…**, **saved**
    or **not saved**. The inspector's one primary button is **Generate bin →**: it lands any
-   pending edit, stores the traced ring as **tool N** (the first free number), builds its bin
+   pending edit, stores the traced ring under the **Name** typed above it (else **tool N**), with the optional **Thickness**, builds its bin
    with the defaults and opens the bin view on the result.
 4. **Bin & 3D** — the bin view opens on the new tool with its bin already built: the panel
    shows the volume, triangle count, grid and watertightness, the STL link and the 3D view,
-   and the **Bin** form regenerates it with other options. The header's **← Back to the trace**
-   returns to the workbench with the ring intact; a bin opened from the library with no photo in
-   play offers **← Back to home** instead.
+   and the **Bin** form regenerates it with other options. The **3 Outline** step returns to the workbench with the ring intact.
 5. The 3D view: drag to orbit, wheel to zoom, **Home / Top / Front / Right / Fit** for the
    camera, **Edges** toggles solid ↔ translucent edges, and the axis gizmo at bottom-right shows
    which way is which. The bin rests on a 10 mm grid floor.

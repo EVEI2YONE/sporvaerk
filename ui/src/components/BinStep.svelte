@@ -36,6 +36,7 @@
     upsertPlacement,
     type BoardSnapshot,
   } from '../lib/layoutState';
+  import { cleanName, shouldRename } from '../lib/home';
   import BinViewer from './BinViewer.svelte';
   import LayoutPlane from './LayoutPlane.svelte';
 
@@ -45,6 +46,7 @@
     busy,
     initialBin,
     onupdated,
+    onrename,
   }: {
     tool: Tool | null;
     /** Every stored tool: the board can hold more than the selected one. */
@@ -53,6 +55,7 @@
     /** A bin the app already generated (right after the tool was created). */
     initialBin: BinResult | null;
     onupdated: (tool: Tool) => void;
+    onrename: (id: number, name: string) => void;
   } = $props();
 
   let outlineText = $state('');
@@ -441,7 +444,15 @@
     <p class="muted">Trace an outline first, or pick a stored tool from the library.</p>
   {:else}
     <p class="muted">
-      {tool.name}
+      <input
+        class="tool-name"
+        value={tool.name}
+        aria-label="Tool name"
+        data-testid="bin-tool-name"
+        onchange={(e) => {
+          if (shouldRename(tool.name, e.currentTarget.value)) onrename(tool.id, cleanName(e.currentTarget.value));
+        }}
+      />
       · measured thickness: {tool.thickness_mm === null ? 'not set' : `${tool.thickness_mm} mm`}
       {#if box}
         · outline {box.width.toFixed(1)} × {box.height.toFixed(1)} mm · {tool.outline.length} points
@@ -466,14 +477,20 @@
           <input id="chamfer" bind:value={chamfer} inputmode="decimal" data-testid="chamfer" />
         </div>
       </div>
-      {#if note}<p class="muted" data-testid="depth-note">{note}</p>{/if}
+      {#if tool.thickness_mm !== null}
+        <p class="muted" data-testid="thickness-note">
+          This tool's pocket depth comes from its thickness, not from Cutout depth.
+        </p>
+      {:else if note}<p class="muted" data-testid="depth-note">{note}</p>{/if}
       <div class="row checks">
         <label class="check"><input type="checkbox" bind:checked={lip} /> stacking lip</label>
         <label class="check"><input type="checkbox" bind:checked={magnets} /> magnets</label>
       </div>
-      <button type="submit" disabled={generating || tool.outline.length === 0} data-testid="generate-bin">
-        {generating ? 'Generating…' : 'Generate bin'}
-      </button>
+      {#if placements.length === 0}
+        <button type="submit" disabled={generating || tool.outline.length === 0} data-testid="generate-bin">
+          {generating ? 'Generating…' : 'Generate bin'}
+        </button>
+      {/if}
       {#if tool.outline.length === 0}
         <p class="muted">Save an outline first.</p>
       {/if}
@@ -522,7 +539,7 @@
         {formatBinInfo(binResult.volume, binResult.triangles, binResult.grid)}
         {#if !binResult.watertight}· not watertight{/if}
       </p>
-      <a href={binResult.url} download="bin.stl" data-testid="download-stl">Download STL</a>
+      <a class="download" href={binResult.url} download="bin.stl" data-testid="download-stl">Download STL</a>
     {/if}
 
     <div class="split">
@@ -631,8 +648,19 @@
     font-variant-numeric: tabular-nums;
     margin: 0.75rem 0 0.25rem;
   }
-  a {
-    color: var(--accent);
+  .download {
+    display: inline-block;
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+    text-decoration: none;
+    border-radius: var(--radius-sm);
+    padding: 0.5rem 1.4rem;
+  }
+  .tool-name {
+    width: 14rem;
+    color: var(--text);
+    font-weight: 600;
   }
   .board-bar {
     display: flex;

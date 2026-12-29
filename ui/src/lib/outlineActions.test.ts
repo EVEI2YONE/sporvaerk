@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { outlineActionRow, scaleViewLabel, showCandidatePicker } from './outlineActions';
+import { outlineActionRow, showCandidatePicker } from './outlineActions';
 
 describe('outlineActionRow', () => {
   it('offers the single Generate Bin control once a trace has picked an outline', () => {
@@ -28,12 +28,5 @@ describe('showCandidatePicker', () => {
     expect(showCandidatePicker(1)).toBe(false);
     expect(showCandidatePicker(2)).toBe(true);
     expect(showCandidatePicker(4)).toBe(true);
-  });
-});
-
-describe('scaleViewLabel', () => {
-  it('names what the control takes you to, never where you are', () => {
-    expect(scaleViewLabel('result')).toBe('Adjust the scale');
-    expect(scaleViewLabel('photo')).toBe('← Back to the traced result');
   });
 });
