@@ -25,5 +25,5 @@
 | Browser proof (depth 10) | depth field → 10 | `330,515.1 mm³` (1,705.0 cut, half the depth) |
 | Browser proof (clear) | depth field → empty | back to `328,810.2 mm³` |
 | Restore | Remove the channel | back to `332,220.1 mm³`, 0 rows |
-| Gate | `nix flake check --keep-going` | pending |
-| Archive | `nix run .#openspec -- archive r67-channel-depth --yes` | pending |
+| Gate | `nix flake check --keep-going` | `all checks passed!` |
+| Archive | `nix run .#openspec -- archive r67-channel-depth --yes` | archived as `2026-12-29-r67-channel-depth`; +0 added, ~2 modified |
