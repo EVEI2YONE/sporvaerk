@@ -2,7 +2,7 @@
 // where a tool sits, how a drag or a quarter turn moves it. No size, inset or clearance rule
 // lives here — the backend owns those; this only says where the plane draws things.
 
-import type { Placement, Point } from './api';
+import type { Cut, Placement, Point } from './api';
 
 export type { Placement };
 
@@ -195,7 +195,7 @@ function round(v: number): number {
 }
 
 /** The element a pointer is over on the layout plane, as the press would hit it. */
-export type PlaneTarget = 'pocket' | 'rotate' | 'remove' | null;
+export type PlaneTarget = 'pocket' | 'rotate' | 'remove' | 'channel' | null;
 
 /** The cursor that names what a press here would do: grab over a pocket, pointer over its
  *  handles, grabbing while a drag runs, default off them or while the bin generates. */
@@ -206,7 +206,59 @@ export function planeCursor(
 ): 'grab' | 'grabbing' | 'pointer' | 'default' {
   if (dragging) return 'grabbing';
   if (busy) return 'default';
-  if (target === 'pocket') return 'grab';
+  if (target === 'pocket' || target === 'channel') return 'grab';
   if (target === 'rotate' || target === 'remove') return 'pointer';
   return 'default';
+}
+
+/** A channel's footprint half-extent (x, y) — the same rule as the Rust `Cut::half_extents`:
+ *  radius for a volumetric shape (circle, cylinder, square) and half the rotated sides for
+ *  the rectangular family (sides defaulting to twice the radius). */
+export function channelHalfExtent(cut: Cut): { x: number; y: number } {
+  if (cut.shape === 'circle' || cut.shape === 'cylinder' || cut.shape === 'square') {
+    return { x: cut.radius, y: cut.radius };
+  }
+  const w = cut.width && cut.width > 0 ? cut.width : cut.radius * 2;
+  const h = cut.height && cut.height > 0 ? cut.height : cut.radius * 2;
+  const r = ((cut.rotation ?? 0) * Math.PI) / 180;
+  const c = Math.abs(Math.cos(r));
+  const s = Math.abs(Math.sin(r));
+  return {
+    x: round((w / 2) * c + (h / 2) * s),
+    y: round((w / 2) * s + (h / 2) * c),
+  };
+}
+
+/** The channel-centre bounds the API applies: the interior inset shrunk by the channel's
+ *  half-extent (`lo = inset + half`, `hi = edge - inset - half`). `lo > hi` means the channel
+ *  is larger than the keep-out and sits centred. */
+export function channelCentreBounds(
+  cut: Cut,
+  grid: Grid,
+  insetMm: number,
+  size: { width: number; height: number } = gridMm(grid),
+): { loX: number; hiX: number; loY: number; hiY: number } {
+  const half = channelHalfExtent(cut);
+  return {
+    loX: insetMm + half.x,
+    hiX: size.width - insetMm - half.x,
+    loY: insetMm + half.y,
+    hiY: size.height - insetMm - half.y,
+  };
+}
+
+function clampAxis(v: number, lo: number, hi: number): number {
+  return lo > hi ? round((lo + hi) / 2) : round(Math.min(Math.max(v, lo), hi));
+}
+
+/** Clamp a channel's centre into the keep-out (the API's rule; a too-large channel is centred). */
+export function clampChannelCentre(cut: Cut, grid: Grid, insetMm: number): Cut {
+  const b = channelCentreBounds(cut, grid, insetMm);
+  return { ...cut, x: clampAxis(cut.x, b.loX, b.hiX), y: clampAxis(cut.y, b.loY, b.hiY) };
+}
+
+/** Snap a channel's centre to the Snap step (0 = off) and then clamp: the clamp has the last word. */
+export function snapChannelCentre(cut: Cut, grid: Grid, insetMm: number, step: number): Cut {
+  const s = step > 0 ? { ...cut, x: Math.round(cut.x / step) * step, y: Math.round(cut.y / step) * step } : cut;
+  return clampChannelCentre(s, grid, insetMm);
 }

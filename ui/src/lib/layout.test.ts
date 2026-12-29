@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   GRID_PITCH_MM,
   clampPlacement,
+  clampChannelCentre,
   dragPlacement,
   gridCentre,
   gridMm,
@@ -12,8 +13,10 @@ import {
   placedPoints,
   planeCursor,
   turnPlacement,
+  channelHalfExtent,
   type Placement,
 } from './layout';
+import { channelAtBinCentre } from './layoutState';
 
 const rect = (w: number, h: number) => [
   { x: -w / 2, y: -h / 2 },
@@ -134,5 +137,57 @@ describe('planeCursor', () => {
 
   it('a drag wins over busy', () => {
     expect(planeCursor('pocket', true, true)).toBe('grabbing');
+  });
+});
+
+describe('channelHalfExtent', () => {
+  const cut = (over: Partial<import('./api').Cut> = {}): import('./api').Cut => ({
+    x: 42, y: 42, radius: 6, shape: 'stadium', width: 40, height: 12, rotation: 0,
+    corner_radius: null, depth_override: null, ...over,
+  });
+
+  it('is the radius for a round shape', () => {
+    expect(channelHalfExtent(cut({ shape: 'circle', radius: 5 }))).toEqual({ x: 5, y: 5 });
+  });
+
+  it('is half the sides for a stadium at rotation 0', () => {
+    expect(channelHalfExtent(cut({ width: 40, height: 12 }))).toEqual({ x: 20, y: 6 });
+  });
+
+  it('swaps the sides at rotation 90', () => {
+    expect(channelHalfExtent(cut({ width: 40, height: 12, rotation: 90 }))).toEqual({ x: 6, y: 20 });
+  });
+});
+
+describe('clampChannelCentre', () => {
+  const grid = { x: 2, y: 2 }; // 84x84 mm; inset 2.6; stadium 40x12 -> half 20x6
+  const at = (x: number, y: number, over: Partial<import('./api').Cut> = {}) => ({
+    ...channelAtBinCentre(grid)!,
+    x,
+    y,
+    ...over,
+  });
+
+  it('leaves a centre inside the keep-out untouched', () => {
+    const c = at(42, 42);
+    expect({ x: clampChannelCentre(c, grid, 2.6).x, y: clampChannelCentre(c, grid, 2.6).y }).toEqual({
+      x: 42,
+      y: 42,
+    });
+  });
+
+  it('pulls a centre dragged into the wall back to the keep-out', () => {
+    // lo = inset + half = 2.6 + 20 = 22.6 (x), 2.6 + 6 = 8.6 (y)
+    const c = clampChannelCentre(at(1, 1), grid, 2.6);
+    expect(c.x).toBe(22.6);
+    expect(c.y).toBe(8.6);
+    // the far wall: hi = 84 - 2.6 - half
+    expect(clampChannelCentre(at(200, 200), grid, 2.6).x).toBe(61.4);
+    expect(clampChannelCentre(at(200, 200), grid, 2.6).y).toBe(75.4);
+  });
+
+  it('centres a channel larger than the keep-out', () => {
+    const c = clampChannelCentre(at(5, 42, { width: 100, height: 12 }), grid, 2.6);
+    expect(c.x).toBe(42);
   });
 });

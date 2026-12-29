@@ -706,6 +706,12 @@
     await request('keep');
   }
 
+  /** A channel moved on the plane: take the new list and rebuild the board. */
+  async function moveChannel(next: Cut[]) {
+    channels = next;
+    await request('keep');
+  }
+
   /** Clear every channel and rebuild the board. */
   async function clearChannels() {
     channels = [];
@@ -1210,9 +1216,11 @@
                 {insetMm}
                 {snapStep}
                 busy={generating}
+                {channels}
                 onplace={place}
                 onnudge={nudge}
                 onremove={removePlaced}
+                onchannel={moveChannel}
               />
             {:else}
               <p class="muted placeholder">Generate a bin to lay out its pocket.</p>

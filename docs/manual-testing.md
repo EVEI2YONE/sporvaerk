@@ -303,6 +303,6 @@ move the solid, or an error message that does not say which field was wrong.
   legacy pipeline are not ported.
 - The finger-hole editor sets a hole's shape, its radius or width/height and its depth
   override; the hole's position is still the notch rule's (+ Add notch prefers a qualifying
-  dip on the long edge, else the edge's midpoint). A channel's row sets its shape,
-  width, height and depth override through the Board group; it still cannot be dragged on the
-  2D plane (the API clamps its centre into the wall keep-out).
+  dip on the long edge, else the edge's midpoint). A channel's row sets its shape, width,
+  height and depth override through the Board group, and the channel can be dragged on the 2D
+  plane (clamped into the wall keep-out, arrow keys nudge it).

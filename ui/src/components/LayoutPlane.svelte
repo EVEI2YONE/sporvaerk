@@ -1,7 +1,8 @@
 <script lang="ts">
-  import type { Placement, Point } from '../lib/api';
+  import type { Cut, Placement, Point } from '../lib/api';
   import {
     GRID_PITCH_MM,
+    channelHalfExtent,
     dragPlacement,
     gridMm,
     interiorBounds,
@@ -13,7 +14,12 @@
     type PlaneTarget,
   } from '../lib/layout';
   import { ringPath } from '../lib/trace';
-  import { nudgePlacement, snapAndClamp } from '../lib/layoutState';
+  import {
+    nudgeChannel,
+    nudgePlacement,
+    snapAndClamp,
+    snapAndClampChannel,
+  } from '../lib/layoutState';
 
   /**
    * The 2D layout plane: the bin's grid drawn to scale, every placed tool as its own pocket
@@ -32,9 +38,13 @@
     onplace,
     onnudge,
     onremove,
+    channels = [],
+    onchannel,
   }: {
     grid: Grid;
     placements: Placement[];
+    /** Bin-level finger channels, drawn as their footprints on the plane. */
+    channels?: Cut[];
     /** The stored tools by id: their outlines feed the drawn pockets. */
     tools: Map<number, Point[]>;
     /** The interior inset the API reported: the keep-out a pocket must stay inside, mm. */
@@ -46,6 +56,8 @@
     /** An arrow-key nudge: the parent coalesces a burst into one request. */
     onnudge?: (placement: Placement) => void;
     onremove?: (toolId: number) => void;
+    /** A channel moved (drag or arrow key): the next channel list. */
+    onchannel?: (channels: Cut[]) => void;
   } = $props();
 
   const { width, height } = $derived(gridMm(grid));
@@ -61,15 +73,23 @@
   /** A pointer position in the plane's millimetres (the viewBox frame). */
   let dragging = $state<{ toolId: number; start: Point; startPlacement: Placement } | null>(null);
   let dragPreview = $state<Placement | null>(null);
+  /** A channel drag: its index, the pointer start and the channel at the start. */
+  let dragChannel = $state<{ index: number; start: Point; startCut: Cut } | null>(null);
+  let channelPreview = $state<Cut | null>(null);
   /** The element the pointer is over, read from the same markup a press hits. */
   let hover = $state<PlaneTarget>(null);
   // A drag wins over the target, and a generating bin promises nothing (busy -> default).
-  const cursor = $derived(planeCursor(hover, dragging !== null, busy));
+  const cursor = $derived(
+    planeCursor(hover, dragging !== null || dragChannel !== null, busy),
+  );
 
   function hoverAt(e: PointerEvent) {
     const el = e.target as Element | null;
     const role = el?.closest('[data-plane-role]')?.getAttribute('data-plane-role');
-    hover = role === 'pocket' || role === 'rotate' || role === 'remove' ? role : null;
+    hover =
+      role === 'pocket' || role === 'rotate' || role === 'remove' || role === 'channel'
+        ? role
+        : null;
   }
 
   const shown = $derived(
@@ -146,6 +166,60 @@
     }
   }
 
+  /** The channel list as drawn, with its footprint: the dragged one follows the pointer. */
+  const shownChannels = $derived(
+    channels.map((c, i) => {
+      const cut =
+        dragChannel && dragChannel.index === i && channelPreview ? channelPreview : c;
+      return { ch: cut, half: channelHalfExtent(cut) };
+    }),
+  );
+
+  function startChannelDrag(e: PointerEvent, index: number) {
+    if (busy) return;
+    e.preventDefault();
+    (e.currentTarget as SVGElement).focus?.();
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    dragChannel = { index, start: toMm(e), startCut: channels[index] };
+    channelPreview = channels[index];
+  }
+
+  function moveChannelDrag(e: PointerEvent) {
+    const d = dragChannel;
+    if (!d) return;
+    const now = toMm(e);
+    const moved = {
+      ...d.startCut,
+      x: d.startCut.x + (now.x - d.start.x),
+      y: d.startCut.y + (now.y - d.start.y),
+    };
+    // live preview clamped to the keep-out (the API's rule)
+    channelPreview = snapAndClampChannel(moved, grid, insetMm, 0);
+  }
+
+  function endChannelDrag(e: PointerEvent) {
+    const d = dragChannel;
+    if (!d) return;
+    (e.currentTarget as Element).releasePointerCapture?.(e.pointerId);
+    const released = channelPreview;
+    dragChannel = null;
+    channelPreview = null;
+    if (!released) return;
+    const final = snapAndClampChannel(released, grid, insetMm, snapStep);
+    const next = channels.map((c, i) => (i === d.index ? final : c));
+    if (final.x !== d.startCut.x || final.y !== d.startCut.y) onchannel?.(next);
+  }
+
+  /** Arrows nudge the focused channel 0.5 mm (2 mm with Shift), clamped. */
+  function nudgeChannelKey(e: KeyboardEvent, index: number) {
+    if (busy) return;
+    const cut = channels[index];
+    const next = nudgeChannel(cut, e.key, e.shiftKey, grid, insetMm);
+    if (next.x === cut.x && next.y === cut.y) return;
+    e.preventDefault();
+    onchannel?.(channels.map((c, i) => (i === index ? next : c)));
+  }
+
   /** Arrows nudge the focused placed tool: 0.5 mm, 2 mm with Shift, clamped to the keep-out. */
   function nudgeKey(e: KeyboardEvent, placement: Placement) {
     if (busy) return;
@@ -210,6 +284,41 @@
       class="keepout"
       data-testid="keepout"
     />
+
+    {#each shownChannels as { ch, half }, i (i)}
+      <g
+        class="channel"
+        data-testid={`channel-${i}`}
+        transform={`translate(${ch.x} ${ch.y}) rotate(${ch.rotation ?? 0})`}
+      >
+        <rect
+          x={-half.x}
+          y={-half.y}
+          width={half.x * 2}
+          height={half.y * 2}
+          rx={ch.shape === 'circle' || ch.shape === 'cylinder' ? half.x : 0}
+          class={dragChannel?.index === i ? 'channel-rect dragging' : 'channel-rect'}
+          role="button"
+          tabindex="0"
+          aria-label={`Move the channel at ${ch.x.toFixed(1)}, ${ch.y.toFixed(1)} mm`}
+          aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+          data-plane-role="channel"
+          onpointerdown={(e) => startChannelDrag(e, i)}
+          onpointermove={moveChannelDrag}
+          onpointerup={endChannelDrag}
+          onpointercancel={endChannelDrag}
+          onkeydown={(e) => nudgeChannelKey(e, i)}
+        />
+        <circle
+          cx="0"
+          cy="0"
+          r="1.6"
+          class="grip"
+          pointer-events="none"
+          data-testid={`channel-grip-${i}`}
+        />
+      </g>
+    {/each}
 
     {#each items as it (it.p.tool_id)}
       <g class="placed" data-testid={`placed-${it.p.tool_id}`}>
@@ -316,6 +425,16 @@
     fill: rgba(59, 158, 206, 0.22);
     stroke: var(--accent);
     stroke-width: 0.6;
+  }
+  .channel-rect {
+    fill: rgba(245, 158, 11, 0.22);
+    stroke: #f59e0b;
+    stroke-width: 0.6;
+    stroke-dasharray: 1.6 1.2;
+  }
+  .channel-rect.dragging {
+    fill: rgba(245, 158, 11, 0.36);
+    stroke-dasharray: none;
   }
   .pocket.dragging {
     fill: rgba(59, 158, 206, 0.34);

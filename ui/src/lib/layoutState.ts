@@ -4,7 +4,14 @@
 
 import type { BinSaveBody, Cut, Placement, Point } from './api';
 import { cutWithShape, type HoleShape } from './holeShape';
-import { clampPlacement, gridCentre, halfExtent, type Grid } from './layout';
+import {
+  clampChannelCentre,
+  clampPlacement,
+  gridCentre,
+  halfExtent,
+  snapChannelCentre,
+  type Grid,
+} from './layout';
 import { NUDGE_MM, NUDGE_MM_SHIFT, nudgeDelta } from './zoom';
 
 export { NUDGE_MM, NUDGE_MM_SHIFT };
@@ -269,4 +276,29 @@ export function channelWithSize(channel: Cut, side: 'width' | 'height', value: n
 /** A copy of a channel with its depth override set (or cleared with null). */
 export function channelWithDepth(channel: Cut, depth: number | null): Cut {
   return { ...channel, depth_override: depth };
+}
+
+/** An arrow key's move for a focused channel: 0.5 mm, 2 mm with Shift, clamped to the
+ *  keep-out. A key that is not an arrow returns the same channel untouched. */
+export function nudgeChannel(
+  cut: Cut,
+  key: string,
+  shift: boolean,
+  grid: Grid,
+  insetMm: number,
+): Cut {
+  const step = nudgeDelta(key, shift ? NUDGE_MM_SHIFT : NUDGE_MM);
+  if (!step) return cut;
+  const moved = { ...cut, x: cut.x + step.dx, y: cut.y + step.dy };
+  return clampChannelCentre(moved, grid, insetMm);
+}
+
+/** Snap a dropped channel's centre to the Snap step, then clamp (the clamp has the last word). */
+export function snapAndClampChannel(
+  cut: Cut,
+  grid: Grid,
+  insetMm: number,
+  step: number,
+): Cut {
+  return snapChannelCentre(cut, grid, insetMm, step);
 }

@@ -9,6 +9,8 @@ import {
   channelWithShape,
   channelWithSize,
   gridFor,
+  nudgeChannel,
+  snapAndClampChannel,
   modeFor,
   nudgePlacement,
   removePlacement,
@@ -347,5 +349,30 @@ describe('channelWithDepth', () => {
   it('clears the override with null', () => {
     const next = channelWithDepth({ ...ch, depth_override: 10 }, null);
     expect(next.depth_override).toBeNull();
+  });
+});
+
+describe('channel drag helpers', () => {
+  const grid = { x: 2, y: 2 };
+  // 84x84 bin, inset 2.6; stadium 40x12 (half 20x6): keep-out x 22.6..61.4, y 8.6..75.4
+  const ch = () => ({ ...channelAtBinCentre(grid)!, x: 42, y: 42 });
+
+  it('nudges a channel 0.5 mm, and 2 mm with Shift, clamped', () => {
+    expect(nudgeChannel(ch(), 'ArrowRight', false, grid, 2.6).x).toBe(42.5);
+    expect(nudgeChannel(ch(), 'ArrowRight', true, grid, 2.6).x).toBe(44);
+    // clamped at the keep-out edge: hi_x = 61.4
+    const atWall = { ...ch(), x: 61.4 };
+    expect(nudgeChannel(atWall, 'ArrowRight', false, grid, 2.6).x).toBe(61.4);
+    // ArrowUp moves y down (y-down frame, up is -)
+    expect(nudgeChannel(ch(), 'ArrowUp', false, grid, 2.6).y).toBe(41.5);
+  });
+
+  it('snaps then clamps a dropped channel, clamp last', () => {
+    // 43.2 snaps to 45 (inside the keep-out)
+    expect(snapAndClampChannel({ ...ch(), x: 43.2 }, grid, 2.6, 5).x).toBe(45);
+    // 63.2 snaps to 65, which is past hi_x 61.4: the clamp wins
+    expect(snapAndClampChannel({ ...ch(), x: 63.2 }, grid, 2.6, 5).x).toBe(61.4);
+    // Snap off (0) keeps the released value clamped
+    expect(snapAndClampChannel({ ...ch(), x: 43.2 }, grid, 2.6, 0).x).toBe(43.2);
   });
 });
