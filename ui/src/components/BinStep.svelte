@@ -18,7 +18,7 @@
   } from '../lib/api';
   import { formatBinInfo, outlineBox, parseOutline } from '../lib/outline';
   import { formatDepths, parseStations } from '../lib/stations';
-  import { notchAtLongEdge } from '../lib/holes';
+  import { notchFromOutline } from '../lib/holes';
   import {
     HOLE_SHAPES,
     cutHeight,
@@ -531,7 +531,7 @@
   /** Add the pinch notch at the tool's long edge (a hole at the centre cuts nothing). */
   async function addNotch() {
     if (!tool) return;
-    const cut = notchAtLongEdge(tool.outline);
+    const cut = notchFromOutline(tool.outline);
     if (!cut) {
       holesError = 'the tool needs an outline before a notch can be placed';
       return;
@@ -1124,7 +1124,7 @@
                       type="button"
                       disabled={holesBusy || !tool}
                       data-testid="add-notch"
-                      title="Add a 44 x 26 mm notch straddling the tool's long edge"
+                      title="Add a 44 x 26 mm notch at the deepest dip on the tool's long edge, else its middle"
                       onclick={() => addNotch()}
                     >+ Add notch</button>
                     {#if holes.length > 0}
