@@ -19,5 +19,5 @@
 | Browser proof (shape) | select → `circle` | `74,557,307.6 mm³`, summary `circle r6`, width/height fields gone |
 | Browser proof (shape + size) | select → `rectangle`, width → 60 | rectangle with width 12 height 12 → `74,556,416.2 mm³`; width 60 → `74,553,978.3 mm³`, height 12 |
 | Restore | Remove the channel | back to `74,557,678.9 mm³`, 0 rows |
-| Gate | `nix flake check --keep-going` | pending |
-| Archive | `nix run .#openspec -- archive r64-channel-shape-and-size --yes` | pending |
+| Gate | `nix flake check --keep-going` | `all checks passed!` |
+| Archive | `nix run .#openspec -- archive r64-channel-shape-and-size --yes` | archived as `2026-12-29-r64-channel-shape-and-size`; +0 added, ~1 modified |
