@@ -1,63 +1,64 @@
-id,feature,workflow_stage,stage_number,relevance,tags
-F01,Brand button returns to the library,App navigation,0,core,nav
-F02,Back button through visited views,App navigation,0,supporting,nav
-F03,Home / Trace / Bin stops,App navigation,0,supporting,nav;status
-F04,Return to the trace in play,App navigation,0,supporting,nav;resume
-F05,Upload a photo with a button,Library,1,core,input;primary-action
-F06,Drop a photo on the upload card,Library,1,supporting,input;gesture
-F07,Capture tips (paper sizes; top-down; formats),Library,1,supporting,guidance
-F08,Tool cards with outline thumbnail and size meta,Library,1,core,list;thumbnail
-F09,Open a tool's bin from its card,Library,1,core,list;primary-action
-F10,Rename a tool on its card,Library,1,supporting,input;inline-edit
-F11,Move a tool to the trash,Library,1,supporting,destructive;recoverable
-F12,Filter tools by name,Library,1,supporting,list;search
-F13,Sort tools by recent or A-Z,Library,1,supporting,list;sort
-F14,Trash view with restore,Library,1,supporting,list;recovery
-F15,Delete forever and empty trash,Library,1,supporting,destructive;confirm
-F16,Drag the four detected paper corners,Scale,2,core,canvas;manipulation
-F17,Choose the paper size,Scale,2,core,settings;select
-F18,Caliper measure: two handles and a length,Scale,2,core,canvas;manipulation
-F19,Switch between paper corners and caliper,Scale,2,supporting,settings;mode
-F20,Nudge scale handles with arrow keys,Scale,2,supporting,keyboard;a11y
-F21,Apply scale (starts the trace),Scale,2,core,primary-action
-F22,Scale readout in mm per pixel,Scale,2,supporting,status
-F23,No-paper-found notice,Scale,2,supporting,feedback
-F24,Zoom / pan / fit the canvas,Scale,2,supporting,canvas;view
-F25,Switch between scale view and traced result,Scale,2,supporting,canvas;view
-F26,Choose the trace model,Trace,3,advanced,settings;select
-F27,Trace again,Trace,3,supporting,action
-F28,Trace status (model; candidates; time),Trace,3,supporting,status
-F29,Show or hide the mask overlay,Trace,3,supporting,canvas;view
-F30,Pick the tool outline among candidates,Trace,3,core,list;select
-F31,Outline smoothing level,Outline,4,core,settings;slider
-F32,Enforce symmetry,Outline,4,supporting,settings;toggle
-F33,Drag an outline point,Outline,4,core,canvas;manipulation
-F34,Add a point on an edge,Outline,4,core,canvas;manipulation
-F35,Remove point mode and Delete key,Outline,4,core,canvas;mode
-F36,Nudge the selected point with arrows,Outline,4,supporting,keyboard;a11y
-F37,Undo and redo point edits,Outline,4,core,action;recovery
-F38,Reset point edits,Outline,4,supporting,action;recovery
-F39,Keyboard shortcut list,Outline,4,supporting,guidance;keyboard
-F40,Autosave status for point edits,Outline,4,supporting,status;autosave
-F41,Generate bin from the outline,Outline,4,core,primary-action
-F42,Height in Gridfinity units,Bin and 3D,5,core,settings;number
-F43,Cutout depth,Bin and 3D,5,core,settings;number
-F44,Top chamfer,Bin and 3D,5,supporting,settings;number
-F45,Stacking lip and magnets,Bin and 3D,5,supporting,settings;toggle
-F46,Note when the typed depth is capped,Bin and 3D,5,supporting,feedback
-F47,Generate bin button,Bin and 3D,5,supporting,action
-F48,Add another stored tool to the bin,Bin and 3D,5,core,list;action
-F49,Drag or nudge a tool on the 2D layout,Bin and 3D,5,core,canvas;manipulation
-F50,Turn or remove a tool on the layout,Bin and 3D,5,core,canvas;manipulation
-F51,Fit the grid to the placed tools,Bin and 3D,5,supporting,action
-F52,New bin (discard this one),Bin and 3D,5,supporting,destructive
-F53,Snap step for dropped tools,Bin and 3D,5,advanced,settings;select
-F54,Bin save status,Bin and 3D,5,supporting,status;autosave
-F55,3D view with view buttons; edges toggle; orbit,Bin and 3D,5,core,canvas;view
-F56,Bin info (volume; triangles; grid),Bin and 3D,5,supporting,status
-F57,Download STL,Bin and 3D,5,core,output;primary-action
-F58,Edit outline points as text,Bin and 3D,5,advanced,input;text
-F59,Tool sidebar beside the bin,Bin and 3D,5,supporting,list;nav
-F60,Thickness stations per tool,Depth profile,6,advanced,input;text
-F61,Profile axis angle and depth step,Depth profile,6,advanced,settings;number
-F62,Computed pocket depths,Depth profile,6,advanced,feedback
+id,feature,workflow_stage,stage_number,relevance,tags,pass1
+F01,Brand button returns to the library,App navigation,0,core,nav,yes
+F02,Back button through visited views,App navigation,0,supporting,nav,replaced
+F03,Home / Trace / Bin stops,App navigation,0,supporting,nav;status,replaced
+F04,Return to the trace in play,App navigation,0,supporting,nav;resume,yes
+F05,Upload a photo with a button,Library,1,core,input;primary-action,yes
+F06,Drop a photo on the upload card,Library,1,supporting,input;gesture,yes
+F07,Capture tips (paper sizes; top-down; formats),Library,1,supporting,guidance,yes
+F08,Tool cards with outline thumbnail and size meta,Library,1,core,list;thumbnail,yes
+F09,Open a tool's bin from its card,Library,1,core,list;primary-action,yes
+F10,Rename a tool on its card,Library,1,supporting,input;inline-edit,yes
+F11,Move a tool to the trash,Library,1,supporting,destructive;recoverable,yes
+F12,Filter tools by name,Library,1,supporting,list;search,yes
+F13,Sort tools by recent or A-Z,Library,1,supporting,list;sort,yes
+F14,Trash view with restore,Library,1,supporting,list;recovery,yes
+F15,Delete forever and empty trash,Library,1,supporting,destructive;confirm,yes
+F16,Drag the four detected paper corners,Scale,2,core,canvas;manipulation,yes
+F17,Choose the paper size,Scale,2,core,settings;select,yes
+F18,Caliper measure: two handles and a length,Scale,2,core,canvas;manipulation,yes
+F19,Switch between paper corners and caliper,Scale,2,supporting,settings;mode,yes
+F20,Nudge scale handles with arrow keys,Scale,2,supporting,keyboard;a11y,yes
+F21,Apply scale (starts the trace),Scale,2,core,primary-action,yes
+F22,Scale readout in mm per pixel,Scale,2,supporting,status,yes
+F23,No-paper-found notice,Scale,2,supporting,feedback,yes
+F24,Zoom / pan / fit the canvas,Scale,2,supporting,canvas;view,yes
+F25,Switch between scale view and traced result,Scale,2,supporting,canvas;view,yes
+F26,Choose the trace model,Trace,3,advanced,settings;select,yes
+F27,Trace again,Trace,3,supporting,action,yes
+F28,Trace status (model; candidates; time),Trace,3,supporting,status,yes
+F29,Show or hide the mask overlay,Trace,3,supporting,canvas;view,yes
+F30,Pick the tool outline among candidates,Trace,3,core,list;select,yes
+F31,Outline smoothing level,Outline,4,core,settings;slider,yes
+F32,Enforce symmetry,Outline,4,supporting,settings;toggle,yes
+F33,Drag an outline point,Outline,4,core,canvas;manipulation,yes
+F34,Add a point on an edge,Outline,4,core,canvas;manipulation,yes
+F35,Remove point mode and Delete key,Outline,4,core,canvas;mode,yes
+F36,Nudge the selected point with arrows,Outline,4,supporting,keyboard;a11y,yes
+F37,Undo and redo point edits,Outline,4,core,action;recovery,yes
+F38,Reset point edits,Outline,4,supporting,action;recovery,yes
+F39,Keyboard shortcut list,Outline,4,supporting,guidance;keyboard,yes
+F40,Autosave status for point edits,Outline,4,supporting,status;autosave,yes
+F41,Generate bin from the outline,Outline,4,core,primary-action,yes
+F42,Height in Gridfinity units,Bin and 3D,5,core,settings;number,yes
+F43,Cutout depth,Bin and 3D,5,core,settings;number,yes
+F44,Top chamfer,Bin and 3D,5,supporting,settings;number,yes
+F45,Stacking lip and magnets,Bin and 3D,5,supporting,settings;toggle,yes
+F46,Note when the typed depth is capped,Bin and 3D,5,supporting,feedback,yes
+F47,Generate bin button,Bin and 3D,5,supporting,action,replaced
+F48,Add another stored tool to the bin,Bin and 3D,5,core,list;action,yes
+F49,Drag or nudge a tool on the 2D layout,Bin and 3D,5,core,canvas;manipulation,yes
+F50,Turn or remove a tool on the layout,Bin and 3D,5,core,canvas;manipulation,yes
+F51,Fit the grid to the placed tools,Bin and 3D,5,supporting,action,yes
+F52,New bin (discard this one),Bin and 3D,5,supporting,destructive,yes
+F53,Snap step for dropped tools,Bin and 3D,5,advanced,settings;select,yes
+F54,Bin save status,Bin and 3D,5,supporting,status;autosave,yes
+F55,3D view with view buttons; edges toggle; orbit,Bin and 3D,5,core,canvas;view,yes
+F56,Bin info (volume; triangles; grid),Bin and 3D,5,supporting,status,yes
+F57,Download STL,Bin and 3D,5,core,output;primary-action,yes
+F58,Edit outline points as text,Bin and 3D,5,advanced,input;text,yes
+F59,Tool sidebar beside the bin,Bin and 3D,5,supporting,list;nav,replaced
+F60,Thickness stations per tool,Depth profile,6,advanced,input;text,yes
+F61,Profile axis angle and depth step,Depth profile,6,advanced,settings;number,yes
+F62,Computed pocket depths,Depth profile,6,advanced,feedback,yes
+N01,Set tool thickness when the tool is made,Outline,4,supporting,settings;number;new,yes

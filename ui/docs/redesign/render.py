@@ -28,13 +28,16 @@ def main(passes):
             call("POST", s + "/window/rect", {"width": 1100, "height": 800})
             call("POST", s + "/url", {"url": f"{(HERE / 'layouts.html').as_uri()}?pass={n}"})
             call("POST", s + "/window/rect", {"width": 1100, "height": js("return document.documentElement.scrollHeight") + 90})
+            js("document.querySelector('nav').remove()")  # keeps renders stable as passes are added
             time.sleep(1)
             (HERE / "renders" / f"pass{n}.png").write_bytes(base64.b64decode(call("GET", s + "/screenshot")))
             seen = set(js("return [...document.querySelectorAll('[data-f]')].flatMap(e => e.dataset.f.split(' '))"))
+            # "F47~" on an element: the feature's job is done another way there
+            state = {r["id"]: "yes" if r["id"] in seen else "replaced" if r["id"] + "~" in seen else "no" for r in rows}
             if n:
                 for r in rows:
-                    r[f"pass{n}"] = "yes" if r["id"] in seen else "no"
-            missing = [r["id"] for r in rows if r["id"] not in seen]
+                    r[f"pass{n}"] = state[r["id"]]
+            missing = [i for i, v in state.items() if v == "no"]
             print(f"pass {n}: {len(rows) - len(missing)}/{len(rows)} features, missing {missing}")
         with (HERE / "features.csv").open("w", newline="") as f:
             w = csv.DictWriter(f, rows[0].keys(), lineterminator="\n")

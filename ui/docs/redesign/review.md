@@ -44,3 +44,16 @@ Harder than it needs to be:
 | R16 | Inside words: BiRefNet V2, mm/px, mm³ and triangles, "u thickness", height "units" | F22 F26 F42 F56 F60 |
 | R17 | The API takes a fit gap (clearance) around each tool; no screen offers it | new |
 | R18 | Expert panels (depth profile, raw points) sit open beside everyday settings | F58 F60 |
+
+## Pass 1: one step bar, one panel, one main button
+
+Answers Review 1's structural findings. Open `layouts.html?pass=1`.
+
+- **R8:** one header everywhere with Photo · Size · Outline · Bin. It replaces Back and the stops.
+- **R9, R11:** each step has one panel and one main button. "Generate bin" is gone; the bin already rebuilds as you type.
+- **R10:** Download STL is the Bin step's main button.
+- **R12, R13:** Name and an optional thickness are asked on the Outline step.
+- **R18:** depth profile and raw points fold under "Advanced".
+- Left for later: everything about losing work (R1–R7), R14–R17.
+
+![Pass 1](renders/pass1.png)

@@ -68,13 +68,14 @@
   const header0 = row(t('F01', '<b>◈ sporvaerk</b>'), '<small>tool storage pipeline</small>', b('F02', '← Back to home'),
     '<span class="grow"></span>', t('F03', 'Home · <b>Trace</b> · Bin'));
 
+  const trash = `<div class="pad">${row('<b class="dim">TRASH 1</b><span class="grow"></span>', '<small>Delete all 1 forever?</small>', b('F15', 'Delete forever', 'danger'), b('F15', 'Cancel'), b('F14', '← Library'))}
+    <div class="grid">${card('old wrench', row(b('F14', 'Restore'), b('F15', 'Delete forever', 'danger')))}</div></div>`;
+
   function pass0() {
     const library = `<div class="top row"><b>◈ sporvaerk</b><small>tool storage pipeline</small><span class="grow"></span>${b('F04', '← Return to the trace in play')}</div>
       <div class="pad">${t('F06', `<div class="cols" style="--cols:250px 1fr">${thumb}<div><h2>Drop a photo of your tools</h2><p class="dim">Put the tools on a sheet of paper and take a photo straight down. The sheet corners are found for you; confirm the scale, then the tool is traced.</p>${t('F07', '• A4, Letter, A3 or Tabloid paper, all four corners in frame<br>• Tools may cross the paper\'s edge<br>• JPG or PNG, top-down', 'dim')}<p>${b('F05', 'Upload photo', 'pri')}</p></div></div>`, 'card')}
       <p class="row"><b class="dim">TOOLS 3</b><span class="grow"></span>${t('F12', 'Filter by name', 'in')}${b('F13', 'Recent')}${b('F14', 'Trash (1)')}</p>
       <div class="grid">${t('F08 F09', card(t('F10', 'tool 1', '', 'u'), b('F11', '🗑'))) + card('tool 2') + card('tool 3')}</div></div>`;
-    const trash = `<div class="pad">${row('<b class="dim">TRASH 1</b><span class="grow"></span>', '<small>Delete all 1 forever?</small>', b('F15', 'Delete forever', 'danger'), b('F15', 'Cancel'), b('F14', '← Library'))}
-      <div class="grid">${card('old wrench', row(b('F14', 'Restore'), b('F15', 'Delete forever', 'danger')))}</div></div>`;
     const zoom = t('F24', row('<span class="btn">−</span><small>100%</small><span class="btn">+</span><span class="btn">Fit</span>'));
     const scale = `<div class="top">${header0}</div><div class="cols"><div>
         ${row(t('F19', '<span class="btn on">Paper corners</span> <span class="btn">Caliper measure</span>'), '<span class="grow"></span>', zoom)}
@@ -112,7 +113,50 @@
       screen('3 + 4 · Traced outline', outline) + screen('5 + 6 · Bin, 3D and depth profile', bin);
   }
 
-  const PASSES = [pass0];
+  /* ---- passes 1+: four steps, one side panel each, one main button --------------------- */
+  const rail = (at, extra = '') =>
+    `<div class="top row">${t('F01', '<b>◈ sporvaerk</b>')}${t('F02~ F03~', ['Photo', 'Size', 'Outline', 'Bin']
+      .map((n, i) => `<span class="btn ${i === at ? 'on' : i > at ? 'off' : ''}">${i + 1} ${n}</span>`).join(' '))}<span class="grow"></span>${extra}</div>`;
+  const step = (at, stage, panel, extra) => `${rail(at, extra)}<div class="cols"><div>${stage}</div><div class="panel">${panel}</div></div>`;
+  const zoomBar = () => row('<span class="grow"></span>', t('F24', '<span class="btn">−</span> <small style="display:inline">100%</small> <span class="btn">+</span> <span class="btn">Fit</span>'));
+
+  function redesign() {
+    const library = rail(0, b('F04', 'Continue: unfinished photo →')) + `<div class="pad">
+      ${t('F05 F06', `<h2>Drop a photo, or click anywhere here</h2>${t('F07', 'Tools on A4, Letter, A3 or Tabloid paper · all four corners in frame · shot straight down · JPG or PNG', 'dim')}<p>${b('F05', 'Choose photo', 'pri')}</p>`, 'card')}
+      <p class="row">${b('F08', 'Tools 3', 'on')}${b('F14', 'Trash 1')}<span class="grow"></span>${t('F12', 'Filter by name', 'in')}${b('F13', 'Sort: recent ▾')}</p>
+      <div class="grid">${['pliers', 'wrench', 'tool 3'].map((n, i) =>
+        t('F08 F09', card(i ? n : t('F10', `${n} ✎`, '', 'span'), row(b('F09', 'Open'), b('F11', 'Trash'))))).join('')}</div></div>`;
+    const size = step(1,
+      zoomBar() + t('F16 F20', svg(400, sheet(400) + tool(280, 200, 0.45) + corners(400))) +
+        '<small>Drag the corners onto the paper. Arrow keys nudge a focused corner.</small>',
+      `<h3>How big is it?</h3>${t('F19', '<span class="btn on">Paper corners</span> <span class="btn">Measure a length</span>')}
+      ${field('F17', 'Paper', 'A4 (found) ▾')}${b('F21', 'Find the outline →', 'pri wide')}
+      ${t('F26', sec('Options', 'trace model'))}
+      <div class="sec"><small>“Measure a length”, or when no paper is found:</small>${t('F23', 'No paper found. Mark a length you know.')}${field('F18', 'Length between the two marks (mm)', '100')}</div>`);
+    const outline = step(2,
+      zoomBar() + row(b('F33 F34', 'Move / add', 'on'), b('F35', 'Remove'), b('F37', '↶'), b('F37', '↷'), b('F38', 'Reset'), b('F39', '?'), '<span class="grow"></span>', t('F25', '<span class="btn on">Outline</span> <span class="btn">Photo</span>')) +
+        t('F33 F34 F36', svg(400, sheet(400) + tool(280, 200, 0.45, dots))) + row(t('F40', '24 points · saved', 'dim'), t('F22', '· 1 px = 0.10 mm', 'dim')),
+      `<h3>Check the outline</h3>${field('F10', 'Name', 'pliers')}${field('N01', 'Thickness in mm (optional)', '—')}
+      ${field('F31', 'Smoothing', '────●────')}${t('F32', '☐ Make both halves match')}${t('F29', '☑ Show what was detected')}
+      ${t('F30', `<small>Found 2 shapes</small><span class="btn on">56.8 × 198.5 mm</span> <span class="btn">8 × 9 mm</span>`)}
+      ${t('F26 F27 F28', sec('Trace again', 'BiRefNet V2 · 9 s'))}${b('F41', 'Make the bin →', 'pri wide')}`);
+    const binPanel = (adv) => `${row(t('F10', '<h3>pliers ✎</h3>'), '<span class="grow"></span>', t('F54', '<small>saved</small>'))}
+      ${t('F48 F59~', `<small>In this bin</small><div class="in">pliers ${b('F50', '⟳')} ${b('F50', '✕')}</div>${b('F48', '+ Add a tool ▾')}`)}
+      ${row(field('F42', 'Height (units)', '4'), field('F43', 'Pocket depth (mm)', '20'), field('F44', 'Chamfer (mm)', '0'))}
+      ${t('F46', 'Cut as 18.25 mm in this bin.', 'dim')}${t('F45', '☑ Stacking lip &nbsp; ☑ Magnets')}
+      ${t('F47~ F56', '<small>Updates as you type · 2 × 5 grid</small>')}${b('F57', 'Download STL', 'pri wide')}
+      ${t('F51 F52 F53', row(b('F51', 'Fit grid'), b('F52', 'New bin'), b('F53', 'Snap: off ▾')))}
+      ${adv ? sec('Advanced', '', field('F60', 'Thickness stations (position, thickness)', '0 33\n50 13', '', 'mono') +
+          row(field('F61', 'Axis angle°', '0'), field('F61', 'Depth step', '0.1')) + t('F62', 'Pocket depths: 23.0, 13.0', 'on') + b('F60', 'Save profile') +
+          field('F58', 'Outline points (mm)', '-20 -10\n20 -10', '', 'mono'))
+        : t('F58 F60', sec('Advanced', 'depth profile, raw points'))}`;
+    const views = row('<span class="btn">Home</span><span class="btn">Top</span><span class="btn">Front</span><span class="btn">Right</span><span class="btn">Edges</span>');
+    const stage = `<div class="cols" style="padding:0;--cols:1fr 1fr">${t('F49 F50', board(false))}${t('F55', views + solid)}</div>`;
+    return screen('1 · Photo (library)', library) + screen('1 · Trash tab', trash) + screen('2 · Size', size) + screen('3 · Outline', outline) +
+      screen('4 · Bin', step(3, stage, binPanel(false))) + screen('4 · Bin, Advanced open', step(3, stage, binPanel(true)));
+  }
+
+  const PASSES = [pass0, redesign];
   const names = ["Today's screens", 'Pass 1', 'Pass 2', 'Pass 3'];
   document.body.innerHTML =
     `<nav>${PASSES.map((_, i) => `<a href="?pass=${i}">${names[i]}</a>`).join('')}</nav><h2>${names[P]}</h2>${PASSES[P]()}`;
