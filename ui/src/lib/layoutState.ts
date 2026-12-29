@@ -2,7 +2,7 @@
 // first one, and which requests omit the grid (a fit) versus keep it. Pinned by vitest so the
 // fit-vs-keep rule is not buried in a component.
 
-import type { BinSaveBody, Placement, Point } from './api';
+import type { BinSaveBody, Cut, Placement, Point } from './api';
 import { clampPlacement, gridCentre, halfExtent, type Grid } from './layout';
 import { NUDGE_MM, NUDGE_MM_SHIFT, nudgeDelta } from './zoom';
 
@@ -157,6 +157,8 @@ export interface BoardSnapshot {
   magnets: boolean;
   stacking_lip: boolean;
   clearance: number;
+  /** Bin-level finger channels: a scoop that spans several pockets, so it belongs to the board. */
+  channels: Cut[];
 }
 
 /** Two placements lists are the same when every entry matches within 0.01 mm — the API answers
@@ -186,8 +188,26 @@ export function sameBoard(a: BoardSnapshot, b: BoardSnapshot): boolean {
     a.magnets === b.magnets &&
     a.stacking_lip === b.stacking_lip &&
     a.clearance === b.clearance &&
-    samePlacements(a.placements, b.placements)
+    samePlacements(a.placements, b.placements) &&
+    sameChannels(a.channels, b.channels)
   );
+}
+
+/** Two channel lists are the same when they are the same cuts in the same order. */
+function sameChannels(a: Cut[], b: Cut[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((c, i) => {
+    const d = b[i];
+    return (
+      c.shape === d.shape &&
+      c.x === d.x &&
+      c.y === d.y &&
+      c.radius === d.radius &&
+      c.rotation === d.rotation &&
+      (c.width ?? null) === (d.width ?? null) &&
+      (c.height ?? null) === (d.height ?? null)
+    );
+  });
 }
 
 /** The request body a board is saved with (POST /api/bins or PUT /api/bins/{id}). */
@@ -202,5 +222,34 @@ export function binBody(s: BoardSnapshot): BinSaveBody {
     clearance: s.clearance,
     cutout_chamfer: s.cutout_chamfer,
     placements: s.placements,
+    channels: s.channels,
   };
+}
+
+/** The legacy scoop's size: a 40 x 12 mm stadium, radius 6. */
+export const CHANNEL_WIDTH_MM = 40;
+export const CHANNEL_HEIGHT_MM = 12;
+export const CHANNEL_RADIUS_MM = 6;
+
+/** A channel scoop centred on the grid; null when there is no grid yet. */
+export function channelAtBinCentre(grid: Grid | null): Cut | null {
+  if (!grid) return null;
+  const c = gridCentre(grid);
+  return {
+    x: c.x,
+    y: c.y,
+    radius: CHANNEL_RADIUS_MM,
+    shape: 'stadium',
+    width: CHANNEL_WIDTH_MM,
+    height: CHANNEL_HEIGHT_MM,
+    rotation: 0,
+    corner_radius: null,
+    depth_override: null,
+  };
+}
+
+/** The Board group's channel summary: "no channels", "1 channel", "2 channels". */
+export function channelsSummary(channels: Cut[]): string {
+  if (channels.length === 0) return 'no channels';
+  return channels.length === 1 ? '1 channel' : `${channels.length} channels`;
 }

@@ -3,6 +3,8 @@ import type { Placement, Point } from './api';
 import {
   addPlacement,
   binBody,
+  channelAtBinCentre,
+  channelsSummary,
   gridFor,
   modeFor,
   nudgePlacement,
@@ -225,6 +227,7 @@ const board = (): BoardSnapshot => ({
   magnets: true,
   stacking_lip: true,
   clearance: 1,
+  channels: [],
 });
 
 describe('sameBoard', () => {
@@ -252,5 +255,43 @@ describe('binBody', () => {
     expect(body.clearance).toBe(1);
     expect(body.magnets).toBe(true);
     expect(body.placements).toEqual([p(1, 63, 84, 90)]);
+  });
+});
+
+describe('channelAtBinCentre', () => {
+  it('is a stadium scoop centred on the grid', () => {
+    const c = channelAtBinCentre({ x: 3, y: 4 });
+    expect(c).not.toBeNull();
+    if (!c) return;
+    expect(c.shape).toBe('stadium');
+    expect(c.x).toBe(63);
+    expect(c.y).toBe(84);
+    expect(c.width).toBe(40);
+    expect(c.height).toBe(12);
+    expect(c.radius).toBe(6);
+  });
+
+  it('returns null when there is no grid', () => {
+    expect(channelAtBinCentre(null)).toBeNull();
+  });
+});
+
+describe('channelsSummary', () => {
+  it('reads empty when there are none', () => {
+    expect(channelsSummary([])).toBe('no channels');
+  });
+
+  it('counts one and several', () => {
+    const one = channelAtBinCentre({ x: 2, y: 1 })!;
+    expect(channelsSummary([one])).toBe('1 channel');
+    expect(channelsSummary([one, one])).toBe('2 channels');
+  });
+});
+
+describe('binBody with channels', () => {
+  it('carries the channels into the save body', () => {
+    const one = channelAtBinCentre({ x: 2, y: 1 })!;
+    const body = binBody({ ...board(), channels: [one] });
+    expect(body.channels).toEqual([one]);
   });
 });

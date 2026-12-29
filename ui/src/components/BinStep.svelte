@@ -31,6 +31,8 @@
     SNAP_STEPS,
     addPlacement,
     binBody,
+    channelAtBinCentre,
+    channelsSummary,
     gridFor,
     modeFor,
     removePlacement,
@@ -82,6 +84,8 @@
   /** The board: every placed tool, and the grid the API answered for it. */
   let grid = $state<Grid | null>(null);
   let placements = $state<Placement[]>([]);
+  /** Bin-level finger channels: a scoop that spans several pockets, so it sits on the board. */
+  let channels = $state<Cut[]>([]);
   /** A request sequence number: a stale answer must not overwrite a newer board. */
   let seq = 0;
   /** Snap a dropped tool to this step (0 = off). */
@@ -172,6 +176,7 @@
       magnets: opts.magnets ?? true,
       stacking_lip: opts.stacking_lip ?? true,
       clearance: opts.clearance ?? 1,
+      channels,
     };
   }
 
@@ -225,6 +230,7 @@
     chamfer = String(row.cutout_chamfer);
     magnets = row.magnets;
     lip = row.stacking_lip;
+    channels = row.channels ?? [];
     saveState = 'idle';
     lastSaved = snapshot();
     void request('keep', false);
@@ -297,6 +303,7 @@
       cutout_chamfer: Number(chamfer),
       magnets,
       stacking_lip: lip,
+      channels,
     };
   }
 
@@ -511,6 +518,26 @@
     await request('fit');
   }
 
+  /** Add a channel scoop at the bin's centre and rebuild the board. */
+  async function addChannel() {
+    const cut = channelAtBinCentre(grid);
+    if (!cut) return;
+    channels = [...channels, cut];
+    await request('keep');
+  }
+
+  /** Remove one channel and rebuild the board. */
+  async function removeChannel(i: number) {
+    channels = channels.filter((_, k) => k !== i);
+    await request('keep');
+  }
+
+  /** Clear every channel and rebuild the board. */
+  async function clearChannels() {
+    channels = [];
+    await request('keep');
+  }
+
   async function generate(event?: SubmitEvent) {
     event?.preventDefault();
     if (!tool) return;
@@ -699,6 +726,42 @@
                       {/each}
                     </select>
                   </label>
+
+                  <h5>Finger channels</h5>
+                  <p class="muted small" data-testid="channels-summary">
+                    {channelsSummary(channels)} — a bin-level scoop spanning several pockets
+                  </p>
+                  {#each channels as ch, i (i)}
+                    <div class="hole-row" data-testid="channel-row">
+                      <span class="hole-shape" data-testid="channel-shape">stadium {ch.width ?? ch.radius * 2} × {ch.height ?? ch.radius * 2}</span>
+                      <button
+                        type="button"
+                        class="ghost"
+                        disabled={generating}
+                        data-testid="channel-remove"
+                        title="Remove this channel"
+                        onclick={() => removeChannel(i)}
+                      >Remove</button>
+                    </div>
+                  {/each}
+                  <div class="hole-actions">
+                    <button
+                      type="button"
+                      disabled={generating || !grid}
+                      data-testid="add-channel"
+                      title="Add a 40 x 12 mm scoop at the bin's centre"
+                      onclick={() => addChannel()}
+                    >+ Add channel</button>
+                    {#if channels.length > 0}
+                      <button
+                        type="button"
+                        class="ghost"
+                        disabled={generating}
+                        data-testid="clear-channels"
+                        onclick={() => clearChannels()}
+                      >Clear channels</button>
+                    {/if}
+                  </div>
                 </div>
               </details>
 

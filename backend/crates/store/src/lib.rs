@@ -132,6 +132,9 @@ pub struct BinDraft {
     pub clearance: f64,
     pub cutout_chamfer: f64,
     pub placements: Vec<StoredPlacement>,
+    /// Bin-level finger channels (a scoop that spans several pockets), a JSON Cut array.
+    #[serde(default)]
+    pub channels: Vec<Cut>,
 }
 
 /// A stored bin: the draft's fields flat, plus the row's id and creation time.
@@ -148,6 +151,9 @@ pub struct Bin {
     pub clearance: f64,
     pub cutout_chamfer: f64,
     pub placements: Vec<StoredPlacement>,
+    /// Bin-level finger channels, a JSON Cut array.
+    #[serde(default)]
+    pub channels: Vec<Cut>,
     pub created_at: String,
 }
 
@@ -255,6 +261,10 @@ const MIGRATIONS: &[&str] = &[
     // reuses it instead of re-measuring.
     "
     ALTER TABLE traces ADD COLUMN aligned_deg REAL;
+    ",
+    // 11 -> 12: a stored bin keeps its bin-level finger channels (a JSON array of Cut).
+    "
+    ALTER TABLE bins ADD COLUMN channels TEXT;
     ",
 ];
 
@@ -787,6 +797,10 @@ impl Store {
         let placements_json: String = row.get(10)?;
         let placements: Vec<StoredPlacement> =
             serde_json::from_str(&placements_json).unwrap_or_default();
+        let channels: Vec<Cut> = row
+            .get::<_, Option<String>>(11)?
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default();
         Ok(Bin {
             id: row.get(0)?,
             name: row.get(1)?,
@@ -799,20 +813,22 @@ impl Store {
             clearance: row.get(8)?,
             cutout_chamfer: row.get(9)?,
             placements,
-            created_at: row.get(11)?,
+            channels,
+            created_at: row.get(12)?,
         })
     }
 
     const BIN_COLUMNS: &'static str = "id, name, grid_x, grid_y, height_units, magnets, \
-        stacking_lip, cutout_depth, clearance, cutout_chamfer, placements, created_at";
+        stacking_lip, cutout_depth, clearance, cutout_chamfer, placements, channels, created_at";
 
     /// Store a new bin from its draft; its placements keep the order given.
     pub fn create_bin(&mut self, draft: &BinDraft) -> Result<Bin, StoreError> {
         let placements = serde_json::to_string(&draft.placements).unwrap_or_else(|_| "[]".into());
+        let channels = serde_json::to_string(&draft.channels).unwrap_or_else(|_| "[]".into());
         self.conn.execute(
             "INSERT INTO bins (name, grid_x, grid_y, height_units, magnets, stacking_lip, \
-             cutout_depth, clearance, cutout_chamfer, placements) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             cutout_depth, clearance, cutout_chamfer, placements, channels) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             rusqlite::params![
                 draft.name,
                 draft.grid_x,
@@ -823,7 +839,8 @@ impl Store {
                 draft.cutout_depth,
                 draft.clearance,
                 draft.cutout_chamfer,
-                placements
+                placements,
+                channels
             ],
         )?;
         let id = self.conn.last_insert_rowid();
@@ -862,10 +879,11 @@ impl Store {
     /// Replace a stored bin's grid, options and placements; a missing id is `NotFound`.
     pub fn replace_bin(&mut self, id: i64, draft: &BinDraft) -> Result<Bin, StoreError> {
         let placements = serde_json::to_string(&draft.placements).unwrap_or_else(|_| "[]".into());
+        let channels = serde_json::to_string(&draft.channels).unwrap_or_else(|_| "[]".into());
         let n = self.conn.execute(
             "UPDATE bins SET name = ?1, grid_x = ?2, grid_y = ?3, height_units = ?4, \
              magnets = ?5, stacking_lip = ?6, cutout_depth = ?7, clearance = ?8, \
-             cutout_chamfer = ?9, placements = ?10 WHERE id = ?11",
+             cutout_chamfer = ?9, placements = ?10, channels = ?11 WHERE id = ?12",
             rusqlite::params![
                 draft.name,
                 draft.grid_x,
@@ -877,6 +895,7 @@ impl Store {
                 draft.clearance,
                 draft.cutout_chamfer,
                 placements,
+                channels,
                 id
             ],
         )?;
@@ -1287,7 +1306,8 @@ mod tests {
                 .conn
                 .execute_batch(
                     "ALTER TABLE tools DROP COLUMN deleted_at; \
-                     ALTER TABLE traces DROP COLUMN aligned_deg; PRAGMA user_version = 9;",
+                     ALTER TABLE traces DROP COLUMN aligned_deg; \
+                     ALTER TABLE bins DROP COLUMN channels; PRAGMA user_version = 9;",
                 )
                 .unwrap();
         }
@@ -1469,6 +1489,7 @@ mod tests {
             clearance: 1.0,
             cutout_chamfer: 0.0,
             placements,
+            channels: Vec::new(),
         }
     }
 

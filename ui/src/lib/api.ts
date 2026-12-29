@@ -69,6 +69,8 @@ export interface BinOptions {
   cutout_depth?: number;
   clearance?: number;
   cutout_chamfer?: number;
+  /** Bin-level finger channels (bin-layout millimetres): each centre is clamped by the API. */
+  channels?: Cut[];
 }
 
 /** A tracing session: the upload, the scale chosen for it and the outline it produced. */
@@ -289,6 +291,7 @@ export interface BinSaveBody {
   clearance: number;
   cutout_chamfer: number;
   placements: Placement[];
+  channels?: Cut[];
 }
 
 /** A stored bin row (`GET /api/bins`). */

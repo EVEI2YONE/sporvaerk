@@ -629,6 +629,10 @@ pub struct LayoutRequest {
     pub clearance: Option<f64>,
     #[serde(default)]
     pub cutout_chamfer: f64,
+    /// Bin-level finger channels, in bin-layout millimetres; each centre is clamped into
+    /// the wall keep-out before it is cut.
+    #[serde(default)]
+    pub channels: Vec<sporvaerk_core::Cut>,
     #[serde(default)]
     pub placements: Vec<Placement>,
 }
@@ -954,6 +958,21 @@ async fn layout_bin(
         }
     };
 
+    // a channel belongs to the bin, not a tool: clamp each centre into the wall keep-out
+    // with the same rule the nest route applies, so a channel cannot breach the wall
+    let channels: Vec<sporvaerk_core::Cut> = body
+        .channels
+        .iter()
+        .map(|c| {
+            let extent = c.half_extents();
+            let (lo_x, hi_x, lo_y, hi_y) =
+                sporvaerk_core::channel_centre_bounds(extent.0, extent.1, grid_x, grid_y, inset);
+            let mut shifted = c.clone();
+            shifted.x = sporvaerk_core::clamp_channel_centre(c.x, lo_x, hi_x);
+            shifted.y = sporvaerk_core::clamp_channel_centre(c.y, lo_y, hi_y);
+            shifted
+        })
+        .collect();
     let spec = BinSpec {
         grid_x,
         grid_y,
@@ -962,6 +981,7 @@ async fn layout_bin(
         stacking_lip: body.stacking_lip,
         cutout_depth,
         cutout_chamfer: body.cutout_chamfer,
+        channels,
         ..BinSpec::default()
     };
     let bin = build_bin(&spec, &pockets).map_err(|e| ApiError::Internal(e.to_string()))?;
@@ -1027,6 +1047,10 @@ pub struct BinBody {
     pub clearance: Option<f64>,
     #[serde(default)]
     pub cutout_chamfer: f64,
+    /// Bin-level finger channels, in bin-layout millimetres; each centre is clamped into
+    /// the wall keep-out before it is cut.
+    #[serde(default)]
+    pub channels: Vec<sporvaerk_core::Cut>,
     #[serde(default)]
     pub placements: Vec<Placement>,
 }
@@ -1080,6 +1104,7 @@ fn bin_draft(body: &BinBody) -> Result<BinDraft, ApiError> {
         clearance: body.clearance.unwrap_or(1.0),
         cutout_chamfer: body.cutout_chamfer,
         placements,
+        channels: body.channels.clone(),
     })
 }
 
@@ -3768,5 +3793,130 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND, "missing tool 404");
+    }
+
+    #[tokio::test]
+    async fn a_stored_bin_keeps_its_channels() {
+        let app = app();
+        let outline = serde_json::json!([
+            {"x": -20.0, "y": -10.0}, {"x": 20.0, "y": -10.0},
+            {"x": 20.0, "y": 10.0}, {"x": -20.0, "y": 10.0}
+        ]);
+        let (_, tool) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({
+                "name": "ch", "thickness_mm": 20.0, "outline": outline, "smoothed": false
+            })),
+        )
+        .await;
+        let tid = tool["id"].as_i64().unwrap();
+        let channel = serde_json::json!({
+            "x": 42.0, "y": 21.0, "radius": 6.0, "shape": "stadium",
+            "width": 40.0, "height": 12.0, "rotation": 0.0
+        });
+        let body = serde_json::json!({
+            "grid_x": 2.0, "grid_y": 1.0, "height_units": 4.0,
+            "magnets": false, "stacking_lip": false,
+            "placements": [{"tool_id": tid, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}],
+            "channels": [channel]
+        });
+        let (status, created) = send(&app, "POST", "/api/bins", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "create: {created}");
+        assert_eq!(
+            created["channels"].as_array().unwrap().len(),
+            1,
+            "a stored bin keeps its channels: {created}"
+        );
+        let id = created["id"].as_i64().unwrap();
+        let (_, got) = send(&app, "GET", &format!("/api/bins/{id}"), None).await;
+        assert_eq!(got["channels"][0]["shape"], "stadium");
+        assert_eq!(got["channels"][0]["width"], 40.0);
+
+        // replace with two channels
+        let two = serde_json::json!([channel, {
+            "x": 84.0, "y": 21.0, "radius": 6.0, "shape": "stadium",
+            "width": 30.0, "height": 12.0, "rotation": 0.0
+        }]);
+        let body2 = serde_json::json!({
+            "grid_x": 2.0, "grid_y": 1.0, "height_units": 4.0,
+            "magnets": false, "stacking_lip": false,
+            "placements": [{"tool_id": tid, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}],
+            "channels": two
+        });
+        let (status, replaced) = send(&app, "PUT", &format!("/api/bins/{id}"), Some(body2)).await;
+        assert_eq!(status, StatusCode::OK, "replace: {replaced}");
+        assert_eq!(replaced["channels"].as_array().unwrap().len(), 2);
+        let (_, got2) = send(&app, "GET", &format!("/api/bins/{id}"), None).await;
+        assert_eq!(got2["channels"].as_array().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_channel_centre_is_clamped_into_the_keep_out() {
+        let app = app();
+        let outline = serde_json::json!([
+            {"x": -20.0, "y": -10.0}, {"x": 20.0, "y": -10.0},
+            {"x": 20.0, "y": 10.0}, {"x": -20.0, "y": 10.0}
+        ]);
+        let (_, tool) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({
+                "name": "clamp", "thickness_mm": 20.0, "outline": outline, "smoothed": false
+            })),
+        )
+        .await;
+        let tid = tool["id"].as_i64().unwrap();
+        let base = |channels: serde_json::Value| {
+            let app = app.clone();
+            async move {
+                // 2x2 grid with the tool in the top row: the bottom half is free, so a
+                // channel centred there cuts material rather than sitting in a pocket
+                let body = serde_json::json!({
+                    "grid_x": 2.0, "grid_y": 2.0, "height_units": 4.0,
+                    "magnets": false, "stacking_lip": false,
+                    "placements": [{"tool_id": tid, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}],
+                    "channels": channels
+                });
+                let res = app
+                    .oneshot(
+                        Request::post("/api/bins/layout")
+                            .header("content-type", "application/json")
+                            .body(Body::from(body.to_string()))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(res.status(), StatusCode::OK);
+                assert_eq!(res.headers().get("x-sporvaerk-watertight").unwrap(), "true");
+                res.headers()
+                    .get("x-sporvaerk-volume-mm3")
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .parse::<f64>()
+                    .unwrap()
+            }
+        };
+        let channel = serde_json::json!({
+            "x": 42.0, "y": 63.0, "radius": 6.0, "shape": "stadium",
+            "width": 40.0, "height": 12.0, "rotation": 0.0
+        });
+        let plain = base(serde_json::json!([])).await;
+        let mid = base(serde_json::json!([channel])).await;
+        assert!(mid < plain, "a channel cuts material: {mid} vs {plain}");
+        // a channel centred on the wall edge is clamped into the keep-out: it still cuts and
+        // the bin stays watertight
+        let on_wall = base(serde_json::json!([{
+            "x": 0.0, "y": 63.0, "radius": 6.0, "shape": "stadium",
+            "width": 40.0, "height": 12.0, "rotation": 0.0
+        }]))
+        .await;
+        assert!(
+            on_wall < plain,
+            "a channel on the wall still cuts: {on_wall} vs {plain}"
+        );
     }
 }
