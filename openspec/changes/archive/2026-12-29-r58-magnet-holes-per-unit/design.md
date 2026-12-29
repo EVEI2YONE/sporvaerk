@@ -11,5 +11,5 @@
 | Claim | Command | Result |
 | --- | --- | --- |
 | Phase breakdown before | release probe | base_deck 4.64, union wall 7.26, lip 10.41, magnet cutter 4.20, difference(mags) 20.48, total 47.18 ms |
-| Variants | release probe | baseline 47.70, deck-first 55.13, unit-holes 37.63 ms; same vol / same tris true for both 
+| Variants | release probe | baseline 47.70, deck-first 55.13, unit-holes 37.63 ms; same vol / same tris true for both
 | Geometric identity | symmetric-difference probe | old−new tris=0 vol=0.000000000, new−old tris=0; both 17004 tris, 713336.584824 mm³, area 81954.3627, watertight |
