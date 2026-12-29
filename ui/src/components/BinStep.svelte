@@ -19,6 +19,7 @@
     parseGrid,
     parseInset,
     parsePlacements,
+    gridMm,
     type Grid,
   } from '../lib/layout';
   import {
@@ -91,6 +92,10 @@
   let chamfer = $state('0');
   let magnets = $state(true);
   let lip = $state(true);
+  // Gap left around every tool, mm.
+  let clearance = $state('1');
+  /** The solid already downloaded, so the next steps are offered only after that. */
+  let downloaded = $state('');
 
   const outline = $derived(tool?.outline ?? []);
   const toolMap = $derived(new Map(tools.map((t) => [t.id, t.outline])));
@@ -199,6 +204,7 @@
     chamfer = String(row.cutout_chamfer);
     magnets = row.magnets;
     lip = row.stacking_lip;
+    clearance = String(row.clearance);
     saveState = 'idle';
     lastSaved = snapshot();
     void request('keep', false);
@@ -273,6 +279,7 @@
       cutout_chamfer: Number(chamfer),
       magnets,
       stacking_lip: lip,
+      clearance: Number(clearance),
     };
   }
 
@@ -282,11 +289,11 @@
       return false;
     }
     if (!Number.isFinite(opts.cutout_depth) || (opts.cutout_depth ?? 0) <= 0) {
-      error = 'cutout depth must be a positive number';
+      error = 'the depth must be a positive number';
       return false;
     }
     if (!Number.isFinite(opts.cutout_chamfer) || (opts.cutout_chamfer ?? 0) < 0) {
-      error = 'chamfer must be a number, 0 or more';
+      error = 'the edge softening must be a number, 0 or more';
       return false;
     }
     return true;
@@ -450,7 +457,7 @@
 </script>
 
 <section class="step">
-  <h2>Bin &amp; 3D</h2>
+  <h2>Bin</h2>
 
   {#if !tool}
     <p class="muted">Trace an outline first, or pick a stored tool from the library.</p>
@@ -465,38 +472,62 @@
           if (shouldRename(tool.name, e.currentTarget.value)) onrename(tool.id, cleanName(e.currentTarget.value));
         }}
       />
-      · measured thickness: {tool.thickness_mm === null ? 'not set' : `${tool.thickness_mm} mm`}
+      {#if tool.thickness_mm !== null}· {tool.thickness_mm} mm thick{/if}
       {#if box}
-        · outline {box.width.toFixed(1)} × {box.height.toFixed(1)} mm · {tool.outline.length} points
+        · {box.width.toFixed(0)} × {box.height.toFixed(0)} mm
       {:else}
         · no outline yet
       {/if}
     </p>
 
     <form onsubmit={generate} oninput={settle} class="bin-form">
-      <h3>Bin</h3>
+      <h3>Size</h3>
+      <div class="heights">
+        {#each [3, 4, 6] as units (units)}
+          <button
+            type="button"
+            class={heightUnits === String(units) ? 'on' : ''}
+            onclick={() => {
+              heightUnits = String(units);
+              settle();
+            }}
+            data-testid="height-{units}">{units * 7} mm tall</button
+          >
+        {/each}
+      </div>
       <div class="row">
         <div>
-          <label for="height-units">Height units</label>
+          <label for="height-units">Height units (1 = 7 mm)</label>
           <input id="height-units" bind:value={heightUnits} inputmode="decimal" data-testid="height-units" />
         </div>
         <div>
-          <label for="cutout-depth">Cutout depth (mm)</label>
+          <label for="cutout-depth">How deep tools sit (mm)</label>
           <input id="cutout-depth" bind:value={cutoutDepth} inputmode="decimal" data-testid="cutout-depth" />
         </div>
         <div>
-          <label for="chamfer">Top chamfer (mm)</label>
-          <input id="chamfer" bind:value={chamfer} inputmode="decimal" data-testid="chamfer" />
+          <label for="fit">Fit around each tool</label>
+          <select id="fit" bind:value={clearance} data-testid="fit">
+            <option value="0.5">Snug · 0.5 mm</option>
+            <option value="1">Normal · 1 mm</option>
+            <option value="1.5">Loose · 1.5 mm</option>
+          </select>
         </div>
       </div>
       {#if tool.thickness_mm !== null}
         <p class="muted" data-testid="thickness-note">
-          This tool's pocket depth comes from its thickness, not from Cutout depth.
+          This tool's pocket depth comes from its thickness, not from the depth above.
         </p>
       {:else if note}<p class="muted" data-testid="depth-note">{note}</p>{/if}
+      <h3>Finish</h3>
+      <div class="row">
+        <div>
+          <label for="chamfer">Soften the top edge (mm)</label>
+          <input id="chamfer" bind:value={chamfer} inputmode="decimal" data-testid="chamfer" />
+        </div>
+      </div>
       <div class="row checks">
-        <label class="check"><input type="checkbox" bind:checked={lip} /> stacking lip</label>
-        <label class="check"><input type="checkbox" bind:checked={magnets} /> magnets</label>
+        <label class="check"><input type="checkbox" bind:checked={lip} /> stackable</label>
+        <label class="check"><input type="checkbox" bind:checked={magnets} /> magnet holes</label>
       </div>
       {#if placements.length === 0}
         <button type="submit" disabled={generating || tool.outline.length === 0} data-testid="generate-bin">
@@ -507,6 +538,32 @@
         <p class="muted">Save an outline first.</p>
       {/if}
     </form>
+
+    {#if error}
+      <p class="error" role="alert">
+        {error}
+        {#if placements.length > 0}
+          <button type="button" onclick={() => request('keep')} data-testid="retry-bin">Try again</button>
+        {/if}
+      </p>
+    {/if}
+
+    {#if binResult}
+      <p class="info" data-testid="bin-info" title={formatBinInfo(binResult.volume, binResult.triangles, binResult.grid)}>
+        {#if grid}{grid.x} × {grid.y} squares · {gridMm(grid).width} × {gridMm(grid).height} mm{/if}
+        {#if !binResult.watertight}· not watertight{/if}
+      </p>
+      {#if generating || waiting}
+        <p class="muted" role="status" data-testid="updating">Updating the bin…</p>
+      {:else if !error}
+        <a class="download" href={binResult.url} download="bin.stl" data-testid="download-stl" onclick={() => (downloaded = binResult?.url ?? '')}>Download STL</a>
+        {#if downloaded === binResult.url}
+          <p class="muted" data-testid="next-steps">
+            Downloaded. {unplaced.length > 0 ? 'Add another tool to this bin with its + button, or press' : 'Press'} 1 Photo to trace a new one.
+          </p>
+        {/if}
+      {/if}
+    {/if}
 
     <div class="board-bar" data-testid="board-bar">
       <span class="muted placed-count">
@@ -541,27 +598,6 @@
         </select>
       </label>
     </div>
-
-    {#if error}
-      <p class="error" role="alert">
-        {error}
-        {#if placements.length > 0}
-          <button type="button" onclick={() => request('keep')} data-testid="retry-bin">Try again</button>
-        {/if}
-      </p>
-    {/if}
-
-    {#if binResult}
-      <p class="info" data-testid="bin-info">
-        {formatBinInfo(binResult.volume, binResult.triangles, binResult.grid)}
-        {#if !binResult.watertight}· not watertight{/if}
-      </p>
-      {#if generating || waiting}
-        <p class="muted" role="status" data-testid="updating">Updating the bin…</p>
-      {:else if !error}
-        <a class="download" href={binResult.url} download="bin.stl" data-testid="download-stl">Download STL</a>
-      {/if}
-    {/if}
 
     <div class="split">
       <div class="pane pane-2d" data-testid="layout-pane">
@@ -640,8 +676,21 @@
   }
   .row {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
     gap: 0.5rem;
+  }
+  .row input,
+  .row select {
+    width: 100%;
+    min-width: 0;
+  }
+  .heights {
+    display: flex;
+    gap: 0.4rem;
+  }
+  .heights .on {
+    border-color: var(--accent);
+    color: var(--accent);
   }
   .row.checks {
     display: flex;
@@ -672,8 +721,9 @@
   }
   .download {
     display: inline-block;
+    align-self: flex-start;
     background: var(--accent);
-    color: #fff;
+    color: var(--bg);
     font-weight: 600;
     text-decoration: none;
     border-radius: var(--radius-sm);
@@ -724,6 +774,14 @@
   }
   .placeholder {
     margin: 0;
+  }
+  @media (max-width: 700px) {
+    .download {
+      display: block;
+      text-align: center;
+      position: sticky;
+      bottom: 0.5rem;
+    }
   }
   @media (max-width: 900px) {
     .split {

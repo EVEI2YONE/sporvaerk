@@ -90,8 +90,9 @@ per line and saves it.
 ### Requirement: The UI generates a bin and shows what the API proved
 
 The UI MUST let the user generate the selected tool's bin with height units, cutout depth,
-top chamfer, stacking lip and magnets; MUST show the volume, triangle count, grid and
-watertightness from the response headers; MUST offer the STL for download; and MUST render
+fit clearance (snug 0.5, normal 1, loose 1.5 mm), top chamfer, stacking lip and magnets; MUST
+show the grid and its footprint in millimetres and say when the mesh is not watertight, with the
+volume and triangle count in the line's tooltip, all from the response headers; MUST offer the STL for download; and MUST render
 the same mesh in 3D. It MUST NOT compute any of those values itself.
 
 #### Scenario: Generate, download and look at the bin
@@ -429,7 +430,7 @@ outline, which the edit replaced.
 ### Requirement: The home page is the tool library
 
 The Home step MUST list the stored tools as cards, each showing the outline, its name and one
-meta line (size, point count, thickness), MUST let the user filter by name and sort, MUST open
+meta line (size, and thickness when measured), MUST let the user filter by name and sort, MUST open
 the bin step for a card chosen, and MUST give each card a trash button top-right (muted at
 rest, `--danger` on hover or focus) that moves the tool to the trash without opening the bin.
 With no tools it MUST say so and point at the uploader.
@@ -437,7 +438,7 @@ With no tools it MUST say so and point at the uploader.
 #### Scenario: A stored tool is shown as a card and opens its bin
 
 - **WHEN** the Home step opens with a stored tool that has an outline
-- **THEN** its card draws the outline, its name and the size / point count / thickness line,
+- **THEN** its card draws the outline, its name and the size line,
   and choosing it opens the bin step
 
 #### Scenario: The filter narrows the cards by name

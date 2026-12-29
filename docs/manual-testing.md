@@ -69,7 +69,7 @@ step with nothing to show is disabled, and moving between them keeps the photo a
 3. The result view shows the rectified sheet with the **traced mask washed over the photo** in
    the accent colour and each candidate outline drawn on top. The **Size** step shows the corner
    handles again with their own zoom and pan intact, and **Outline** returns to the result. The
-   **show the mask overlay** checkbox hides the wash to read the outline alone. With more
+   **show what was detected** checkbox hides the wash to read the outline alone. With more
    than one candidate the **Outline** section lists them with a check mark on the picked
    row; with exactly one candidate no picker is shown. The point editor is on the moment the
    traced ring is on screen: no Edit click and no Save button. A dock floats centred over the
@@ -91,7 +91,7 @@ step with nothing to show is disabled, and moving between them keeps the photo a
    pending edit, stores the traced ring under the **Name** typed above it (else **tool N**), with the optional **Thickness**, builds its bin
    with the defaults and opens the bin view on the result.
 4. **Bin & 3D** — the bin view opens on the new tool with its bin already built: the panel
-   shows the volume, triangle count, grid and watertightness, the STL link and the 3D view,
+   shows the grid and its footprint (volume and triangles on hover), **Download STL** and the 3D view,
    and the **Bin** form regenerates it with other options. The **3 Outline** step returns to the workbench with the ring intact.
 5. The 3D view: drag to orbit, wheel to zoom, **Home / Top / Front / Right / Fit** for the
    camera, **Edges** toggles solid ↔ translucent edges, and the axis gizmo at bottom-right shows
@@ -125,9 +125,10 @@ nix run .#demo-seed -- http://127.0.0.1:8787
 In the UI select the tool, then in the **Bin** panel:
 
 - **Height units** (default 4 = 28 mm wall top)
-- **Cutout depth (mm)** (default 20)
-- **Top chamfer (mm)** (default 0 = no bevel; 0.5–2 mm is a real bevel)
-- **stacking lip**, **magnets** checkboxes (both on by default)
+- **How deep tools sit (mm)** (default 20)
+- **Fit around each tool**: snug 0.5, normal 1 (default) or loose 1.5 mm
+- **Soften the top edge (mm)** (default 0 = no bevel; 0.5–2 mm is a real bevel)
+- **stackable** (the stacking lip), **magnet holes** checkboxes (both on by default)
 
 The **Bin & 3D** view is split in two: the **2D layout plane** on the left and the **3D
 view** on the right.
@@ -154,8 +155,8 @@ view** on the right.
   An unchanged board is not written again. **New bin** asks, then deletes the stored row and clears the
   board; removing the last tool does the same.
 
-**Generate bin** re-posts the placed layout with the options above: volume, triangle count, the
-grid and watertightness are what the API answered, never computed in the browser.
+A change to the options rebuilds the placed layout by itself: the grid, volume, triangle count and
+watertightness are what the API answered, never computed in the browser.
 **Download STL** saves the same mesh (drag to orbit, wheel to zoom in the 3D pane).
 
 The same endpoint from the shell:

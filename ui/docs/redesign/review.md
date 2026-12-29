@@ -180,3 +180,29 @@ the pointer outside its edge; fixed before this commit.
 Review of it (pass 3): the words are still the developer's ("Height units", "chamfer", "BiRefNet
 V2", mm³ and triangles); no way to set the fit gap; the dim text and white-on-blue buttons are
 3:1; at phone width the page scrolls sideways.
+
+### Pass 3 in the app
+
+Built: plain words ("Best quality", "How deep tools sit", "Soften the top edge", "stackable",
+"magnet holes"); 21 / 28 / 42 mm height buttons; fit gap Snug / Normal / Loose, stored and
+reloaded with the bin (R17); layout buttons beside the layout; the bin's footprint in mm, with
+volume and triangles on hover; a next step after download; cards without "pts" and "no
+thickness"; phone width without sideways scrolling and a sticky main button; dim text and main
+buttons above 4.5:1.
+
+Not as drawn: "Size" stays open from the Bin step, since it now works from there. The mm/px
+figure stays in the Scale section's summary, because the spec asks for it.
+
+Checked: 0 type errors, 178 UI and 188 backend tests pass, all 62 base features present or
+replaced, the pass 2 checks rerun and pass, no sideways scroll at 447 px on all four views, a
+second tool added to a bin.
+
+## Review after pass 3 (open)
+
+- Turn and remove on the layout are still two small circles; the drawn labelled buttons and
+  "In this bin" list were not built.
+- Removing a tool or a bin asks first; there is no Undo.
+- A tool's thickness can be set only when it is made (needs an API route to change).
+- On a phone the tool list sits above the bin and will grow long with many tools.
+- Not tested: the real trace models, touch on a real phone, any browser but WebKit, and
+  `nix flake check` (no Nix here).

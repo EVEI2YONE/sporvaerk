@@ -41,14 +41,14 @@ describe('sizeLabel and toolCardMeta', () => {
     expect(sizeLabel({ outline: [] })).toBe('no outline');
   });
 
-  it('joins the size, the point count and the thickness', () => {
+  it('joins the size and the thickness, when there is one', () => {
     const tool = {
       outline: [{ x: -50, y: -11 }, { x: 50, y: 11 }],
       thickness_mm: 18,
     };
-    expect(toolCardMeta(tool)).toBe('100.0 × 22.0 mm · 2 pts · 18 mm thick');
-    expect(toolCardMeta({ ...tool, thickness_mm: null })).toContain('no thickness');
-    expect(toolCardMeta({ outline: [], thickness_mm: null })).toBe('no outline · no thickness');
+    expect(toolCardMeta(tool)).toBe('100.0 × 22.0 mm · 18 mm thick');
+    expect(toolCardMeta({ ...tool, thickness_mm: null })).toBe('100.0 × 22.0 mm');
+    expect(toolCardMeta({ outline: [], thickness_mm: null })).toBe('no outline');
   });
 });
 

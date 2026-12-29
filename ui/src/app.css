@@ -12,7 +12,7 @@
   --line-2: #2a3344;
   --text: #e8eaed;
   --muted: #8b95a5;
-  --dim: #5a6577;
+  --dim: var(--muted);
   --accent: #3b9ece;
   --accent-hover: #2d8bbd;
   --accent-muted: #0d2a3a;

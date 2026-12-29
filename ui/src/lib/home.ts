@@ -34,14 +34,13 @@ export function sizeLabel(tool: { outline: { x: number; y: number }[] }): string
   return `${(maxX - minX).toFixed(1)} × ${(maxY - minY).toFixed(1)} mm`;
 }
 
-/** The hint under a card's name: size, points and thickness, in that order. */
+/** The hint under a card's name: its size, then its thickness when one was measured. */
 export function toolCardMeta(tool: {
   outline: { x: number; y: number }[];
   thickness_mm: number | null;
 }): string {
   const parts = [sizeLabel(tool)];
-  if (tool.outline.length > 0) parts.push(`${tool.outline.length} pts`);
-  parts.push(tool.thickness_mm === null ? 'no thickness' : `${tool.thickness_mm} mm thick`);
+  if (tool.thickness_mm !== null) parts.push(`${tool.thickness_mm} mm thick`);
   return parts.join(' · ');
 }
 

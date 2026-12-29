@@ -258,8 +258,8 @@ describe('binBody', () => {
 
 describe('depthNote', () => {
   it('names the depth actually cut when the typed one is capped or raised', () => {
-    expect(depthNote(20, 2)).toMatch(/cut as 7.25 mm/);
-    expect(depthNote(2, 4)).toMatch(/cut as 5 mm/);
+    expect(depthNote(20, 2)).toMatch(/cut 7.25 mm deep/);
+    expect(depthNote(2, 4)).toMatch(/cut 5 mm deep/);
     expect(depthNote(20, 4)).toBeNull();
   });
 });

@@ -214,5 +214,5 @@ export function depthNote(depth: number, heightUnits: number): string | null {
   const max = maxDepthMm(heightUnits);
   const cut = Math.min(Math.max(depth, MIN_DEPTH_MM), max);
   const changed = depth > 0 && max >= MIN_DEPTH_MM && cut !== depth;
-  return changed ? `Cutout depth is cut as ${+cut.toFixed(2)} mm in this bin.` : null;
+  return changed ? `Pockets are cut ${+cut.toFixed(2)} mm deep in this bin.` : null;
 }

@@ -1,74 +1,74 @@
-id,feature,workflow_stage,stage_number,relevance,tags,pass1,pass2,pass3,app_before,app_pass1,app_pass2
-F01,Brand button returns to the library,App navigation,0,core,nav,yes,yes,yes,yes,yes,yes
-F02,Back button through visited views,App navigation,0,supporting,nav,replaced,replaced,replaced,yes,replaced,replaced
-F03,Home / Trace / Bin stops,App navigation,0,supporting,nav;status,replaced,replaced,replaced,yes,replaced,replaced
-F04,Return to the trace in play,App navigation,0,supporting,nav;resume,yes,yes,yes,yes,replaced,replaced
-F05,Upload a photo with a button,Library,1,core,input;primary-action,yes,yes,yes,yes,yes,yes
-F06,Drop a photo on the upload card,Library,1,supporting,input;gesture,yes,yes,yes,yes,yes,yes
-F07,Capture tips (paper sizes; top-down; formats),Library,1,supporting,guidance,yes,yes,yes,yes,yes,yes
-F08,Tool cards with outline thumbnail and size meta,Library,1,core,list;thumbnail,yes,yes,yes,yes,yes,yes
-F09,Open a tool's bin from its card,Library,1,core,list;primary-action,yes,yes,yes,yes,yes,yes
-F10,Rename a tool on its card,Library,1,supporting,input;inline-edit,yes,yes,yes,yes,yes,yes
-F11,Move a tool to the trash,Library,1,supporting,destructive;recoverable,yes,yes,yes,yes,yes,yes
-F12,Filter tools by name,Library,1,supporting,list;search,yes,yes,yes,yes,yes,yes
-F13,Sort tools by recent or A-Z,Library,1,supporting,list;sort,yes,yes,yes,yes,yes,yes
-F14,Trash view with restore,Library,1,supporting,list;recovery,yes,yes,yes,yes,yes,yes
-F15,Delete forever and empty trash,Library,1,supporting,destructive;confirm,yes,yes,yes,yes,yes,yes
-F16,Drag the four detected paper corners,Scale,2,core,canvas;manipulation,yes,yes,yes,yes,yes,yes
-F17,Choose the paper size,Scale,2,core,settings;select,yes,yes,yes,yes,yes,yes
-F18,Caliper measure: two handles and a length,Scale,2,core,canvas;manipulation,yes,yes,yes,yes,yes,yes
-F19,Switch between paper corners and caliper,Scale,2,supporting,settings;mode,yes,yes,yes,yes,yes,yes
-F20,Nudge scale handles with arrow keys,Scale,2,supporting,keyboard;a11y,yes,yes,yes,yes,yes,yes
-F21,Apply scale (starts the trace),Scale,2,core,primary-action,yes,yes,yes,yes,yes,yes
-F22,Scale readout in mm per pixel,Scale,2,supporting,status,yes,yes,yes,yes,yes,yes
-F23,No-paper-found notice,Scale,2,supporting,feedback,yes,yes,yes,yes,yes,yes
-F24,Zoom / pan / fit the canvas,Scale,2,supporting,canvas;view,yes,yes,yes,yes,yes,yes
-F25,Switch between scale view and traced result,Scale,2,supporting,canvas;view,yes,yes,yes,yes,replaced,replaced
-F26,Choose the trace model,Trace,3,advanced,settings;select,yes,yes,yes,yes,yes,yes
-F27,Trace again,Trace,3,supporting,action,yes,yes,yes,yes,yes,yes
-F28,Trace status (model; candidates; time),Trace,3,supporting,status,yes,yes,yes,yes,yes,yes
-F29,Show or hide the mask overlay,Trace,3,supporting,canvas;view,yes,yes,yes,yes,yes,yes
-F30,Pick the tool outline among candidates,Trace,3,core,list;select,yes,yes,yes,yes,yes,yes
-F31,Outline smoothing level,Outline,4,core,settings;slider,yes,yes,yes,yes,yes,yes
-F32,Enforce symmetry,Outline,4,supporting,settings;toggle,yes,yes,yes,yes,yes,yes
-F33,Drag an outline point,Outline,4,core,canvas;manipulation,yes,yes,yes,yes,yes,yes
-F34,Add a point on an edge,Outline,4,core,canvas;manipulation,yes,yes,yes,yes,yes,yes
-F35,Remove point mode and Delete key,Outline,4,core,canvas;mode,yes,yes,yes,yes,yes,yes
-F36,Nudge the selected point with arrows,Outline,4,supporting,keyboard;a11y,yes,yes,yes,yes,yes,yes
-F37,Undo and redo point edits,Outline,4,core,action;recovery,yes,yes,yes,yes,yes,yes
-F38,Reset point edits,Outline,4,supporting,action;recovery,yes,yes,yes,yes,yes,yes
-F39,Keyboard shortcut list,Outline,4,supporting,guidance;keyboard,yes,yes,yes,yes,yes,yes
-F40,Autosave status for point edits,Outline,4,supporting,status;autosave,yes,yes,yes,yes,yes,yes
-F41,Generate bin from the outline,Outline,4,core,primary-action,yes,yes,yes,yes,yes,yes
-F42,Height in Gridfinity units,Bin and 3D,5,core,settings;number,yes,yes,yes,yes,yes,yes
-F43,Cutout depth,Bin and 3D,5,core,settings;number,yes,yes,yes,yes,yes,yes
-F44,Top chamfer,Bin and 3D,5,supporting,settings;number,yes,yes,yes,yes,yes,yes
-F45,Stacking lip and magnets,Bin and 3D,5,supporting,settings;toggle,yes,yes,yes,yes,yes,yes
-F46,Note when the typed depth is capped,Bin and 3D,5,supporting,feedback,yes,yes,yes,yes,yes,yes
-F47,Generate bin button,Bin and 3D,5,supporting,action,replaced,replaced,replaced,yes,replaced,replaced
-F48,Add another stored tool to the bin,Bin and 3D,5,core,list;action,yes,yes,yes,yes,yes,yes
-F49,Drag or nudge a tool on the 2D layout,Bin and 3D,5,core,canvas;manipulation,yes,yes,yes,yes,yes,yes
-F50,Turn or remove a tool on the layout,Bin and 3D,5,core,canvas;manipulation,yes,yes,yes,yes,yes,yes
-F51,Fit the grid to the placed tools,Bin and 3D,5,supporting,action,yes,yes,yes,yes,yes,yes
-F52,New bin (discard this one),Bin and 3D,5,supporting,destructive,yes,yes,yes,yes,yes,yes
-F53,Snap step for dropped tools,Bin and 3D,5,advanced,settings;select,yes,yes,yes,yes,yes,yes
-F54,Bin save status,Bin and 3D,5,supporting,status;autosave,yes,yes,yes,yes,yes,yes
-F55,3D view with view buttons; edges toggle; orbit,Bin and 3D,5,core,canvas;view,yes,yes,yes,yes,yes,yes
-F56,Bin info (volume; triangles; grid),Bin and 3D,5,supporting,status,yes,yes,yes,yes,yes,yes
-F57,Download STL,Bin and 3D,5,core,output;primary-action,yes,yes,yes,yes,yes,yes
-F58,Edit outline points as text,Bin and 3D,5,advanced,input;text,yes,yes,yes,yes,yes,yes
-F59,Tool sidebar beside the bin,Bin and 3D,5,supporting,list;nav,replaced,replaced,replaced,yes,yes,yes
-F60,Thickness stations per tool,Depth profile,6,advanced,input;text,yes,yes,yes,yes,yes,yes
-F61,Profile axis angle and depth step,Depth profile,6,advanced,settings;number,yes,yes,yes,yes,yes,yes
-F62,Computed pocket depths,Depth profile,6,advanced,feedback,yes,yes,yes,no,no,yes
-N01,Set tool thickness when the tool is made,Outline,4,supporting,settings;number;new,yes,yes,yes,no,yes,yes
-N02,Make-the-bin button locks while working,Outline,4,core,feedback;new,no,yes,yes,not checked,no,yes
-N03,Failure stays on its step with Try again,Outline,4,core,feedback;recovery;new,no,yes,yes,not checked,no,yes
-N04,Download waits for the current bin,Bin and 3D,5,core,feedback;output;new,no,yes,yes,not checked,no,yes
-N05,Undo after trash / remove / new bin,Library; Bin and 3D,1; 5,core,destructive;recovery;new,no,yes,yes,not checked,no,replaced
-N06,Edit a saved tool's outline on the canvas,Bin and 3D,5,core,canvas;manipulation;new,no,yes,yes,not checked,no,yes
-N07,Say why a dropped file was refused,Library,1,supporting,feedback;new,no,yes,yes,not checked,no,yes
-N08,Warn before a redraw drops point edits,Outline,4,core,destructive;confirm;new,no,yes,yes,not checked,no,yes
-N09,Fit gap as Snug / Normal / Loose,Bin and 3D,5,core,settings;new,no,no,yes,not checked,no,no
-N10,Next steps after download,Bin and 3D,5,supporting,guidance;new,no,no,yes,not checked,no,no
-N11,Phone layout with the main button at the bottom,App navigation,0,supporting,layout;responsive;new,no,no,yes,not checked,no,no
+id,feature,workflow_stage,stage_number,relevance,tags,pass1,pass2,pass3,app_before,app_pass1,app_pass2,app_pass3
+F01,Brand button returns to the library,App navigation,0,core,nav,yes,yes,yes,yes,yes,yes,yes
+F02,Back button through visited views,App navigation,0,supporting,nav,replaced,replaced,replaced,yes,replaced,replaced,replaced
+F03,Home / Trace / Bin stops,App navigation,0,supporting,nav;status,replaced,replaced,replaced,yes,replaced,replaced,replaced
+F04,Return to the trace in play,App navigation,0,supporting,nav;resume,yes,yes,yes,yes,replaced,replaced,replaced
+F05,Upload a photo with a button,Library,1,core,input;primary-action,yes,yes,yes,yes,yes,yes,yes
+F06,Drop a photo on the upload card,Library,1,supporting,input;gesture,yes,yes,yes,yes,yes,yes,yes
+F07,Capture tips (paper sizes; top-down; formats),Library,1,supporting,guidance,yes,yes,yes,yes,yes,yes,yes
+F08,Tool cards with outline thumbnail and size meta,Library,1,core,list;thumbnail,yes,yes,yes,yes,yes,yes,yes
+F09,Open a tool's bin from its card,Library,1,core,list;primary-action,yes,yes,yes,yes,yes,yes,yes
+F10,Rename a tool on its card,Library,1,supporting,input;inline-edit,yes,yes,yes,yes,yes,yes,yes
+F11,Move a tool to the trash,Library,1,supporting,destructive;recoverable,yes,yes,yes,yes,yes,yes,yes
+F12,Filter tools by name,Library,1,supporting,list;search,yes,yes,yes,yes,yes,yes,yes
+F13,Sort tools by recent or A-Z,Library,1,supporting,list;sort,yes,yes,yes,yes,yes,yes,yes
+F14,Trash view with restore,Library,1,supporting,list;recovery,yes,yes,yes,yes,yes,yes,yes
+F15,Delete forever and empty trash,Library,1,supporting,destructive;confirm,yes,yes,yes,yes,yes,yes,yes
+F16,Drag the four detected paper corners,Scale,2,core,canvas;manipulation,yes,yes,yes,yes,yes,yes,yes
+F17,Choose the paper size,Scale,2,core,settings;select,yes,yes,yes,yes,yes,yes,yes
+F18,Caliper measure: two handles and a length,Scale,2,core,canvas;manipulation,yes,yes,yes,yes,yes,yes,yes
+F19,Switch between paper corners and caliper,Scale,2,supporting,settings;mode,yes,yes,yes,yes,yes,yes,yes
+F20,Nudge scale handles with arrow keys,Scale,2,supporting,keyboard;a11y,yes,yes,yes,yes,yes,yes,yes
+F21,Apply scale (starts the trace),Scale,2,core,primary-action,yes,yes,yes,yes,yes,yes,yes
+F22,Scale readout in mm per pixel,Scale,2,supporting,status,yes,yes,yes,yes,yes,yes,yes
+F23,No-paper-found notice,Scale,2,supporting,feedback,yes,yes,yes,yes,yes,yes,yes
+F24,Zoom / pan / fit the canvas,Scale,2,supporting,canvas;view,yes,yes,yes,yes,yes,yes,yes
+F25,Switch between scale view and traced result,Scale,2,supporting,canvas;view,yes,yes,yes,yes,replaced,replaced,replaced
+F26,Choose the trace model,Trace,3,advanced,settings;select,yes,yes,yes,yes,yes,yes,yes
+F27,Trace again,Trace,3,supporting,action,yes,yes,yes,yes,yes,yes,yes
+F28,Trace status (model; candidates; time),Trace,3,supporting,status,yes,yes,yes,yes,yes,yes,yes
+F29,Show or hide the mask overlay,Trace,3,supporting,canvas;view,yes,yes,yes,yes,yes,yes,yes
+F30,Pick the tool outline among candidates,Trace,3,core,list;select,yes,yes,yes,yes,yes,yes,yes
+F31,Outline smoothing level,Outline,4,core,settings;slider,yes,yes,yes,yes,yes,yes,yes
+F32,Enforce symmetry,Outline,4,supporting,settings;toggle,yes,yes,yes,yes,yes,yes,yes
+F33,Drag an outline point,Outline,4,core,canvas;manipulation,yes,yes,yes,yes,yes,yes,yes
+F34,Add a point on an edge,Outline,4,core,canvas;manipulation,yes,yes,yes,yes,yes,yes,yes
+F35,Remove point mode and Delete key,Outline,4,core,canvas;mode,yes,yes,yes,yes,yes,yes,yes
+F36,Nudge the selected point with arrows,Outline,4,supporting,keyboard;a11y,yes,yes,yes,yes,yes,yes,yes
+F37,Undo and redo point edits,Outline,4,core,action;recovery,yes,yes,yes,yes,yes,yes,yes
+F38,Reset point edits,Outline,4,supporting,action;recovery,yes,yes,yes,yes,yes,yes,yes
+F39,Keyboard shortcut list,Outline,4,supporting,guidance;keyboard,yes,yes,yes,yes,yes,yes,yes
+F40,Autosave status for point edits,Outline,4,supporting,status;autosave,yes,yes,yes,yes,yes,yes,yes
+F41,Generate bin from the outline,Outline,4,core,primary-action,yes,yes,yes,yes,yes,yes,yes
+F42,Height in Gridfinity units,Bin and 3D,5,core,settings;number,yes,yes,yes,yes,yes,yes,yes
+F43,Cutout depth,Bin and 3D,5,core,settings;number,yes,yes,yes,yes,yes,yes,yes
+F44,Top chamfer,Bin and 3D,5,supporting,settings;number,yes,yes,yes,yes,yes,yes,yes
+F45,Stacking lip and magnets,Bin and 3D,5,supporting,settings;toggle,yes,yes,yes,yes,yes,yes,yes
+F46,Note when the typed depth is capped,Bin and 3D,5,supporting,feedback,yes,yes,yes,yes,yes,yes,yes
+F47,Generate bin button,Bin and 3D,5,supporting,action,replaced,replaced,replaced,yes,replaced,replaced,replaced
+F48,Add another stored tool to the bin,Bin and 3D,5,core,list;action,yes,yes,yes,yes,yes,yes,yes
+F49,Drag or nudge a tool on the 2D layout,Bin and 3D,5,core,canvas;manipulation,yes,yes,yes,yes,yes,yes,yes
+F50,Turn or remove a tool on the layout,Bin and 3D,5,core,canvas;manipulation,yes,yes,yes,yes,yes,yes,yes
+F51,Fit the grid to the placed tools,Bin and 3D,5,supporting,action,yes,yes,yes,yes,yes,yes,yes
+F52,New bin (discard this one),Bin and 3D,5,supporting,destructive,yes,yes,yes,yes,yes,yes,yes
+F53,Snap step for dropped tools,Bin and 3D,5,advanced,settings;select,yes,yes,yes,yes,yes,yes,yes
+F54,Bin save status,Bin and 3D,5,supporting,status;autosave,yes,yes,yes,yes,yes,yes,yes
+F55,3D view with view buttons; edges toggle; orbit,Bin and 3D,5,core,canvas;view,yes,yes,yes,yes,yes,yes,yes
+F56,Bin info (volume; triangles; grid),Bin and 3D,5,supporting,status,yes,yes,yes,yes,yes,yes,yes
+F57,Download STL,Bin and 3D,5,core,output;primary-action,yes,yes,yes,yes,yes,yes,yes
+F58,Edit outline points as text,Bin and 3D,5,advanced,input;text,yes,yes,yes,yes,yes,yes,yes
+F59,Tool sidebar beside the bin,Bin and 3D,5,supporting,list;nav,replaced,replaced,replaced,yes,yes,yes,yes
+F60,Thickness stations per tool,Depth profile,6,advanced,input;text,yes,yes,yes,yes,yes,yes,yes
+F61,Profile axis angle and depth step,Depth profile,6,advanced,settings;number,yes,yes,yes,yes,yes,yes,yes
+F62,Computed pocket depths,Depth profile,6,advanced,feedback,yes,yes,yes,no,no,yes,yes
+N01,Set tool thickness when the tool is made,Outline,4,supporting,settings;number;new,yes,yes,yes,no,yes,yes,yes
+N02,Make-the-bin button locks while working,Outline,4,core,feedback;new,no,yes,yes,no,no,yes,yes
+N03,Failure stays on its step with Try again,Outline,4,core,feedback;recovery;new,no,yes,yes,no,no,yes,yes
+N04,Download waits for the current bin,Bin and 3D,5,core,feedback;output;new,no,yes,yes,no,no,yes,yes
+N05,Undo after trash / remove / new bin,Library; Bin and 3D,1; 5,core,destructive;recovery;new,no,yes,yes,no,no,replaced,replaced
+N06,Edit a saved tool's outline on the canvas,Bin and 3D,5,core,canvas;manipulation;new,no,yes,yes,no,no,yes,yes
+N07,Say why a dropped file was refused,Library,1,supporting,feedback;new,no,yes,yes,no,no,yes,yes
+N08,Warn before a redraw drops point edits,Outline,4,core,destructive;confirm;new,no,yes,yes,no,no,yes,yes
+N09,Fit gap as Snug / Normal / Loose,Bin and 3D,5,core,settings;new,no,no,yes,no,no,no,yes
+N10,Next steps after download,Bin and 3D,5,supporting,guidance;new,no,no,yes,no,no,no,yes
+N11,Phone layout with the main button at the bottom,App navigation,0,supporting,layout;responsive;new,no,no,yes,no,no,no,yes

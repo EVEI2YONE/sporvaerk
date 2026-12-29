@@ -46,13 +46,10 @@
 
 <section class="detail">
   <h2>{tool.name}</h2>
-  <p class="muted">
-    measured thickness: {tool.thickness_mm === null ? 'not set' : `${tool.thickness_mm} mm`}
-  </p>
 
   <form onsubmit={save}>
-    <h3>Thickness profile</h3>
-    <label for="stations">Stations — one "u thickness" per line (mm along the axis)</label>
+    <h3>Depth that follows the tool's thickness</h3>
+    <label for="stations">One "position thickness" per line, in mm along the tool</label>
     <textarea
       id="stations"
       rows="5"
@@ -60,7 +57,7 @@
       placeholder="0 33&#10;50 13"
       data-testid="stations-input"
     ></textarea>
-    <label for="axis">Axis angle (degrees). On the tool outline, u runs right at 0 and down at 90.</label>
+    <label for="axis">Direction of the positions, in degrees: 0 runs right, 90 runs down.</label>
     <input id="axis" bind:value={axis} inputmode="decimal" data-testid="axis-input" />
     <label for="step">Depth step (mm)</label>
     <input id="step" bind:value={step} inputmode="decimal" data-testid="step-input" />
@@ -91,10 +88,6 @@
     font-size: 0.9rem;
     color: var(--muted);
     font-weight: 500;
-  }
-  .muted {
-    color: var(--muted);
-    margin: 0 0 0.75rem;
   }
   form {
     display: flex;

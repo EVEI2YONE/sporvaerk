@@ -131,9 +131,10 @@
   ];
 
   const MODELS = [
-    { id: 'birefnet-v2', label: 'BiRefNet V2 — most accurate' },
-    { id: 'birefnet-v2-lite', label: 'BiRefNet V2 lite — fastest' },
+    { id: 'birefnet-v2', label: 'Best quality' },
+    { id: 'birefnet-v2-lite', label: 'Faster' },
   ];
+  const modelName = (id: string) => MODELS.find((m) => m.id === id)?.label ?? id;
 
   // Local handle state: the user drags these before applying the scale.
   let mode = $state<Mode>('sheet');
@@ -1221,10 +1222,9 @@
 
             <p class="scale" data-testid="mm-per-px">
               {#if mmPerPx !== null}
-                Scale set: {mmPerPx.toFixed(4)} mm/px
-                {#if session?.mode === 'sheet' && session.sheet}· {session.sheet.toUpperCase()}{/if}
+                {session?.mode === 'sheet' && session.sheet ? `Size set from the ${session.sheet.toUpperCase()} sheet` : 'Size set from your measurement'}
               {:else}
-                Not scaled yet
+                Size not set yet
               {/if}
             </p>
           </div>
@@ -1235,11 +1235,11 @@
           <summary>
             <span class="sec-name">Trace</span>
             <span class="sec-val" data-testid="summary-trace">
-              {traceSummaryLine(traced, scaled)}
+              {traceSummaryLine(traced && { model: modelName(traced.model), outlines: traced.outlines }, scaled)}
             </span>
           </summary>
           <div class="sec-body">
-            <label for="model">Trace model</label>
+            <label for="model">Quality</label>
             <select id="model" value={model} onchange={(e) => onmodel(e.currentTarget.value)} data-testid="model-select">
               {#each MODELS as m (m.id)}
                 <option value={m.id}>{m.label}</option>
@@ -1258,7 +1258,7 @@
             {/if}
             {#if traced}
               <p class="trace-status" data-testid="trace-status">
-                {traced.model} · {outlineCount} candidate{outlineCount === 1 ? '' : 's'}
+                {modelName(traced.model)} · {outlineCount} shape{outlineCount === 1 ? '' : 's'} found
                 {#if traceMs !== null}· {formatSeconds(traceMs)}{/if}
               </p>
             {/if}
@@ -1307,7 +1307,7 @@
                     e.currentTarget.checked = symmetrize;
                   }}
                   data-testid="symmetrize"
-                /> enforce symmetry
+                /> make both halves match
                 {#if symmetrize && chosenSymmetry}
                   <span class="muted small symmetry-score" data-testid="symmetry-score">
                     symmetry {symmetryPercent(chosenSymmetry.score)}
@@ -1320,7 +1320,7 @@
               </p>
               {#if maskUrl}
                 <label class="check">
-                  <input type="checkbox" bind:checked={showMask} data-testid="mask-toggle" /> show the mask overlay
+                  <input type="checkbox" bind:checked={showMask} data-testid="mask-toggle" /> show what was detected
                 </label>
               {/if}
               {#if traced.outlines.length === 0}
@@ -1733,10 +1733,18 @@
     flex: 1;
     white-space: nowrap;
   }
+  @media (max-width: 700px) {
+    .action-row {
+      position: sticky;
+      bottom: 0;
+      background: var(--panel);
+      padding-bottom: 0.5rem;
+    }
+  }
   .cta-primary:not(:disabled) {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--bg);
     font-weight: 600;
   }
   .cta-primary:hover:not(:disabled) {
