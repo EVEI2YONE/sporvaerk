@@ -1252,12 +1252,10 @@ It MUST offer no control over the alignment.
 
 ### Requirement: A bin's finger channels are edited in the Board group
 
-The Board group MUST list the board's bin-level channels, each row offering a remove button,
-a shape select over the seven cut shapes, and the fields that shape it (a width and height for
-a stadium, rectangle or rounded square; the radius from the cut for a circle, cylinder or
-square). It MUST offer **+ Add channel** and **Clear channels**, and post the board through
-`POST /api/bins/layout` (and the store) before the bin is regenerated. A channel is bin-level:
-it spans several pockets, so it is edited on the board, not on a tool.
+The Board group MUST list the board's bin-level channels, offer **+ Add channel** and
+**Clear channels**, and post the board through `POST /api/bins/layout` (and the store) before
+the bin is regenerated. A channel is bin-level: it spans several pockets, so it is edited on
+the board, not on a tool.
 
 #### Scenario: A channel is added from the Board group
 
@@ -1269,6 +1267,13 @@ it spans several pockets, so it is edited on the board, not on a tool.
 
 - **WHEN** the user presses the remove button on a channel
 - **THEN** the channels left are posted and the bin is regenerated without it
+
+### Requirement: A channel's shape and size are edited in its row
+
+Each channel row MUST offer a remove button, a shape select over the seven cut shapes and the
+fields that shape it: a width and height for a stadium, rectangle or rounded square, a radius
+readout for a circle, cylinder or square. A shape or side change MUST post the board and
+rebuild the bin.
 
 #### Scenario: A channel's shape changes in the Board group
 
