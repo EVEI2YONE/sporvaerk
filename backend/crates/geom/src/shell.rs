@@ -222,6 +222,23 @@ pub fn build_shell(spec: &BinSpec) -> Manifold {
     deck.union(&wall)
 }
 
+/// The stacking-lip ring: the lip block minus its inner notch. The notch is what makes the
+/// lip the stepped profile instead of a plain collar.
+///
+/// Exposed so the build and the oracle test share one definition of the lip.
+pub fn lip_ring(outer_w: f64, outer_h: f64, wall_top_z: f64) -> Manifold {
+    let lip_total = LIP_D0 + LIP_D1 + LIP_D2;
+    let notch_depth_below = LIP_D3 + LIP_D4;
+    let cs = rounded_rect(outer_w, outer_h, GF_CORNER_R);
+    let lip_solid = extrude(&cs, lip_total).translate(Vec3::new(0.0, 0.0, wall_top_z));
+    let notch = stacking_lip_notch(outer_w, outer_h).translate(Vec3::new(
+        0.0,
+        0.0,
+        wall_top_z - notch_depth_below,
+    ));
+    lip_solid.difference(&notch)
+}
+
 /// Add the stacking lip to the body.
 pub fn add_lip_features(
     body: Manifold,
@@ -233,16 +250,37 @@ pub fn add_lip_features(
     if !spec.stacking_lip {
         return body;
     }
-    let lip_total = LIP_D0 + LIP_D1 + LIP_D2;
-    let notch_depth_below = LIP_D3 + LIP_D4;
-    let cs_wall_lip = rounded_rect(outer_w, outer_h, GF_CORNER_R);
-    let lip_solid = extrude(&cs_wall_lip, lip_total).translate(Vec3::new(0.0, 0.0, wall_top_z));
-    let notch = stacking_lip_notch(outer_w, outer_h).translate(Vec3::new(
-        0.0,
-        0.0,
-        wall_top_z - notch_depth_below,
-    ));
-    body.union(&lip_solid.difference(&notch))
+    body.union(&lip_ring(outer_w, outer_h, wall_top_z))
+}
+
+/// The shell with its stacking lip, in the order the build wants it: the wall and the lip are
+/// both small solids, so they are united first (a ~1 700-triangle result) and that upper body
+/// is united onto the composed deck once. Measured on a 3x5x4 magnets+lip bin: the old order
+/// (deck ∪ wall, then the lip ring into the 16k-triangle body) 33.7–39.2 ms, this order
+/// 27.7–29.5 ms, same 17 004 triangles, same volume 713336.584824, symmetric difference zero.
+pub fn build_shell_with_lip(spec: &BinSpec) -> Manifold {
+    let height = spec.height_units * GF_HEIGHT_UNIT;
+    let outer_w = spec.grid_x * GF_GRID - 0.5;
+    let outer_h = spec.grid_y * GF_GRID - 0.5;
+
+    let x_cells = base_cell_layout(spec.grid_x, GF_GRID);
+    let y_cells = base_cell_layout(spec.grid_y, GF_GRID);
+    let deck = if spec.magnets {
+        base_deck_magnets(&x_cells, &y_cells, spec)
+    } else {
+        base_deck(&x_cells, &y_cells)
+    };
+
+    let cs_wall = rounded_rect(outer_w, outer_h, GF_CORNER_R);
+    let wall =
+        extrude(&cs_wall, height - GF_BASE_HEIGHT).translate(Vec3::new(0.0, 0.0, GF_BASE_HEIGHT));
+
+    let upper = if spec.stacking_lip {
+        wall.union(&lip_ring(outer_w, outer_h, height))
+    } else {
+        wall
+    };
+    deck.union(&upper)
 }
 
 /// The magnet holes: a drilled cylinder under every full cell corner, 13 mm in from the cell

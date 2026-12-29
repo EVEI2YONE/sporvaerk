@@ -109,8 +109,7 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
     let outer_h = spec.grid_y * shell::GF_GRID - 0.5;
     let wall_top_z = spec.height_units * shell::GF_HEIGHT_UNIT;
 
-    let mut body = shell::build_shell(spec);
-    body = shell::add_lip_features(body, spec, outer_w, outer_h, wall_top_z);
+    let mut body = shell::build_shell_with_lip(spec);
 
     // The magnet holes are already drilled into the shell (one drilled base unit,
     // cloned per full cell — see shell::base_deck_magnets), so they are not a cutter here.
@@ -566,6 +565,48 @@ mod tests {
             oracle_f.num_tri(),
             "fractional triangles"
         );
+    }
+
+    /// r59: uniting the lip with the small wall first and then onto the deck must give the
+    /// same solid as the current order (deck ∪ wall, then the lip ring). The old path is the
+    /// oracle: same triangle count, same volume to 1e-6, watertight, zero symmetric difference.
+    #[test]
+    fn the_lip_united_with_the_wall_first_is_the_same_solid() {
+        use crate::shell::{GF_GRID, base_cell_layout, base_deck_magnets};
+        let spec = BinSpec {
+            grid_x: 3.0,
+            grid_y: 5.0,
+            height_units: 4.0,
+            magnets: true,
+            stacking_lip: true,
+            cutout_depth: 20.0,
+            ..BinSpec::default()
+        };
+        let height = spec.height_units * crate::shell::GF_HEIGHT_UNIT;
+        let outer_w = spec.grid_x * GF_GRID - 0.5;
+        let outer_h = spec.grid_y * GF_GRID - 0.5;
+        let x = base_cell_layout(spec.grid_x, GF_GRID);
+        let y = base_cell_layout(spec.grid_y, GF_GRID);
+
+        // old order: deck ∪ wall, then add_lip_features
+        let deck = base_deck_magnets(&x, &y, &spec);
+        let wall = crate::shell::extrude(
+            &crate::shell::rounded_rect(outer_w, outer_h, crate::shell::GF_CORNER_R),
+            height - crate::shell::GF_BASE_HEIGHT,
+        )
+        .translate(Vec3::new(0.0, 0.0, crate::shell::GF_BASE_HEIGHT));
+        let oracle =
+            crate::shell::add_lip_features(deck.union(&wall), &spec, outer_w, outer_h, height);
+
+        // new order: wall ∪ lip ring, then ∪ deck
+        let lhs = crate::shell::build_shell_with_lip(&spec);
+
+        assert_eq!(lhs.num_tri(), oracle.num_tri(), "shell triangle count");
+        assert_close(lhs.volume(), oracle.volume(), 1e-6, "shell volume");
+        assert!(lhs.get_mesh_gl64(-1).is_watertight(), "shell watertight");
+        // the solid is the same, not merely similar: neither side has any volume the other lacks
+        assert_eq!(lhs.difference(&oracle).num_tri(), 0, "lhs−oracle empty");
+        assert_eq!(oracle.difference(&lhs).num_tri(), 0, "oracle−lhs empty");
     }
 
     #[test]
