@@ -7,8 +7,10 @@
     interiorBounds,
     outlineCentre,
     placedPoints,
+    planeCursor,
     turnPlacement,
     type Grid,
+    type PlaneTarget,
   } from '../lib/layout';
   import { ringPath } from '../lib/trace';
   import { nudgePlacement, snapAndClamp } from '../lib/layoutState';
@@ -59,6 +61,16 @@
   /** A pointer position in the plane's millimetres (the viewBox frame). */
   let dragging = $state<{ toolId: number; start: Point; startPlacement: Placement } | null>(null);
   let dragPreview = $state<Placement | null>(null);
+  /** The element the pointer is over, read from the same markup a press hits. */
+  let hover = $state<PlaneTarget>(null);
+  // A drag wins over the target, and a generating bin promises nothing (busy -> default).
+  const cursor = $derived(planeCursor(hover, dragging !== null, busy));
+
+  function hoverAt(e: PointerEvent) {
+    const el = e.target as Element | null;
+    const role = el?.closest('[data-plane-role]')?.getAttribute('data-plane-role');
+    hover = role === 'pocket' || role === 'rotate' || role === 'remove' ? role : null;
+  }
 
   const shown = $derived(
     placements.map((p) => (dragging && dragging.toolId === p.tool_id && dragPreview ? dragPreview : p)),
@@ -176,6 +188,9 @@
     role="application"
     aria-label="Bin layout"
     data-testid="layout-svg"
+    style="cursor: {cursor}"
+    onpointermove={hoverAt}
+    onpointerleave={() => (hover = null)}
   >
     <!-- the bin floor -->
     <rect x="0" y="0" width={width} height={height} class="floor" rx="2" />
@@ -206,6 +221,7 @@
             tabindex="0"
             aria-label={`Move the placed tool at ${it.p.x_mm.toFixed(1)}, ${it.p.y_mm.toFixed(1)} mm`}
             aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+            data-plane-role="pocket"
             data-testid={`pocket-${it.p.tool_id}`}
             onpointerdown={(e) => startDrag(e, it.p)}
             onpointermove={moveDrag}
@@ -223,6 +239,7 @@
           role="button"
           tabindex="0"
           aria-label="Turn the placed tool a quarter turn"
+          data-plane-role="rotate"
           data-testid={`rotate-${it.p.tool_id}`}
           onpointerdown={(e) => {
             e.preventDefault();
@@ -243,6 +260,7 @@
           role="button"
           tabindex="0"
           aria-label="Remove the placed tool"
+          data-plane-role="remove"
           data-testid={`remove-${it.p.tool_id}`}
           onpointerdown={(e) => {
             e.preventDefault();
@@ -298,17 +316,12 @@
     fill: rgba(59, 158, 206, 0.22);
     stroke: var(--accent);
     stroke-width: 0.6;
-    cursor: grab;
   }
   .pocket.dragging {
-    cursor: grabbing;
     fill: rgba(59, 158, 206, 0.34);
   }
   .grip {
     fill: var(--accent);
-  }
-  .rotate-handle {
-    cursor: pointer;
   }
   .rot-bg {
     fill: var(--panel);
@@ -323,9 +336,6 @@
   }
   .rotate-handle:hover .rot-bg {
     fill: var(--accent);
-  }
-  .remove-handle {
-    cursor: pointer;
   }
   .rem-bg {
     fill: var(--panel);

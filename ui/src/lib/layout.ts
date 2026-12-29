@@ -193,3 +193,20 @@ export function parsePlacements(header: string | null | undefined): Placement[] 
 function round(v: number): number {
   return Math.round(v * 100) / 100;
 }
+
+/** The element a pointer is over on the layout plane, as the press would hit it. */
+export type PlaneTarget = 'pocket' | 'rotate' | 'remove' | null;
+
+/** The cursor that names what a press here would do: grab over a pocket, pointer over its
+ *  handles, grabbing while a drag runs, default off them or while the bin generates. */
+export function planeCursor(
+  target: PlaneTarget,
+  dragging: boolean,
+  busy: boolean,
+): 'grab' | 'grabbing' | 'pointer' | 'default' {
+  if (dragging) return 'grabbing';
+  if (busy) return 'default';
+  if (target === 'pocket') return 'grab';
+  if (target === 'rotate' || target === 'remove') return 'pointer';
+  return 'default';
+}

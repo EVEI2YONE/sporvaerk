@@ -10,6 +10,7 @@ import {
   outlineCentre,
   parseGrid,
   placedPoints,
+  planeCursor,
   turnPlacement,
   type Placement,
 } from './layout';
@@ -108,5 +109,30 @@ describe('turns and drags', () => {
     expect(halfExtent(rect(40, 20), 90)).toEqual({ x: 10, y: 20 });
     expect(halfExtent(rect(40, 20), 270)).toEqual({ x: 10, y: 20 });
     expect(halfExtent([], 0)).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe('planeCursor', () => {
+  it('names the gesture a press over each element would do', () => {
+    expect(planeCursor('pocket', false, false)).toBe('grab');
+    expect(planeCursor('rotate', false, false)).toBe('pointer');
+    expect(planeCursor('remove', false, false)).toBe('pointer');
+    expect(planeCursor(null, false, false)).toBe('default');
+  });
+
+  it('closes the hand while dragging, wherever the pointer is', () => {
+    expect(planeCursor('pocket', true, false)).toBe('grabbing');
+    expect(planeCursor('rotate', true, false)).toBe('grabbing');
+    expect(planeCursor(null, true, false)).toBe('grabbing');
+  });
+
+  it('promises nothing while the bin generates', () => {
+    expect(planeCursor('pocket', false, true)).toBe('default');
+    expect(planeCursor('rotate', false, true)).toBe('default');
+    expect(planeCursor(null, false, true)).toBe('default');
+  });
+
+  it('a drag wins over busy', () => {
+    expect(planeCursor('pocket', true, true)).toBe('grabbing');
   });
 });
