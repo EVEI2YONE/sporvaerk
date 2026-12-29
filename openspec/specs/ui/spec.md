@@ -1125,9 +1125,6 @@ groups (Tools, Dimensions, Cutout, Base, Board, Tool). Each group's summary MUST
 resolved value while collapsed, and the drawer MUST NOT show a group's controls while that
 group is closed.
 
-The Tool group MUST list the selected tool's finger holes with a radius field and a remove
-button per hole, offer **+ Add notch** and **Clear holes**, and post a change through
-`POST /api/tools/{id}/finger-holes` before the bin is regenerated.
 
 #### Scenario: One toggle collapses the drawer and frees the panes
 
@@ -1157,6 +1154,13 @@ button per hole, offer **+ Add notch** and **Clear holes**, and post a change th
 - **WHEN** the user presses another tool's row in the Tools group
 - **THEN** the bin view opens that tool's board, its row is marked active and the meta line
   names it
+
+### Requirement: A tool's finger holes are edited in the Tool group
+
+The Tool group MUST list the selected tool's finger holes, each row offering a remove button
+and the fields that shape it: a radius for a drill, dish or square, width and height for a
+stadium or rectangle. It MUST offer **+ Add notch** and **Clear holes**, and post every change
+through `POST /api/tools/{id}/finger-holes` before the bin is regenerated.
 
 #### Scenario: A finger hole is added from the Tool group
 
