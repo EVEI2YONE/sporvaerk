@@ -25,6 +25,14 @@ pub mod foam_api;
 #[cfg(test)]
 mod foam_tests;
 pub mod trace_api;
+pub mod tray;
+pub mod tray2foam;
+pub mod tray2foam_api;
+#[cfg(test)]
+mod tray2foam_tests;
+pub mod tray_api;
+#[cfg(test)]
+mod tray_tests;
 
 /// Shared state: the sqlite connection behind a mutex. Queries are short and synchronous, so
 /// one connection under a mutex is simpler than a pool and cannot deadlock across awaits.
@@ -1251,6 +1259,12 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/foam/sheet", post(foam_api::sheet_manifest))
         .route("/api/foam/sheet.dxf", post(foam_api::sheet_dxf))
         .route("/api/foam/sheet.svg", post(foam_api::sheet_svg))
+        .route("/api/tray/manifest", post(tray_api::tray_manifest))
+        .route("/api/tray/stl", post(tray_api::tray_stl))
+        .route("/api/tray2foam/sheet", post(tray2foam_api::sheet_manifest))
+        .route("/api/tray2foam/sheet.dxf", post(tray2foam_api::sheet_dxf))
+        .route("/api/tray2foam/sheet.svg", post(tray2foam_api::sheet_svg))
+        .route("/api/tray/pocket/{i}", post(tray_api::tray_pocket_svg))
         .route("/api/bins", get(list_bins).post(create_bin))
         .route(
             "/api/bins/{id}",

@@ -1,5 +1,5 @@
 /** The three views the single page can show. */
-export type View = 'home' | 'trace' | 'bin' | 'foam';
+export type View = 'home' | 'trace' | 'bin' | 'foam' | 'tray';
 
 /** The views left behind, oldest first. Home is the root: reaching it clears the trail. */
 export type Trail = View[];
@@ -25,6 +25,7 @@ export function backLabel(destination: View): string {
   if (destination === 'home') return '← Back to home';
   if (destination === 'trace') return '← Back to the trace';
   if (destination === 'foam') return '← Back to the foam';
+  if (destination === 'tray') return '← Back to the tray';
   return '← Back to the bin';
 }
 
@@ -33,6 +34,7 @@ export function stopLabel(view: View): string {
   if (view === 'home') return 'Home';
   if (view === 'trace') return 'Trace';
   if (view === 'foam') return 'Foam';
+  if (view === 'tray') return 'Tray';
   return 'Bin';
 }
 
@@ -43,9 +45,10 @@ export function stopLabel(view: View): string {
  */
 export function viewStops(step: View, hasPhoto: boolean, hasTool: boolean): View[] {
   if (step === 'home') return [];
-  if (step === 'trace') return hasTool ? ['home', 'trace', 'bin', 'foam'] : ['home', 'trace'];
-  if (step === 'foam') return hasTool ? ['home', 'bin', 'foam'] : ['home', 'foam'];
-  return hasPhoto ? ['home', 'trace', 'bin', 'foam'] : ['home', 'bin', 'foam'];
+  if (step === 'trace') return hasTool ? ['home', 'trace', 'bin', 'foam', 'tray'] : ['home', 'trace'];
+  if (step === 'foam') return hasTool ? ['home', 'bin', 'foam', 'tray'] : ['home', 'foam', 'tray'];
+  if (step === 'tray') return hasTool ? ['home', 'bin', 'foam', 'tray'] : ['home', 'foam', 'tray'];
+  return hasPhoto ? ['home', 'trace', 'bin', 'foam', 'tray'] : ['home', 'bin', 'foam', 'tray'];
 }
 
 /**

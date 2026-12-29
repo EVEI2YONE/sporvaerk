@@ -479,3 +479,119 @@ export async function foamFile(kind: 'dxf' | 'svg', body: FoamBody): Promise<str
   if (!res.ok) throw new Error((await res.json()).error ?? `sheet.${kind} failed`);
   return URL.createObjectURL(await res.blob());
 }
+
+/** The Gridfinity tray request: the tools, the pocket depth and the fit rules. */
+export interface TrayBody {
+  tool_ids?: number[];
+  tool_depth_mm?: number;
+  min_floor_mm?: number;
+  clearance_mm?: number;
+  web_mm?: number;
+  margin_mm?: number;
+  cells?: [number, number];
+}
+
+/** The tray manifest: the bin, its parameters and the placed pockets. */
+export interface TrayManifest {
+  bin: {
+    cells: [number, number];
+    height_units: number;
+    outer_mm: [number, number];
+    height_mm: number;
+    inside: string;
+    stacking_lip: boolean;
+  };
+  interior_mm: { width: number; height: number };
+  params: {
+    tool_depth_mm: number;
+    clearance_mm: number;
+    web_mm: number;
+    margin_mm: number;
+  };
+  pockets: {
+    index: number;
+    source: string;
+    svg: string;
+    rotation_deg: number;
+    center_mm: [number, number];
+    bbox_mm: [number, number, number, number];
+    width_mm: number;
+    height_mm: number;
+    area_mm2: number;
+    hole_count: number;
+  }[];
+}
+
+/** Plan a Gridfinity tray: the manifest JSON. */
+export function trayBin(body: TrayBody): Promise<TrayManifest> {
+  return request<TrayManifest>('/api/tray/manifest', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/** The tray bin as a downloadable STL blob URL (its size/volume in the response headers). */
+export async function trayStlFile(body: TrayBody): Promise<string> {
+  const res = await fetch('/api/tray/stl', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error((await res.json()).error ?? 'tray stl failed');
+  return URL.createObjectURL(await res.blob());
+}
+
+/** One placed pocket's SVG as a downloadable blob URL. */
+export async function trayPocketFile(index: number, body: TrayBody): Promise<string> {
+  const res = await fetch(`/api/tray/pocket/${index}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error((await res.json()).error ?? 'tray pocket failed');
+  return URL.createObjectURL(await res.blob());
+}
+
+/** The tray→foam sheet request: the tray manifest, its pocket SVGs and the foam thickness. */
+export interface Tray2FoamBody {
+  tray_manifest: unknown;
+  pocket_svgs: Record<string, string>;
+  foam_mm?: number;
+}
+
+/** Plan a foam sheet from a tray: the manifest JSON (tray + cut records merged in). */
+export function tray2foamSheet(body: Tray2FoamBody): Promise<Record<string, unknown>> {
+  return request<Record<string, unknown>>('/api/tray2foam/sheet', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/** The tray2foam sheet as a downloadable blob URL for its DXF or SVG body. */
+export async function tray2foamFile(kind: 'dxf' | 'svg', body: Tray2FoamBody): Promise<string> {
+  const res = await fetch(`/api/tray2foam/sheet.${kind}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error((await res.json()).error ?? `tray2foam ${kind} failed`);
+  return URL.createObjectURL(await res.blob());
+}
+
+/** The pocket SVGs of a tray as text, ready to feed tray2foam. */
+export async function trayPocketTexts(
+  manifest: TrayManifest,
+  body: TrayBody,
+): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const p of manifest.pockets) {
+    const res = await fetch(`/api/tray/pocket/${p.index}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`pocket ${p.index} failed`);
+    out[p.svg] = await res.text();
+  }
+  return out;
+}

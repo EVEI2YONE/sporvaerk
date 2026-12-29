@@ -52,6 +52,7 @@ describe('stopLabel', () => {
     expect(stopLabel('trace')).toBe('Trace');
     expect(stopLabel('bin')).toBe('Bin');
     expect(stopLabel('foam')).toBe('Foam');
+    expect(stopLabel('tray')).toBe('Tray');
   });
 });
 
@@ -62,17 +63,17 @@ describe('viewStops', () => {
 
   it('trace shows home and trace, and bin and foam only when a tool is selected', () => {
     expect(viewStops('trace', true, false)).toEqual(['home', 'trace']);
-    expect(viewStops('trace', true, true)).toEqual(['home', 'trace', 'bin', 'foam']);
+    expect(viewStops('trace', true, true)).toEqual(['home', 'trace', 'bin', 'foam', 'tray']);
   });
 
   it('bin shows trace only while a photo is in play', () => {
-    expect(viewStops('bin', true, true)).toEqual(['home', 'trace', 'bin', 'foam']);
-    expect(viewStops('bin', false, true)).toEqual(['home', 'bin', 'foam']);
+    expect(viewStops('bin', true, true)).toEqual(['home', 'trace', 'bin', 'foam', 'tray']);
+    expect(viewStops('bin', false, true)).toEqual(['home', 'bin', 'foam', 'tray']);
   });
 
   it('foam shows the bin and itself, and home', () => {
-    expect(viewStops('foam', true, true)).toEqual(['home', 'bin', 'foam']);
-    expect(viewStops('foam', false, false)).toEqual(['home', 'foam']);
+    expect(viewStops('foam', true, true)).toEqual(['home', 'bin', 'foam', 'tray']);
+    expect(viewStops('foam', false, false)).toEqual(['home', 'foam', 'tray']);
   });
 });
 

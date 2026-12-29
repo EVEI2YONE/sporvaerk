@@ -12,6 +12,7 @@
     error,
     hasTrace = false,
     onfoam,
+    ontray,
     onfile,
     onopen,
     ontrash,
@@ -30,6 +31,8 @@
     hasTrace?: boolean;
     /** A way into the drawer foam cut sheet (only offered when there are tools to place). */
     onfoam?: () => void;
+    /** A way into the Gridfinity tray generator. */
+    ontray?: () => void;
     onfile: (file: File) => void;
     onopen: (id: number) => void;
     ontrash?: (id: number) => void;
@@ -106,6 +109,11 @@
     {#if tools.length > 0 && onfoam}
       <button type="button" class="resume" onclick={onfoam} data-testid="open-foam">
         Foam cut sheet
+      </button>
+    {/if}
+    {#if tools.length > 0 && ontray}
+      <button type="button" class="resume" onclick={ontray} data-testid="open-tray">
+        Gridfinity tray
       </button>
     {/if}
     {#if hasTrace && onresume}

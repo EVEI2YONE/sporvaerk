@@ -293,6 +293,12 @@ move the solid, or an error message that does not say which field was wrong.
 
 ## 7. What is not there yet
 
+- **Added in r71:** the Tray view (home bar "Gridfinity tray") plans a printable Gridfinity
+  bin from the tool library (smallest fitting cells, height units from the tool depth) with a
+  watertight STL and per-pocket SVGs, and turns a tray into a 1:1 shadow-foam cut sheet
+  (panel = the bin outer footprint, pockets at the tray positions, cut depth/base recorded).
+  The legacy Python generators are no longer needed; there is no STEP export and no
+  SolidCraft `.sc` design (this tree builds the bin itself).
 - **Added in r70:** the Foam view (home bar "Foam cut sheet") plans a 1:1 drawer foam panel
   from the tool library and offers a printable SVG (22 mm check strip, 100 mm and 3 in
   rulers, "PRINT AT 100%") and a millimetre DXF cut file (panel / pocket / label layers).
