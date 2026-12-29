@@ -18,5 +18,5 @@
 | Browser proof (rule) | pointermove over pocket / rotate / remove / floor | `grab`, `pointer`, `pointer`, `default` |
 | Browser proof (leave) | `pointerleave` while over the pocket | `default` |
 | Browser proof (drag) | pointerdown on the pocket, mid-drag, pointerup | `grabbing`, `grabbing`, back to `grab`; bin unchanged after the clamped drag |
-| Gate | `nix flake check --keep-going` | pending |
-| Archive | `nix run .#openspec -- archive r66-plane-cursors --yes` | pending |
+| Gate | `nix flake check --keep-going` | `all checks passed!` |
+| Archive | `nix run .#openspec -- archive r66-plane-cursors --yes` | archived as `2026-12-29-r66-plane-cursors`; +1 added, ~0 modified |
