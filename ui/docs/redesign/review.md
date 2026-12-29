@@ -111,3 +111,20 @@ Open `layouts.html?pass=3`.
 | N11 | Phone: one column, main button at the bottom | UI only |
 
 ![Pass 3](renders/pass3.png)
+
+## Final check of pass 3
+
+- `features.csv`: all 73 rows are on a pass 3 screen. "replaced" means another control does the job (Back, the stops, "Generate bin", the tool sidebar). This checks that a feature is drawn, not that it works.
+- Every Review 1 finding (R1–R18) has an answer in passes 1–3. R13 only partly: thickness can be set when a tool is made, and changing it later needs a new API route.
+- Contrast: today's dim text is 3.0:1 on panels and white on the blue button is 3.0:1, both under the 4.5:1 guide for small text. Pass 3 uses the muted grey and dark button text.
+- Corrected in this phase: the drawings said a 4-unit bin caps depth at 18.25 mm; the code gives 21.25 mm.
+
+Still open:
+
+- Nobody has tried these; they are drawings and nothing in `ui/src` changed.
+- Moving tools on a phone is not designed.
+- On a short window Download should stay pinned in view.
+- A saved bin's fit gap has to be reloaded with it (`BinStep.adopt` skips it today).
+- The API has finger holes and channels; no screen offers them, today or here.
+
+To redraw the images: `xvfb-run -a python3 render.py 0 1 2 3`.

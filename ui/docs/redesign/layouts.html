@@ -29,6 +29,8 @@
   .sec { border-top: 1px solid var(--line); padding-top: 8px; }
   svg { display: block; width: 100%; background: var(--inset); border-radius: 8px; }
   b { font-weight: 600; }
+  .p3 { --dim: var(--muted); }
+  .p3 .pri { color: var(--bg); }
   .note { border: 1px solid var(--line-2); border-radius: var(--radius-sm); padding: 7px 10px; margin: 0 0 9px; background: var(--elevated); }
   .warn { border-color: #e0a84f; }
   .bad { border-color: var(--danger); }
@@ -105,8 +107,8 @@
     const bin = `<div class="top">${header0.replace('<b>Trace</b> · Bin', 'Trace · <b>Bin</b>')}</div><div class="cols" style="--cols:200px 1fr">
       ${t('F59', '<div class="in on">tool 1 &nbsp; —</div><div class="in">tool 2 &nbsp; —</div><div class="in">tool 3 &nbsp; —</div>')}
       <div><div class="panel"><h3>Bin &amp; 3D</h3><p class="dim">tool 1 · measured thickness: not set · outline 56.8 × 198.5 mm · 24 points</p>
-        <div class="grid">${field('F42', 'Height units', '4')}${field('F43', 'Cutout depth (mm)', '20')}${field('F44', 'Top chamfer (mm)', '0')}</div>
-        ${t('F46', 'Cutout depth is cut as 18.25 mm in this bin.', 'dim')}${t('F45', '☑ stacking lip &nbsp; ☑ magnets')}${b('F47', 'Generate bin')}
+        <div class="grid">${field('F42', 'Height units', '4')}${field('F43', 'Cutout depth (mm)', '25')}${field('F44', 'Top chamfer (mm)', '0')}</div>
+        ${t('F46', 'Cutout depth is cut as 21.25 mm in this bin.', 'dim')}${t('F45', '☑ stacking lip &nbsp; ☑ magnets')}${b('F47', 'Generate bin')}
         ${row(t('F54', '<small>1 tool on the board · saved</small>'), b('F48', '+ tool 2'), b('F48', '+ tool 3'), b('F51', 'Fit grid'), b('F52', 'New bin'), t('F53', '<small>Snap: Off ▾</small>'))}
         ${t('F56', '48213.4 mm³, 1892 triangles in a 2x5 grid', 'on')}${t('F57', '<u>Download STL</u>')}
         <div class="cols" style="--cols:1fr 1fr;padding:0">${t('F49 F50', board(false))}${t('F55', row('<span class="btn">Home</span><span class="btn">Top</span><span class="btn">Front</span><span class="btn">Right</span><span class="btn">Fit</span><span class="btn">Edges</span>') + solid)}</div>
@@ -155,7 +157,7 @@
     const plainPanel = () => `${row(t('F10', '<h3>pliers ✎</h3>'), b('N06', 'Edit outline'), '<span class="grow"></span>', t('F54', '<small>saved</small>'))}
       ${t('F48 F59~', `<div class="in">pliers ${b('F50', '⟳ Turn')} ${b('F50', '✕ Remove')}</div>${b('F48', '+ Add a tool ▾')}`)}
       <b>Size</b>${t('F42', '<label>Height</label><span class="btn">21 mm</span> <span class="btn on">28 mm</span> <span class="btn">42 mm</span> <span class="btn">Other</span>')}
-      ${field('F43', 'How deep the tool sits (mm)', '18.25', '')}${t('F46', 'Deepest this height allows.', 'dim')}
+      ${field('F43', 'How deep the tool sits (mm)', '21.25')}${t('F46', 'Deepest this height allows.', 'dim')}
       ${t('N09', '<label>Fit around the tool</label><span class="btn">Snug</span> <span class="btn on">Normal</span> <span class="btn">Loose</span><small>0.5 · 1 · 1.5 mm gap</small>')}
       <b>Finish</b>${field('F44', 'Soften the top edge (mm)', '0')}${t('F45', '☑ Stackable &nbsp; ☑ Magnet holes')}
       ${undo('N05', 'Removed wrench from the bin')}
@@ -163,8 +165,8 @@
       ${note('N10', '<b>Downloaded.</b> Next: <u>add a tool to this bin</u> or <u>photograph another</u>.')}`;
     const binPanel = (adv) => `${P >= 3 ? plainPanel() : `${row(t('F10', '<h3>pliers ✎</h3>'), p2(b('N06', 'Edit outline')), '<span class="grow"></span>', t('F54', '<small>saved</small>'))}
       ${t('F48 F59~', `<small>In this bin</small><div class="in">pliers ${b('F50', '⟳')} ${b('F50', '✕')}</div>${b('F48', '+ Add a tool ▾')}`)}
-      ${row(field('F42', 'Height (units)', '4'), field('F43', 'Pocket depth (mm)', '20'), field('F44', 'Chamfer (mm)', '0'))}
-      ${t('F46', 'Cut as 18.25 mm in this bin.', 'dim')}${t('F45', '☑ Stacking lip &nbsp; ☑ Magnets')}
+      ${row(field('F42', 'Height (units)', '4'), field('F43', 'Pocket depth (mm)', '25'), field('F44', 'Chamfer (mm)', '0'))}
+      ${t('F46', 'Cut as 21.25 mm in this bin.', 'dim')}${t('F45', '☑ Stacking lip &nbsp; ☑ Magnets')}
       ${t('F47~ F56', `<small>${p2('Updating the bin…', 'Updates as you type · 2 × 5 grid')}</small>`)}${b(p2('F57 N04', 'F57'), p2('Download STL (ready in a moment)', 'Download STL'), p2('pri wide off', 'pri wide'))}
       ${t('F51 F52 F53', row(b('F51', 'Fit grid'), b('F52', p2('⋯ New bin', 'New bin')), b('F53', 'Snap: off ▾')))}${p2(undo('N05', 'Removed wrench from the bin'))}
 `}
@@ -190,6 +192,7 @@
   }
 
   const PASSES = [pass0, redesign, redesign, redesign];
+  if (P >= 3) document.body.classList.add('p3');
   const names = ["Today's screens", 'Pass 1', 'Pass 2', 'Pass 3'];
   document.body.innerHTML =
     `<nav>${PASSES.map((_, i) => `<a href="?pass=${i}">${names[i]}</a>`).join('')}</nav><h2>${names[P]}</h2>${PASSES[P]()}`;
