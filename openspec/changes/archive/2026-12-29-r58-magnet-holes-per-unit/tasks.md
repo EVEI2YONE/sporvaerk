@@ -26,5 +26,5 @@
 | Geometric identity | symmetric-difference probe on the old vs new 3×5×4 bin | `old−new vol=0.000000000 tris=0`, `new−old vol=0.000000000 tris=0`; both 17004 tris, vol 713336.584824, area 81954.3627, watertight |
 | Live endpoint | `curl -w "%{time_total}" /api/bins/layout` ×3, rebuilt release binary, same fixture | 0.0484–0.0539 s (old binary on the same fixture 0.0615 s) |
 | Response unchanged | headers + STL of the pre-change vs new binary, same request | all `x-sporvaerk-*` headers identical (17364 tris, vol 665183.6851, watertight true, 3x5, inset 2.6000); same 868284-byte, 17364-triangle STL; only a planar-face triangulation edge differs, the solid is the same by the zero symmetric difference above |
-| Gate | `nix flake check --keep-going` | pending |
-| Archive | `nix run .#openspec -- archive r58-magnet-holes-per-unit --yes` | pending |
+| Gate | `nix flake check --keep-going` | `all checks passed!` (test, backend-smoke, openspec-validate) |
+| Archive | `nix run .#openspec -- archive r58-magnet-holes-per-unit --yes` | `Task status: ✓ Complete`, archived as `2026-12-29-r58-magnet-holes-per-unit` (skip_specs, no delta); `validate --all --strict` 13 passed, 0 failed |
