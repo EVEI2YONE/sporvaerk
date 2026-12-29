@@ -425,3 +425,57 @@ export function correctedPreviewUrl(id: number, rev: number): string {
 export function maskPreviewUrl(id: number, rev: number): string {
   return `/api/traces/${id}/mask?rev=${rev}`;
 }
+
+/** The drawer foam cut sheet request: the drawer, the material and which tools to place. */
+export interface FoamBody {
+  drawer_w: number;
+  drawer_h: number;
+  foam_mm?: number;
+  clearance_mm?: number;
+  web_mm?: number;
+  tool_ids?: number[];
+}
+
+/** The manifest of a planned foam sheet (the same fields the legacy manifest.json carried). */
+export interface FoamManifest {
+  drawer: { width: number; height: number };
+  foam_mm: number;
+  clearance_mm: number;
+  web_mm: number;
+  panel: { width: number; height: number };
+  page: { width: number; height: number; panel_y: number; check_strip_mm: number };
+  rulers: { name: string; length_mm: number; major_mm: number; x: number; y: number }[];
+  layers: string[];
+  units: string;
+  pockets: {
+    source: string;
+    index: number;
+    rotation_deg: number;
+    x: number;
+    y: number;
+    bbox: [number, number, number, number];
+    width: number;
+    height: number;
+    area_mm2: number;
+    hole_count: number;
+  }[];
+}
+
+/** Plan a drawer foam cut sheet: the manifest JSON. */
+export function foamSheet(body: FoamBody): Promise<FoamManifest> {
+  return request<FoamManifest>('/api/foam/sheet', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/** The planned sheet as a downloadable URL (a blob) for its DXF or SVG body. */
+export async function foamFile(kind: 'dxf' | 'svg', body: FoamBody): Promise<string> {
+  const res = await fetch(`/api/foam/sheet.${kind}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error((await res.json()).error ?? `sheet.${kind} failed`);
+  return URL.createObjectURL(await res.blob());
+}

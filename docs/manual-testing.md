@@ -293,6 +293,11 @@ move the solid, or an error message that does not say which field was wrong.
 
 ## 7. What is not there yet
 
+- **Added in r70:** the Foam view (home bar "Foam cut sheet") plans a 1:1 drawer foam panel
+  from the tool library and offers a printable SVG (22 mm check strip, 100 mm and 3 in
+  rulers, "PRINT AT 100%") and a millimetre DXF cut file (panel / pocket / label layers).
+  The legacy outline2tray and tray2foam generators are still not ported.
+
 - **The raw photo is not served back.** The Trace step shows the file you just uploaded from the
   browser; the corrected photo comes from `GET /api/traces/{id}/corrected`.
 - **The caliper path scales the photo as-is** — no perspective correction on a measured length,

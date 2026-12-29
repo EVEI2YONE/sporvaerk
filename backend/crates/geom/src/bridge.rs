@@ -102,6 +102,26 @@ pub fn offset_rings(
     Some((out_outer, out_holes))
 }
 
+/// Offset a ring set held as `Point`s (the foam sheet's caller) and return `Point`s.
+pub fn offset_points_outline(
+    outer: &[crate::smooth::Point],
+    holes: &[Vec<crate::smooth::Point>],
+    clearance: f64,
+) -> Option<(Vec<crate::smooth::Point>, Vec<Vec<crate::smooth::Point>>)> {
+    let o: Vec<Vec2> = outer.iter().map(|p| Vec2::new(p.x, p.y)).collect();
+    let h: Vec<Vec<Vec2>> = holes
+        .iter()
+        .filter(|r| r.len() >= 3)
+        .map(|r| r.iter().map(|p| Vec2::new(p.x, p.y)).collect())
+        .collect();
+    let (oo, oh) = offset_rings(&o, &h, clearance)?;
+    let to_pt = |v: &Vec2| crate::smooth::Point { x: v.x, y: v.y };
+    Some((
+        oo.iter().map(to_pt).collect(),
+        oh.iter().map(|r| r.iter().map(to_pt).collect()).collect(),
+    ))
+}
+
 /// Centre a tool's outline in a `grid_x` × `grid_y` bin (layout frame, mm from the bin's
 /// top-left), grow it by the clearance, and attach its depth and profile.
 pub fn pocket_for_tool(tool: &ToolPocket, grid_x: f64, grid_y: f64) -> Option<Pocket> {

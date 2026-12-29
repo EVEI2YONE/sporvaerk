@@ -20,6 +20,10 @@ use sporvaerk_store::{Bin, BinDraft, Station, Store, StoreError, StoredPlacement
 use std::path::{Component, PathBuf};
 use std::sync::{Arc, Mutex};
 
+pub mod foam;
+pub mod foam_api;
+#[cfg(test)]
+mod foam_tests;
 pub mod trace_api;
 
 /// Shared state: the sqlite connection behind a mutex. Queries are short and synchronous, so
@@ -1244,6 +1248,9 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/tools/{id}/bin", post(bin_for_tool))
         .route("/api/bins/nest", post(nest_bin))
         .route("/api/bins/layout", post(layout_bin))
+        .route("/api/foam/sheet", post(foam_api::sheet_manifest))
+        .route("/api/foam/sheet.dxf", post(foam_api::sheet_dxf))
+        .route("/api/foam/sheet.svg", post(foam_api::sheet_svg))
         .route("/api/bins", get(list_bins).post(create_bin))
         .route(
             "/api/bins/{id}",
@@ -4135,5 +4142,147 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(ok.status(), StatusCode::OK, "depth 10 builds");
+    }
+
+    fn rect_outline(w: f64, h: f64) -> serde_json::Value {
+        let (x0, y0) = (-w / 2.0, -h / 2.0);
+        let n = 5.0;
+        let pts = [
+            (x0, y0),
+            (x0 + w, y0),
+            (x0 + w, y0 + h),
+            (x0 + w / 2.0 + n, y0 + h),
+            (x0 + w / 2.0, y0 + h - n),
+            (x0 + w / 2.0 - n, y0 + h),
+            (x0, y0 + h),
+        ];
+        serde_json::json!(
+            pts.iter()
+                .map(|(x, y)| serde_json::json!({ "x": x, "y": y }))
+                .collect::<Vec<_>>()
+        )
+    }
+
+    async fn post_json(
+        app: &axum::Router,
+        uri: &str,
+        body: serde_json::Value,
+    ) -> (StatusCode, Vec<u8>) {
+        let req = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (status, bytes.to_vec())
+    }
+
+    async fn make_tool(app: &axum::Router, name: &str, w: f64, h: f64) -> i64 {
+        let body = serde_json::json!({
+            "name": name,
+            "thickness_mm": 20.0,
+            "outline": rect_outline(w, h),
+            "smoothed": false,
+        });
+        let (status, bytes) = post_json(app, "/api/tools", body).await;
+        assert_eq!(
+            status,
+            StatusCode::CREATED,
+            "{}",
+            String::from_utf8_lossy(&bytes)
+        );
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        v["id"].as_i64().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_foam_sheet_manifest_has_three_pockets() {
+        let app = app();
+        for (n, w, h) in [
+            ("wrench", 100.0, 40.0),
+            ("screwdriver", 180.0, 30.0),
+            ("socket", 60.0, 60.0),
+        ] {
+            make_tool(&app, n, w, h).await;
+        }
+        let (status, bytes) = post_json(
+        &app,
+        "/api/foam/sheet",
+        serde_json::json!({ "drawer_w": 500.0, "drawer_h": 400.0, "foam_mm": 30.0, "clearance_mm": 0.4, "web_mm": 5.0 }),
+    )
+    .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "{}",
+            String::from_utf8_lossy(&bytes)
+        );
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["pockets"].as_array().unwrap().len(), 3);
+        assert_eq!(v["page"]["height"], 422.0);
+        assert_eq!(v["rulers"][0]["length_mm"], 100.0);
+    }
+
+    #[tokio::test]
+    async fn the_foam_dxf_is_returned_as_a_file() {
+        let app = app();
+        make_tool(&app, "wrench", 100.0, 40.0).await;
+        let (status, bytes) = post_json(
+            &app,
+            "/api/foam/sheet.dxf",
+            serde_json::json!({ "drawer_w": 500.0, "drawer_h": 400.0 }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let s = String::from_utf8_lossy(&bytes);
+        assert!(s.contains("LWPOLYLINE\n8\npanel"), "{s}");
+        assert!(s.contains("EOF"));
+    }
+
+    #[tokio::test]
+    async fn the_foam_svg_has_the_check_strip() {
+        let app = app();
+        make_tool(&app, "wrench", 100.0, 40.0).await;
+        let (status, bytes) = post_json(
+            &app,
+            "/api/foam/sheet.svg",
+            serde_json::json!({ "drawer_w": 500.0, "drawer_h": 400.0 }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let s = String::from_utf8_lossy(&bytes);
+        assert!(s.contains("PRINT AT 100%"));
+        assert!(s.contains("ruler-100mm"));
+    }
+
+    #[tokio::test]
+    async fn an_oversized_tool_is_a_409_naming_it() {
+        let app = app();
+        make_tool(&app, "hammer", 600.0, 50.0).await;
+        let (status, bytes) = post_json(
+            &app,
+            "/api/foam/sheet",
+            serde_json::json!({ "drawer_w": 500.0, "drawer_h": 400.0 }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        let s = String::from_utf8_lossy(&bytes);
+        assert!(s.contains("hammer"), "{s}");
+    }
+
+    #[tokio::test]
+    async fn a_foam_sheet_with_no_tools_is_a_409() {
+        let app = app();
+        let (status, bytes) = post_json(
+            &app,
+            "/api/foam/sheet",
+            serde_json::json!({ "drawer_w": 500.0, "drawer_h": 400.0 }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(String::from_utf8_lossy(&bytes).contains("no traced tools"));
     }
 }

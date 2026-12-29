@@ -11,6 +11,7 @@
     busy,
     error,
     hasTrace = false,
+    onfoam,
     onfile,
     onopen,
     ontrash,
@@ -27,6 +28,8 @@
     error: string | null;
     /** A photo in play is still on the trace workbench: offer the way back to it. */
     hasTrace?: boolean;
+    /** A way into the drawer foam cut sheet (only offered when there are tools to place). */
+    onfoam?: () => void;
     onfile: (file: File) => void;
     onopen: (id: number) => void;
     ontrash?: (id: number) => void;
@@ -99,8 +102,13 @@
       <span class="name">sporvaerk</span>
       <span class="tag">tool storage pipeline</span>
     </div>
+    <span class="grow"></span>
+    {#if tools.length > 0 && onfoam}
+      <button type="button" class="resume" onclick={onfoam} data-testid="open-foam">
+        Foam cut sheet
+      </button>
+    {/if}
     {#if hasTrace && onresume}
-      <span class="grow"></span>
       <button type="button" class="resume" onclick={onresume} data-testid="resume-trace">
         ← Return to the trace in play
       </button>

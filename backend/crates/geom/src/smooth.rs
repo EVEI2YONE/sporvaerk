@@ -9,7 +9,7 @@
 
 use manifold_rust::cross_section::CrossSection;
 use manifold_rust::linalg::Vec2;
-use sporvaerk_core::Point;
+pub use sporvaerk_core::Point;
 
 pub use sporvaerk_core::smooth::{
     CHAIKIN_CORNER_SPAN_MM, CHAIKIN_ITERATIONS, CLEAN_TOLERANCE_MM, DEFAULT_SMOOTH_LEVEL,

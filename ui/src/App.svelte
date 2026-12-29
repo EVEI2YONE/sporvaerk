@@ -32,6 +32,7 @@
   import HomeStep from './components/HomeStep.svelte';
   import TraceStep from './components/TraceStep.svelte';
   import BinStep from './components/BinStep.svelte';
+  import FoamStep from './components/FoamStep.svelte';
   import {
     backFrom,
     backLabel,
@@ -43,7 +44,7 @@
   } from './lib/nav';
 
   /** The single page's three views: the library, the trace workbench, the bin. */
-  type Step = 'home' | 'trace' | 'bin';
+  type Step = 'home' | 'trace' | 'bin' | 'foam';
 
   let tools = $state<Tool[]>([]);
   /** The tools waiting in the trash: hidden from the library, restorable until emptied. */
@@ -393,6 +394,7 @@
     {onemptied}
     {onrename}
     onresume={() => navigate('trace')}
+    onfoam={() => navigate('foam')}
   />
 {:else}
   <header>
@@ -429,7 +431,9 @@
 
   <main class={step === 'bin' ? 'with-drawer' : ''}>
     <div class="stack">
-      {#if step === 'trace'}
+      {#if step === 'foam'}
+        <FoamStep {tools} {busy} />
+      {:else if step === 'trace'}
         <TraceStep
           {uploaded}
           {session}
