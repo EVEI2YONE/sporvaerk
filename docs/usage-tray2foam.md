@@ -1,5 +1,11 @@
 # tray2foam — rebuild a Gridfinity tray as a shadow-foam cut sheet
 
+> **Branch: legacy (main).** This page documents the Python/TypeScript pipeline that
+> shipped M1-M63 on `main`; `tray2foam` is not a flake output on `rust-foundation` (apps:
+> `openspec`, `serve`, `sporvaerk`; packages: `backend`, `ui`, `models`, `demo-seed`).
+> Kept on this branch as the requirement and evidence record; the Rust rewrite re-specifies
+> each capability in `openspec/specs/`.
+
 `tray2foam` takes the output directory of `outline2tray` (a SolidCraft Gridfinity bin with the
 traced pockets) and writes the same thing as **shadow foam**: a 1:1 cut sheet whose panel is
 the bin's outer footprint and whose pockets are the bin's pockets at the bin's positions, to

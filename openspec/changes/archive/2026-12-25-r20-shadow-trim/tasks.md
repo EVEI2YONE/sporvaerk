@@ -7,7 +7,7 @@
   as the outline-only wrapper; the API's mask PNG is built from the trimmed mask.
 - [x] 1.3 Live check on the user's photo: trace with `isnet` and `birefnet`, read the served
   mask PNG, measure shadow share / precision / recall.
-- [ ] 1.4 `nix flake check --keep-going` green; OpenSpec change archived.
+- [x] 1.4 `nix flake check --keep-going` green; OpenSpec change archived.
 
 ## Evidence
 
@@ -21,3 +21,4 @@
 | Precision / recall vs the rubber-hue proxy | same | 0.695 -> 0.758 / 0.720 -> 0.719 (unchanged) |
 | Tool-hue pixels removed | removed px whose b/g < 0.91 | 0.18 % of the tool-hue pixels |
 | Right edge pull-in | mask right edge, raw vs trimmed, rows y=1000..2300 | 0.0-3.4 mm, left edge unchanged |
+| Gate + archive | `nix flake check --keep-going`; `openspec archive r20-shadow-trim` | green; archived (receipt commit 8813cac); the row was left open in that record and is ticked here |

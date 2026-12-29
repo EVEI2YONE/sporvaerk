@@ -300,4 +300,6 @@ move the solid, or an error message that does not say which field was wrong.
 - **No touch pinch-zoom** on the photo: the wheel and the buttons zoom, a one-finger drag pans.
 - **Partial bins, inserts, text labels, half-grid bases** and the foam/tray outputs from the
   legacy pipeline are not ported.
-- The UI exposes no finger-hole or channel editor yet: those are API-only for now.
+- The finger-hole editor adds a notch and edits a hole's radius, width or height; it has no
+  depth-per-hole field yet, and a channel cannot be dragged on the 2D plane (a channel row
+  edits its shape and size through the Board group; the API clamps its centre).

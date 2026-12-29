@@ -1,5 +1,11 @@
 # Running Tracefinity with sporvaerk
 
+> **Branch: legacy (main).** This page documents the Python/TypeScript pipeline that
+> shipped M1-M63 on `main`; `tracefinity` is not a flake output on `rust-foundation` (apps:
+> `openspec`, `serve`, `sporvaerk`; packages: `backend`, `ui`, `models`, `demo-seed`).
+> Kept on this branch as the requirement and evidence record; the Rust rewrite re-specifies
+> each capability in `openspec/specs/`.
+
 Tracefinity turns a top-down photo of tools on calibration paper into traced outlines, a tool
 library, and Gridfinity bins. This flake builds it from source at tag `0.12.0` and runs it on
 loopback from the WSL2 NixOS guest. The program is presented as **sporvaerk**: the HTML title,

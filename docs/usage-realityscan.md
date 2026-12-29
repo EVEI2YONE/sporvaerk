@@ -1,5 +1,11 @@
 # RealityScan scan handoff (Windows → guest)
 
+> **Branch: legacy (main).** This page documents the Python/TypeScript pipeline that
+> shipped M1-M63 on `main`; `mesh-check / realityscan-export.cmd` is not a flake output on `rust-foundation` (apps:
+> `openspec`, `serve`, `sporvaerk`; packages: `backend`, `ui`, `models`, `demo-seed`).
+> Kept on this branch as the requirement and evidence record; the Rust rewrite re-specifies
+> each capability in `openspec/specs/`.
+
 Complex tools are scanned by RealityScan on the Windows host (the guest has no supported GPU
 path for it). This flake owns the boundary: the folder contract, the Windows batch that drives
 the headless CLI, and the guest-side `mesh-check`.

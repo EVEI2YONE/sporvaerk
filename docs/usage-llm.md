@@ -1,5 +1,11 @@
 # Local LLM endpoint (RX 9070 XT, Windows host — Route B, optional spare)
 
+> **Branch: legacy (main).** This page documents the Python/TypeScript pipeline that
+> shipped M1-M63 on `main`; `llm-check` is not a flake output on `rust-foundation` (apps:
+> `openspec`, `serve`, `sporvaerk`; packages: `backend`, `ui`, `models`, `demo-seed`).
+> Kept on this branch as the requirement and evidence record; the Rust rewrite re-specifies
+> each capability in `openspec/specs/`.
+
 **Status: not used by the pipeline (owner decision 2026-12-20).** Tracefinity's bundled
 models trace masks but cannot name tools; upstream's optional naming wants an external
 vision LLM. Running a 3.4 GB vision-LLM server just to label polygons is not wanted: tool

@@ -1,5 +1,11 @@
 # SolidCraft CLI (headless CAD + MCP)
 
+> **Branch: legacy (main).** This page documents the Python/TypeScript pipeline that
+> shipped M1-M63 on `main`; `solidcraft-cli` is not a flake output on `rust-foundation` (apps:
+> `openspec`, `serve`, `sporvaerk`; packages: `backend`, `ui`, `models`, `demo-seed`).
+> Kept on this branch as the requirement and evidence record; the Rust rewrite re-specifies
+> each capability in `openspec/specs/`.
+
 SolidCraft is a parametric 3D CAD app and its command-line twin. The flake packages the
 **CLI only**: `packages.solidcraft-cli` / `apps.solidcraft-cli`, version **0.68.0**.
 

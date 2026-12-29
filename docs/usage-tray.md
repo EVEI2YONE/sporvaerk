@@ -1,5 +1,11 @@
 # outline2tray — outlines into a SolidCraft Gridfinity bin with pockets
 
+> **Branch: legacy (main).** This page documents the Python/TypeScript pipeline that
+> shipped M1-M63 on `main`; `outline2tray` is not a flake output on `rust-foundation` (apps:
+> `openspec`, `serve`, `sporvaerk`; packages: `backend`, `ui`, `models`, `demo-seed`).
+> Kept on this branch as the requirement and evidence record; the Rust rewrite re-specifies
+> each capability in `openspec/specs/`.
+
 `outline2tray` turns Tracefinity tool outlines into a printable, editable tray: a **Gridfinity
 bin** built by the pinned SolidCraft Gridfinity plugin (`tharje/gridfinity-solidcraft` 1.7.6,
 `inside` = Solid (for custom cutouts)) with every traced outline, buffered by a fit clearance,

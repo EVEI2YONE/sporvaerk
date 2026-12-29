@@ -1,5 +1,11 @@
 # layout — drawer layout planner
 
+> **Branch: legacy (main).** This page documents the Python/TypeScript pipeline that
+> shipped M1-M63 on `main`; `layout` is not a flake output on `rust-foundation` (apps:
+> `openspec`, `serve`, `sporvaerk`; packages: `backend`, `ui`, `models`, `demo-seed`).
+> Kept on this branch as the requirement and evidence record; the Rust rewrite re-specifies
+> each capability in `openspec/specs/`.
+
 `layout` plans one measured drawer: a Gridfinity bin band along the top edge, and one foam
 panel below it holding every remaining tool as a pocket. It reads the tool library Tracefinity
 wrote (`<data-dir>/storage/<user>/tools.json`; tool points are already millimetres centred on

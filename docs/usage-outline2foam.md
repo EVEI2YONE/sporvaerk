@@ -1,5 +1,11 @@
 # outline2foam — outlines to a drawer foam cut sheet
 
+> **Branch: legacy (main).** This page documents the Python/TypeScript pipeline that
+> shipped M1-M63 on `main`; `outline2foam` is not a flake output on `rust-foundation` (apps:
+> `openspec`, `serve`, `sporvaerk`; packages: `backend`, `ui`, `models`, `demo-seed`).
+> Kept on this branch as the requirement and evidence record; the Rust rewrite re-specifies
+> each capability in `openspec/specs/`.
+
 `outline2foam` places traced tool outlines on a 1:1 sheet for a measured drawer and writes
 the sheet as DXF (for a cutter) and SVG (for a printer or a look on screen). It reads the
 SVG Tracefinity exports from its tool library (`GET /api/files/tools/<id>/tool.svg`, units mm).

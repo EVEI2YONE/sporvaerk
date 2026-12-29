@@ -4,6 +4,11 @@ One pipeline, two machines. Everything that needs Linux, Nix or a loopback servi
 the WSL2 NixOS guest; the two programs that cannot be packaged there run on Windows and
 exchange files with the guest.
 
+> **Scope of the current releases (D32):** RealityScan and the scan handoff are out of scope;
+the diagram below shows the whole target architecture, including components that are not in
+the Rust release branch (`outline2foam`, `outline2tray`, `tray2foam`, `layout`, `solidcraft-cli`,
+`outline2bin` closed unbuilt, the local LLM) and the legacy tool it leaves behind.
+
 ```mermaid
 graph LR
   subgraph Windows["Windows 11 host (RX 9070 XT)"]

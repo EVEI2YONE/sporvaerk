@@ -17,6 +17,9 @@
   0.29 s, `calculateNormalModel` -> 0x5051 "You need to select a component"), so no mesh exists
   yet; 30–60 overlapping photos around the tool are needed. The change stays open until this
   row is ticked.
+  **Closed out of scope (owner, 2026-12-29, D32/D33):** archived unmerged with `--skip-specs`.
+  The row stays unticked - no real scan exists - and the scan-handoff spec delta is not
+  merged into `openspec/specs/`; this record is the evidence receipt only.
 
 ## Evidence
 
@@ -31,3 +34,5 @@
 | RealityScan CLI | `RealityScan.exe -silent -stdConsole -newScene -quit` | exit `-2147024809` (0x80070057) with no command executed; without them the chain runs |
 | Photos cannot align | `RealityScan.exe -headless -newScene -addFolder <photos> -align -quit` (five Bahco catalogue shots) | features 1462–7357 per image, `Reconstruction completed in 0.29 seconds`, no component; `calculateNormalModel` fails `0x5051` |
 | Real scan | RealityScan headless on an overlapping photo set | **open** — needs ~30–60 photos around the tool with a scale reference |
+
+| Archive (out of scope) | `nix run .#openspec -- archive m7a-scan-handoff --yes --skip-specs` | archived as `2026-12-29-m7a-scan-handoff`; 1 incomplete task (1.6) kept unticked; no spec merged (D32) |

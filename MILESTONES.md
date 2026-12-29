@@ -236,7 +236,8 @@ its measurements; a scale bar or typed distance is recorded in the folder's `met
 **Parked (owner, 2026-12-20):** RealityScan work is paused while the Tracefinity +
 SolidCraft combination is built; task 1.6 (one real scan) stays blocked (D17).
 **Out of scope (owner, 2026-12-29):** RealityScan and everything related to it are out of
-scope for the current releases (R1-R11); M7a stays unarchived with task 1.6 blocked (D32).
+scope for the current releases (R1-R11); the change is archived unmerged (`--skip-specs`) with
+task 1.6 blocked and its spec delta not merged (D32, D33).
 
 **Status (M7a, software done 2026-12-20; acceptance blocked on photos):**
 `packages.mesh-check` / `apps.mesh-check` (`checks.unit-meshcheck`),
