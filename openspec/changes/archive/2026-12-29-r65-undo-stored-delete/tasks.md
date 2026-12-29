@@ -19,5 +19,5 @@
 | Browser proof (undo) | **Undo** | board returns: `332,220.1 mm³, 9788 triangles in a 2x4 grid`, 1 placed, Redo enabled; `/api/bins` shows the re-created row (id 7, 2×4, tool 4) |
 | Browser proof (redo) | **Redo** | board empty again, 0 placed, no `bin-info` |
 | Recovery note | New bin on the WSL dev db deleted row 3 (2×5, tools 4+5) | re-created through `POST /api/bins` as id 8 with the captured JSON; ids now 4, 7, 8 |
-| Gate | `nix flake check --keep-going` | pending |
-| Archive | `nix run .#openspec -- archive r65-undo-stored-delete --yes` | pending |
+| Gate | `nix flake check --keep-going` | `all checks passed!` |
+| Archive | `nix run .#openspec -- archive r65-undo-stored-delete --yes` | archived as `2026-12-29-r65-undo-stored-delete`; +1 added, ~0 modified |
