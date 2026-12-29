@@ -1,24 +1,19 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { setThicknessProfile, type Tool } from '../lib/api';
   import { formatDepths, parseAxis, parseStations } from '../lib/stations';
 
   let { tool, onupdated }: { tool: Tool; onupdated: (tool: Tool) => void } = $props();
 
-  let stationsText = $state('');
-  let step = $state('0.1');
-  let axis = $state('0');
+  // Seeded once: the parent re-creates this form for another tool ({#key}), and seeding on
+  // every change of `tool` wiped the depths the save had just answered.
+  let stationsText = $state(untrack(() => tool.stations.map((s) => `${s.u} ${s.thickness_mm}`).join('\n')));
+  let step = $state(untrack(() => String(tool.profile_step_mm ?? 0.1)));
+  let axis = $state(untrack(() => String(tool.profile_axis_deg ?? 0)));
   let error = $state<string | null>(null);
   let depths = $state<string | null>(null);
   let busy = $state(false);
 
-  // When a different tool is selected, show its stored stations and clear the last result.
-  $effect(() => {
-    stationsText = tool.stations.map((s) => `${s.u} ${s.thickness_mm}`).join('\n');
-    axis = String(tool.profile_axis_deg ?? 0);
-    step = String(tool.profile_step_mm ?? 0.1);
-    depths = null;
-    error = null;
-  });
 
   async function save(event: SubmitEvent) {
     event.preventDefault();

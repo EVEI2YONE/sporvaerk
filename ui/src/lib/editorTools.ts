@@ -36,7 +36,7 @@ export const EDITOR_TOOL_GROUPS: EditorTool[][] = [
     { id: 'redo', label: 'Redo', icon: 'redo', chord: chordOf('redo'), testId: 'edit-redo', shortcutId: 'redo', iconOnly: true },
   ],
   [
-    { id: 'reset', label: 'Reset', icon: 'reset', chord: [], testId: 'edit-reset' },
+    { id: 'reset', label: 'Back to traced', icon: 'reset', chord: [], testId: 'edit-reset' },
     { id: 'keys', label: 'Keys', icon: 'help', chord: chordOf('shortcuts'), testId: 'edit-keys', shortcutId: 'shortcuts' },
   ],
 ];

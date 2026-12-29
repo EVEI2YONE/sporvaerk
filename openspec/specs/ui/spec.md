@@ -626,7 +626,7 @@ pixels, the moment a traced ring is shown: there is no Edit toggle and no Save c
 
 The editor's controls MUST be a dock centred over the canvas: one row of buttons, each with an
 icon, a label and its key badge visible without hovering, grouped modes / history / utility and
-the active one lit. It MUST offer Edit, Remove point, Undo, Redo, Reset and ? (Keys), with Edit
+the active one lit. It MUST offer Edit, Remove point, Undo, Redo, Back to traced and ? (Keys), with Edit
 the default mode, and refuse removal below `MIN_OUTLINE_POINTS`.
 
 #### Scenario: The dock is one centred row with every key visible
@@ -881,13 +881,15 @@ dropped.
 
 ### Requirement: New bin discards the board
 
-**New bin** MUST delete the stored row, clear the placements and the mesh and show the
-placeholder. With no stored row it MUST only clear the board.
+**New bin** MUST ask before it deletes a stored row, then clear the placements and the mesh and
+show the placeholder. With no stored row it MUST only clear the board. Removing the last tool of
+a stored bin MUST ask the same way.
 
 #### Scenario: New bin deletes the stored bin
 
 - **WHEN** the user presses New bin on a saved board
-- **THEN** `DELETE /api/bins/{id}` is made, the board is empty and the placeholder is shown
+- **THEN** the app asks; on yes `DELETE /api/bins/{id}` is made, the board is empty and the
+  placeholder is shown
 
 ### Requirement: One press edits: a point moves, the ring inserts
 
@@ -1082,3 +1084,33 @@ rename MUST leave the old name showing and report the error.
 
 - **WHEN** a tool is renamed from its card and then opened
 - **THEN** the card and the bin step's tool list both name it by the new name, with no reload
+
+### Requirement: Nothing is lost without asking
+
+With hand-edited points on the workbench, anything that redraws the outline (smoothing,
+symmetry, a new trace, scale or photo) MUST ask first and change nothing on no. **Back to
+traced** MUST restore the ring as it was before the first edit, as an undoable edit. The caliper
+length MUST start empty. Generate bin MUST stay disabled while the tool is being made, and a
+failure MUST be shown on the view the user is on. Download STL MUST NOT be offered while the bin
+on screen is older than its inputs.
+
+#### Scenario: Smoothing after an edit
+
+- **WHEN** a point was removed and the smoothing slider is moved, and the user answers no
+- **THEN** the edited ring and the slider's old value are kept
+
+#### Scenario: A double click makes one tool
+
+- **WHEN** Generate bin is clicked twice at once
+- **THEN** one tool is stored
+
+### Requirement: A saved tool's outline is edited on a canvas
+
+The bin view's **Edit the outline** section MUST draw the saved ring with draggable points and
+midpoint dots, remove a point on double-click or Delete, and write the result into the points box,
+so **Save outline** stores what is drawn and the bin is rebuilt.
+
+#### Scenario: A dragged point is saved
+
+- **WHEN** a point is dragged and Save outline is pressed
+- **THEN** the tool's stored outline holds the new point and the solid on screen is rebuilt

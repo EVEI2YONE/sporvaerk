@@ -33,6 +33,8 @@
   } = $props();
 
   let over = $state(false);
+  // Why the last dropped file was not uploaded.
+  let refused = $state<string | null>(null);
   let inputEl = $state<HTMLInputElement | undefined>();
   let query = $state('');
   let sort = $state<'recent' | 'name'>('recent');
@@ -53,6 +55,7 @@
   function pick(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
+    refused = null;
     if (file) onfile(file);
     input.value = '';
   }
@@ -83,12 +86,15 @@
     event.preventDefault();
     over = false;
     const file = event.dataTransfer?.files?.[0];
-    if (file && file.type.startsWith('image/')) onfile(file);
+    if (!file) return;
+    refused = file.type.startsWith('image/') ? null : `${file.name} is not a picture.`;
+    if (!refused) onfile(file);
   }
 </script>
 
 <div class="home">
   <main class="inner">
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (the button inside is the keyboard way in) -->
     <section
       class="uploader {over ? 'over' : ''} {busy ? 'busy' : ''}"
       aria-label="Upload a photo"
@@ -98,6 +104,9 @@
       }}
       ondragleave={() => (over = false)}
       ondrop={drop}
+      onclick={(e) => {
+        if (!busy && e.target !== inputEl) inputEl?.click();
+      }}
       data-testid="photo-drop"
     >
       <input
@@ -154,7 +163,6 @@
           <button
             type="button"
             class="primary big"
-            onclick={() => inputEl?.click()}
             disabled={busy}
             data-testid="upload-button"
           >
@@ -162,8 +170,8 @@
           </button>
         </div>
 
-        {#if error}
-          <p class="error" role="alert">{error}</p>
+        {#if refused ?? error}
+          <p class="error" role="alert">{refused ?? error}</p>
         {/if}
       </div>
     </section>

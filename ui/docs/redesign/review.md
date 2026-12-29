@@ -159,3 +159,24 @@ Review of it:
 - A thickness silently replaces Cutout depth for that tool, so the Bin step now says so.
 - At 420 px wide the page scrolls sideways by 140 px (pass 3).
 - R1–R7 and R19 are all still there: pass 2.
+
+### Pass 2 in the app
+
+Built: a question before anything redraws over your point edits (R1); "Back to traced" restores
+the first ring and can be undone (R7); Generate locks while working (R2); a failed tool or bin
+says so where you are, with "Try again" (R3); caliper length starts empty (R4); the bin rebuilds
+after a profile or outline save and Download waits (R5); New bin and removing the last tool ask
+first (R6); a canvas to edit a saved tool's outline (R14); the whole upload card opens the picker
+and a non-picture is named (R15); "Pocket depths" stays on screen (R19).
+
+Not as drawn: the browser's own yes/no question stands in for the drawn inline warning and for
+Undo after "New bin" (N05). Trash already restores, so it got no Undo.
+
+Checked: 0 type errors, 178 unit tests pass, all 62 base features present or replaced. Each fix
+above was driven in the running app (a refused and an accepted redraw, a double click, a forced
+500 on each request, a dragged and saved point). The first drag test found the new canvas lost
+the pointer outside its edge; fixed before this commit.
+
+Review of it (pass 3): the words are still the developer's ("Height units", "chamfer", "BiRefNet
+V2", mm³ and triangles); no way to set the fit gap; the dim text and white-on-blue buttons are
+3:1; at phone width the page scrolls sideways.

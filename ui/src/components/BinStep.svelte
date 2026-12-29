@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import {
     createBin,
     deleteBin,
@@ -39,6 +39,7 @@
   import { cleanName, shouldRename } from '../lib/home';
   import BinViewer from './BinViewer.svelte';
   import LayoutPlane from './LayoutPlane.svelte';
+  import OutlinePad from './OutlinePad.svelte';
 
   let {
     tool,
@@ -73,6 +74,8 @@
   let snapStep = $state(0);
   /** An arrow-key burst coalesces into one request (trailing debounce). */
   let nudgeTimer: ReturnType<typeof setTimeout> | null = null;
+  // True from a change until its request starts, so Download never offers the old solid.
+  let waiting = $state(false);
 
   /** The stored bin this board is (null until the first change is written) and its write state. */
   let savedBinId = $state<number | null>(null);
@@ -247,7 +250,11 @@
   let shownId: number | null | undefined = undefined;
   $effect(() => {
     const id = tool?.id ?? null;
-    if (id === shownId) return;
+    if (id === shownId) {
+      // the same tool saved again (outline or depth profile): the solid on screen is stale
+      if (tool) untrack(() => void request('keep', false));
+      return;
+    }
     shownId = id;
     outlineText = tool && tool.outline.length > 0 ? JSON.stringify(tool.outline) : '';
     error = null;
@@ -313,6 +320,7 @@
       clearTimeout(nudgeTimer);
       nudgeTimer = null;
     }
+    waiting = false;
   }
 
   onDestroy(flushNudge);
@@ -328,8 +336,10 @@
   /** Post the board once a burst of arrow nudges or bin option edits settles. */
   function settle() {
     if (nudgeTimer) clearTimeout(nudgeTimer);
+    waiting = true;
     nudgeTimer = setTimeout(() => {
       nudgeTimer = null;
+      waiting = false;
       void request('keep');
     }, 300);
   }
@@ -351,6 +361,7 @@
 
   /** Take a tool off the board; the last one deletes the stored bin and clears the view. */
   async function removePlaced(toolId: number) {
+    if (placements.length === 1 && savedBinId !== null && !confirm('Remove the last tool? This deletes the saved bin.')) return;
     flushNudge();
     placements = removePlacement(placements, toolId);
     if (placements.length === 0) {
@@ -379,6 +390,7 @@
 
   /** Discard the board: delete its stored row, if any, and clear the view. */
   async function newBin() {
+    if (savedBinId !== null && !confirm('Delete this saved bin and start a new one?')) return;
     flushNudge();
     if (saveTimer) {
       clearTimeout(saveTimer);
@@ -531,7 +543,12 @@
     </div>
 
     {#if error}
-      <p class="error" role="alert">{error}</p>
+      <p class="error" role="alert">
+        {error}
+        {#if placements.length > 0}
+          <button type="button" onclick={() => request('keep')} data-testid="retry-bin">Try again</button>
+        {/if}
+      </p>
     {/if}
 
     {#if binResult}
@@ -539,7 +556,11 @@
         {formatBinInfo(binResult.volume, binResult.triangles, binResult.grid)}
         {#if !binResult.watertight}· not watertight{/if}
       </p>
-      <a class="download" href={binResult.url} download="bin.stl" data-testid="download-stl">Download STL</a>
+      {#if generating || waiting}
+        <p class="muted" role="status" data-testid="updating">Updating the bin…</p>
+      {:else if !error}
+        <a class="download" href={binResult.url} download="bin.stl" data-testid="download-stl">Download STL</a>
+      {/if}
     {/if}
 
     <div class="split">
@@ -566,7 +587,8 @@
     </div>
 
     <details class="outline-edit">
-      <summary>Edit the outline points</summary>
+      <summary>Edit the outline</summary>
+      <OutlinePad bind:text={outlineText} frame={tool.outline} />
       <form onsubmit={saveOutline}>
         <label for="outline">
           Points in millimetres, centred on the tool — JSON or one "x y" per line

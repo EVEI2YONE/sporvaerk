@@ -141,7 +141,7 @@
   let corners = $state<Point[]>([]);
   let refStart = $state<Point | null>(null);
   let refEnd = $state<Point | null>(null);
-  let refLength = $state('100');
+  let refLength = $state('');
 
   // What the next tool is called and how thick it is; both optional.
   let name = $state('');
@@ -177,6 +177,8 @@
   // Undo/redo over the ring: null until the first edit, then a history whose entries are
   // rings (one entry per finished drag, add, removal or nudge).
   let editHistory = $state<History<Point[]> | null>(null);
+  // The ring before the first edit; saves replace the traced one, so it is kept here.
+  let tracedRing: Point[] = [];
   // The ring being dragged, shown while the drag runs before it lands in the history.
   let dragPoints = $state<Point[] | null>(null);
   // What the pointer is over right now, so the cursor can say what a press would do.
@@ -250,6 +252,7 @@
     sliderBusy = true;
     try {
       await onsmooth(value);
+      sliderLevel = level; // a refused redraw puts the slider back
     } finally {
       sliderBusy = false;
     }
@@ -292,6 +295,7 @@
     zoomResult = { ...IDENTITY };
     name = '';
     thickness = '';
+    refLength = '';
   });
 
   // What the backend said the scale is: shown, never recomputed locally.
@@ -647,6 +651,7 @@
   }
 
   function applyEdit(next: Point[]) {
+    if (!editHistory) tracedRing = ringBase;
     editHistory = record(editHistory ?? startHistory(ringBase), next);
     dragPoints = null;
     editError = null;
@@ -685,14 +690,11 @@
     queueSave(current(h));
   }
 
-  /** Reset discards the unsaved edits: the ring returns to the last stored ring. */
+  /** Back to the ring as traced, saved like any other edit (so Undo can take it back). */
   function resetEdit() {
-    cancelSave();
-    editHistory = null;
-    dragPoints = null;
+    if (!editHistory) return;
     selected = null;
-    editError = null;
-    saveState = 'idle';
+    applyEdit(tracedRing);
   }
 
   function removeAt(index: number) {
@@ -1203,7 +1205,7 @@
                 <p class="small" role="status" data-testid="no-paper">No paper found. Mark a length you know.</p>
               {/if}
               <label for="ref-length">Measured length (mm)</label>
-              <input id="ref-length" bind:value={refLength} inputmode="decimal" data-testid="ref-length" />
+              <input id="ref-length" bind:value={refLength} inputmode="decimal" placeholder="type what you measured" data-testid="ref-length" />
               <p class="muted small">Drag the two handles onto the ends of the part you measured with a caliper.</p>
               <p class="span" data-testid="ref-span">
                 {#if refSpan !== null}
@@ -1212,7 +1214,7 @@
                   no span yet
                 {/if}
               </p>
-              <button class="cta-primary" onclick={applyReference} disabled={busy || tracing || !refStart || !refEnd} data-testid="apply-reference">
+              <button class="cta-primary" onclick={applyReference} disabled={busy || tracing || !refStart || !refEnd || !(Number(refLength) > 0)} data-testid="apply-reference">
                 {tracing ? 'Scaling & tracing…' : 'Find the outline →'}
               </button>
             {/if}
@@ -1260,9 +1262,6 @@
                 {#if traceMs !== null}· {formatSeconds(traceMs)}{/if}
               </p>
             {/if}
-            {#if error}
-              <p class="error" role="alert">{error}</p>
-            {/if}
           </div>
         </details>
 
@@ -1303,7 +1302,10 @@
                   type="checkbox"
                   checked={symmetrize}
                   disabled={smoothing}
-                  onchange={(e) => onsymmetry(e.currentTarget.checked)}
+                  onchange={(e) => {
+                    onsymmetry(e.currentTarget.checked);
+                    e.currentTarget.checked = symmetrize;
+                  }}
                   data-testid="symmetrize"
                 /> enforce symmetry
                 {#if symmetrize && chosenSymmetry}
@@ -1350,6 +1352,10 @@
         </details>
         {/if}
 
+        {#if error}
+          <p class="error" role="alert">{error}</p>
+        {/if}
+
         {#if showResult && pickedOutline && row}
           <div class="naming">
             <label>Name <input bind:value={name} placeholder="tool name (optional)" data-testid="tool-name" /></label>
@@ -1357,8 +1363,8 @@
               <input bind:value={thickness} inputmode="decimal" data-testid="tool-thickness" /></label>
           </div>
           <div class="action-row" data-testid="outline-actions">
-            <button class="cta-primary" onclick={generateNow} disabled={editBusy} data-testid="to-bin">
-              {editBusy ? 'Working…' : 'Generate bin →'}
+            <button class="cta-primary" onclick={generateNow} disabled={editBusy || busy} data-testid="to-bin">
+              {editBusy ? 'Working…' : busy ? 'Making the bin…' : 'Generate bin →'}
             </button>
           </div>
         {/if}

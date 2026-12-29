@@ -68,6 +68,14 @@
   let photoError = $state<string | null>(null);
   let traceError = $state<string | null>(null);
 
+  // Hand-edited points live only in this trace: whatever redraws the outline drops them.
+  let handEdited = false;
+  function keepEdits(): boolean {
+    if (handEdited && !confirm('This redraws the outline and drops your point edits. Go ahead?')) return true;
+    handEdited = false;
+    return false;
+  }
+
   let selected = $derived(tools.find((t) => t.id === selectedId) ?? null);
   const bar = $derived(
     steps({
@@ -176,6 +184,7 @@
    * measure) on that step.
    */
   async function onfile(file: File) {
+    if (keepEdits()) return;
     busy = true;
     photoError = null;
     traceError = null;
@@ -223,7 +232,7 @@
   }
 
   async function onsheet(corners: [number, number][], paper: string) {
-    if (!session) return;
+    if (!session || keepEdits()) return;
     busy = true;
     traceError = null;
     try {
@@ -243,7 +252,7 @@
   }
 
   async function onreference(start: [number, number], end: [number, number], lengthMm: number) {
-    if (!session) return;
+    if (!session || keepEdits()) return;
     busy = true;
     traceError = null;
     try {
@@ -262,12 +271,12 @@
   }
 
   async function ontrace(modelId: string) {
-    if (!session) return;
+    if (!session || keepEdits()) return;
     await runTrace(session.id, modelId);
   }
 
   async function onsmooth(level: number, sym: boolean = symmetrize) {
-    if (!session || !traced) return;
+    if (!session || !traced || keepEdits()) return;
     smoothing = true;
     traceError = null;
     try {
@@ -285,6 +294,7 @@
   }
 
   async function onsymmetry(on: boolean) {
+    if (keepEdits()) return;
     symmetrize = on;
     await onsmooth(smoothLevel, on);
   }
@@ -310,6 +320,7 @@
         ),
       };
       session = { ...session, outline: saved.outline };
+      handEdited = true;
       return true;
     } catch (e) {
       traceError = e instanceof Error ? e.message : String(e);
@@ -320,7 +331,7 @@
   /** The workbench's one primary button: store the traced ring under the typed name, else
    *  "tool N", build its bin and open the bin view on the result. */
   async function generateFromTrace(name: string, thicknessMm: number | null) {
-    if (!traced || picked === null) return;
+    if (busy || !traced || picked === null) return;
     const outline = traced.outlines[picked];
     if (!outline) return;
     await createFromOutline(cleanName(name) || nextToolName(tools), thicknessMm, outline);
@@ -328,21 +339,21 @@
 
   async function createFromOutline(name: string, thicknessMm: number | null, outline: TracedOutline) {
     busy = true;
-    photoError = null;
+    traceError = null;
     try {
       // The traced outline is already the smoothed ring the user calibrated: the pocket must
       // cut it as drawn, so the tool keeps its vertices.
       const tool = await createTool(name, thicknessMm, outline.points, false);
-      // Build the bin with the backend's defaults straight away, so the 3D view is the first
-      // thing the step shows. Set before selecting the tool: the step adopts it on that change.
-      const bin = await generateBinForTool(tool.id);
       upsert(tool);
-      autoBin = bin;
+      handEdited = false;
+      // Build the bin with the backend's defaults straight away, so the 3D view is the first
+      // thing the step shows. The tool is stored by now: if this fails, the Bin step asks
+      // again and shows why.
+      autoBin = await generateBinForTool(tool.id).catch(() => null);
       selectedId = tool.id;
       step = 'bin';
     } catch (e) {
-      photoError = e instanceof Error ? e.message : String(e);
-      step = 'bin';
+      traceError = e instanceof Error ? e.message : String(e);
     } finally {
       busy = false;
     }

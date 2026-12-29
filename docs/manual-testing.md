@@ -74,7 +74,7 @@ step with nothing to show is disabled, and moving between them keeps the photo a
    row; with exactly one candidate no picker is shown. The point editor is on the moment the
    traced ring is on screen: no Edit click and no Save button. A dock floats centred over the
    canvas: one row of buttons, each **icon + label + key badge** (**Edit** `V` or `A`,
-   **Remove point** `X`, **Undo**, **Redo**, **Reset**, **Keys** `?`), the active mode lit;
+   **Remove point** `X`, **Undo**, **Redo**, **Back to traced**, **Keys** `?`), the active mode lit;
    `?` or **Keys** opens the full shortcut list. Edit is the default mode and does both jobs
    in one view: drag a point to move it, or press the outline to insert a point on the
    nearest edge (the new point is dragged by the same gesture). A press within the grab reach
@@ -151,7 +151,7 @@ view** on the right.
   one is the explicit `+ <name>` control. Nothing is written on open.
 - The board saves itself: a change is stored about 400 ms after it lands (`POST /api/bins` the
   first time, `PUT /api/bins/{id}` after) and the bar reports **saving… / saved / not saved**.
-  An unchanged board is not written again. **New bin** deletes the stored row and clears the
+  An unchanged board is not written again. **New bin** asks, then deletes the stored row and clears the
   board; removing the last tool does the same.
 
 **Generate bin** re-posts the placed layout with the options above: volume, triangle count, the
