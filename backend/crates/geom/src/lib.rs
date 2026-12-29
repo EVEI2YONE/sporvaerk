@@ -493,20 +493,6 @@ mod tests {
         let reference = Manifold::compose(&fresh);
         assert_eq!(memo.num_tri(), reference.num_tri(), "deck triangles");
         assert_close(memo.volume(), reference.volume(), 1e-6, "deck volume");
-
-        // A fractional grid (2.5 wide) ends in a half-width cell: its own bucket, not the
-        // full-size unit — a wrong reuse would widen the deck to 105 mm and overlap.
-        let xf = base_cell_layout(2.5, GF_GRID);
-        let yf = base_cell_layout(2.0, GF_GRID);
-        assert_eq!(xf.len(), 3, "two full cells and a half cell");
-        let deck = base_deck(&xf, &yf);
-        let b = deck.bounding_box();
-        assert_close(b.max.x, 52.25, 1e-6, "fractional deck max x");
-        assert_close(b.min.x, -52.25, 1e-6, "fractional deck min x");
-        assert!(deck.get_mesh_gl64(-1).is_watertight());
-        // and the fractional deck is smaller than a full 3x2 deck over the same 2 cells
-        let full = base_deck(&base_cell_layout(3.0, GF_GRID), &yf);
-        assert!(deck.volume() < full.volume(), "partial cell is narrower");
     }
 
     /// The numbers this opt must preserve: a 3x5x4 dressed bin, and the drilled deck vs the
@@ -541,29 +527,6 @@ mod tests {
         assert!(
             drilled.get_mesh_gl64(-1).is_watertight(),
             "drilled deck watertight"
-        );
-
-        // a fractional 2.5-wide grid: only the two full cells get holes, the half cell none
-        let spec_f = BinSpec {
-            grid_x: 2.5,
-            grid_y: 2.0,
-            ..spec.clone()
-        };
-        let xf = base_cell_layout(spec_f.grid_x, GF_GRID);
-        let yf = base_cell_layout(spec_f.grid_y, GF_GRID);
-        let drilled_f = base_deck_magnets(&xf, &yf, &spec_f);
-        let oracle_f =
-            base_deck(&xf, &yf).difference(&crate::shell::magnet_cutter_composed(&spec_f));
-        assert_close(
-            drilled_f.volume(),
-            oracle_f.volume(),
-            1e-6,
-            "fractional drilled deck volume",
-        );
-        assert_eq!(
-            drilled_f.num_tri(),
-            oracle_f.num_tri(),
-            "fractional triangles"
         );
     }
 

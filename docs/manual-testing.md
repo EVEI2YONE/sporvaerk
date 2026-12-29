@@ -307,9 +307,10 @@ move the solid, or an error message that does not say which field was wrong.
   unlike the paper path which rectifies the sheet.
 - **The 3D view is a viewer, not an editor** — orbit, zoom and the view buttons, no editing.
 - **No touch pinch-zoom** on the photo: the wheel and the buttons zoom, a one-finger drag pans.
-- **Partial bins, inserts, text labels and half-grid bases** are not ported; the legacy
-  Python generators (`outline2foam`, `outline2tray`, `tray2foam`) still live on `main` as the
-  requirement record but are not needed on this branch.
+- **Inserts and text labels** are not ported. A bin's grid is a whole number of 42 mm cells;
+  a fractional `grid_x`/`grid_y` is refused with 409. The legacy Python generators
+  (`outline2foam`, `outline2tray`, `tray2foam`) still live on `main` as the requirement
+  record but are not needed on this branch.
 - The finger-hole editor sets a hole's shape, its radius or width/height and its depth
   override; the hole's position is still the notch rule's (+ Add notch prefers a qualifying
   dip on the long edge, else the edge's midpoint). A channel's row sets its shape, width,

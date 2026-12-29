@@ -488,7 +488,7 @@ async fn bin_for_tool(
     let auto = opts.grid_x.is_none() || opts.grid_y.is_none();
     if auto {
         let (min_x, max_x, min_y, max_y) = outline_bounds(&tool.outline);
-        let (gx, gy) = auto_size(max_x - min_x, max_y - min_y, inset, 0.0, false);
+        let (gx, gy) = auto_size(max_x - min_x, max_y - min_y, inset, 0.0);
         if !grid_fits(gx, gy) {
             return Err(ApiError::Conflict(format!(
                 "the tool needs a {gx}x{gy} grid, larger than the generator supports"
@@ -502,6 +502,7 @@ async fn bin_for_tool(
         }
     }
 
+    refuse_whole_grid(spec.grid_x, spec.grid_y)?;
     let depth_override = effective_depth_override(None, tool.thickness_mm);
     let stations: Vec<sporvaerk_core::ThicknessStation> = tool
         .stations
@@ -558,6 +559,17 @@ async fn bin_for_tool(
         }
     }
     Ok(res)
+}
+
+/// Refuse a grid that is not a whole number of cells: a bin is sized in whole 42 mm cells
+/// only, so a fractional `grid_x` or `grid_y` is a 409 naming whole cells.
+fn refuse_whole_grid(grid_x: f64, grid_y: f64) -> Result<(), ApiError> {
+    if grid_x.fract() != 0.0 || grid_y.fract() != 0.0 {
+        return Err(ApiError::Conflict(format!(
+            "a {grid_x}x{grid_y} grid is not a whole number of cells: grid_x and grid_y must be whole"
+        )));
+    }
+    Ok(())
 }
 
 fn outline_bounds(points: &[Point]) -> (f64, f64, f64, f64) {
@@ -733,7 +745,7 @@ async fn nest_bin(
         })
         .collect();
 
-    let layout = nest_placed_tools(&nest_inputs, body.padding, inset, false)
+    let layout = nest_placed_tools(&nest_inputs, body.padding, inset)
         .ok_or_else(|| ApiError::Conflict("the tools could not be nested".into()))?;
     if !sporvaerk_core::grid_fits(layout.grid_x, layout.grid_y) {
         return Err(ApiError::Conflict(format!(
@@ -874,6 +886,7 @@ async fn layout_bin(
                     "grid_x, grid_y and height_units must be positive".into(),
                 ));
             }
+            refuse_whole_grid(x, y)?;
             if !sporvaerk_core::grid_fits(x, y) {
                 return Err(ApiError::Conflict(format!(
                     "a {}x{} grid is larger than the generator supports",
@@ -975,7 +988,7 @@ async fn layout_bin(
                     max_y = max_y.max(pt.y);
                 }
             }
-            let (gx, gy) = auto_size(max_x - min_x, max_y - min_y, inset, 0.0, false);
+            let (gx, gy) = auto_size(max_x - min_x, max_y - min_y, inset, 0.0);
             if !sporvaerk_core::grid_fits(gx, gy) {
                 return Err(ApiError::Conflict(format!(
                     "the placed tools need a {}x{} grid, larger than the generator supports",
@@ -1105,6 +1118,7 @@ fn bin_draft(body: &BinBody) -> Result<BinDraft, ApiError> {
             "grid_x, grid_y and height_units must be positive".into(),
         ));
     }
+    refuse_whole_grid(grid_x, grid_y)?;
     if !sporvaerk_core::grid_fits(grid_x, grid_y) {
         return Err(ApiError::Conflict(format!(
             "a {}x{} grid is larger than the generator supports",
@@ -1217,6 +1231,7 @@ async fn generate_bin(Json(body): Json<GenerateBin>) -> Result<Response, ApiErro
             "grid_x, grid_y and height_units must be positive".into(),
         ));
     }
+    refuse_whole_grid(body.spec.grid_x, body.spec.grid_y)?;
     let bin =
         build_bin(&body.spec, &body.pockets).map_err(|e| ApiError::Internal(e.to_string()))?;
     let (stl, watertight) = bin
@@ -1918,6 +1933,22 @@ mod tests {
     async fn a_bin_with_a_non_positive_grid_is_refused() {
         let app = app();
         let body = serde_json::json!({"grid_x": 0.0, "grid_y": 1.0, "height_units": 4.0});
+        let res = app
+            .oneshot(
+                Request::post("/api/bins/generate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn a_fractional_grid_is_refused() {
+        let app = app();
+        let body = serde_json::json!({"grid_x": 2.5, "grid_y": 1.0, "height_units": 4.0});
         let res = app
             .oneshot(
                 Request::post("/api/bins/generate")

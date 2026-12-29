@@ -15,10 +15,10 @@ export interface Grid {
   y: number;
 }
 
-/** The API's `x-sporvaerk-grid` header ("3x4") as numbers, or null when absent or unreadable. */
+/** The API's `x-sporvaerk-grid` header ("3x4") as two whole numbers, or null when absent, unreadable or fractional. */
 export function parseGrid(grid: string | null | undefined): Grid | null {
   if (!grid) return null;
-  const m = /^\s*([0-9.]+)\s*x\s*([0-9.]+)\s*$/.exec(grid);
+  const m = /^\s*([0-9]+)\s*x\s*([0-9]+)\s*$/.exec(grid);
   if (!m) return null;
   const x = Number(m[1]);
   const y = Number(m[2]);

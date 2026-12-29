@@ -29,7 +29,7 @@ labelled `scope:in-scope` and no open PR).
 | 12 | Pro: Custom shapes (circle / square / rectangle as items) | Cutout shapes exist on a tool; blank bin = PR `#163` open | PR `#163` blank bin generation | Leave to upstream |
 | 13 | Pro: Import tools from other designs | Tool library, projects, tool reuse across bins | — | Already covered |
 | 14 | Pro: Magnet holes (pattern, diameter, depth) | Magnet holes on by default, diameter/depth configurable | — | Already covered |
-| 15 | Pro: Custom grid cell size (42 mm default) | Fixed 42 mm (`GF_GRID`) | No issue | **Not developed** — breaks the Gridfinity standard; half-grid base already exists |
+| 15 | Pro: Custom grid cell size (42 mm default) | Fixed 42 mm (`GF_GRID`) | No issue | **Not developed** — breaks the Gridfinity standard; a grid is a whole number of 42 mm cells |
 | 16 | Parallax guidance (stand back, telephoto, crop) | Docs say top-down; no height model | `#257` perspective oversizing from a stated height, `enhancement` (unscoped) | Leave to upstream (`#257` is the real fix; our docs copy the photo advice) |
 | 17 | Overlap checks that block export (finger pockets, tools) | `#314` generation reports success when a cutout fails, `scope:in-scope` | Active | Leave to upstream |
 | 18 | Community library, ratings, tool trading cards | None (single-user, local) | No issue | **Not developed** — out of scope for a local flake |

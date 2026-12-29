@@ -172,29 +172,26 @@ pub fn bin_interior_inset(wall_thickness: f64, stacking_lip: bool) -> f64 {
 pub const MAX_BIN_GRID_UNITS: f64 = 25.0;
 pub const MAX_BIN_GRID_CELLS: i64 = 100;
 
-/// The grid a group of pockets needs: whole cells (or half cells with a half-grid base),
-/// never below 1×1, always with the 0.5 mm auto-size margin.
-pub fn auto_size(
-    span_w: f64,
-    span_h: f64,
-    inset: f64,
-    padding: f64,
-    half_grid: bool,
-) -> (f64, f64) {
-    let snap = if half_grid { 0.5 } else { 1.0 };
-    let unit = GRID_MM * snap;
+/// The grid a group of pockets needs: whole cells only, never below 1×1, always with the
+/// 0.5 mm auto-size margin.
+pub fn auto_size(span_w: f64, span_h: f64, inset: f64, padding: f64) -> (f64, f64) {
     let need_w = span_w + 2.0 * inset + 2.0 * padding + AUTOSIZE_MARGIN_MM;
     let need_h = span_h + 2.0 * inset + 2.0 * padding + AUTOSIZE_MARGIN_MM;
-    let gx = 1.0_f64.max((need_w / unit).ceil() * snap);
-    let gy = 1.0_f64.max((need_h / unit).ceil() * snap);
+    let gx = 1.0_f64.max((need_w / GRID_MM).ceil());
+    let gy = 1.0_f64.max((need_h / GRID_MM).ceil());
     (gx, gy)
 }
 
-/// Whether a grid fits inside the largest bin the generator accepts.
+/// Whether a grid is a whole number of cells and fits inside the largest bin the generator
+/// accepts: each axis at least 1 and an integer, at most 25 units per axis and 100 cells.
 pub fn grid_fits(grid_x: f64, grid_y: f64) -> bool {
-    grid_x <= MAX_BIN_GRID_UNITS
+    grid_x.fract() == 0.0
+        && grid_y.fract() == 0.0
+        && grid_x >= 1.0
+        && grid_y >= 1.0
+        && grid_x <= MAX_BIN_GRID_UNITS
         && grid_y <= MAX_BIN_GRID_UNITS
-        && (grid_x.ceil() as i64) * (grid_y.ceil() as i64) <= MAX_BIN_GRID_CELLS
+        && (grid_x as i64) * (grid_y as i64) <= MAX_BIN_GRID_CELLS
 }
 
 /// The (min, max) of the points' projection on an axis, degrees CCW from +x.
@@ -434,17 +431,14 @@ mod tests {
     #[test]
     fn auto_size_wraps_the_span_in_whole_cells_with_the_margin() {
         // a 42 mm pocket with 1.6 mm inset: 42 + 3.2 + 0.5 = 45.7 -> 2 cells wide, 1 tall
-        let (gx, gy) = auto_size(42.0, 22.0, 1.6, 0.0, false);
+        let (gx, gy) = auto_size(42.0, 22.0, 1.6, 0.0);
         assert_eq!((gx, gy), (2.0, 1.0));
         // a 40 mm pocket fits one cell: 40 + 3.2 + 0.5 = 43.7 -> 2? no: 43.7/42 = 1.04 -> 2
-        let (gx, gy) = auto_size(40.0, 20.0, 1.6, 0.0, false);
+        let (gx, gy) = auto_size(40.0, 20.0, 1.6, 0.0);
         assert_eq!((gx, gy), (2.0, 1.0));
         // 35 mm: 35 + 3.2 + 0.5 = 38.7 -> 1 cell
-        let (gx, gy) = auto_size(35.0, 20.0, 1.6, 0.0, false);
+        let (gx, gy) = auto_size(35.0, 20.0, 1.6, 0.0);
         assert_eq!((gx, gy), (1.0, 1.0));
-        // half-grid snaps to 0.5 units
-        let (gx, _) = auto_size(35.0, 20.0, 1.6, 0.0, true);
-        assert_eq!(gx, 1.0);
     }
 
     #[test]
@@ -453,6 +447,7 @@ mod tests {
         assert!(grid_fits(10.0, 10.0));
         assert!(!grid_fits(25.5, 1.0));
         assert!(!grid_fits(11.0, 10.0), "121 cells exceeds 100");
+        assert!(!grid_fits(2.5, 1.0), "a fractional grid does not fit");
     }
 
     #[test]

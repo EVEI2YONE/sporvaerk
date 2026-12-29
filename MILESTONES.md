@@ -1228,7 +1228,7 @@ property tests; two legacy-named tests renamed; smoke re-measured.
 **Acceptance:** one shape enum in the workspace; no test names the old generator; every
 emitted arc holds the 0.01 mm sagitta; a flat pocket cuts exactly 16000.000000 mm³ (1e-6);
 94 workspace tests; clippy clean; gate green.
-**Out of scope:** dropping the archive; the UI; partial bins, inserts, text labels.
+**Out of scope:** dropping the archive; the UI; inserts, text labels.
 **Size:** L. **Depends:** R4–R10.
 
 **Landing:** branch `rust-foundation` only; `main` untouched; nothing pushed.

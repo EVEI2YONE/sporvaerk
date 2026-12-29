@@ -37,6 +37,10 @@ describe('parseGrid', () => {
     expect(parseGrid('abc')).toBeNull();
     expect(parseGrid('0x3')).toBeNull();
   });
+
+  it('refuses a fractional grid', () => {
+    expect(parseGrid('2.5x1')).toBeNull();
+  });
 });
 
 describe('gridMm and gridCentre', () => {

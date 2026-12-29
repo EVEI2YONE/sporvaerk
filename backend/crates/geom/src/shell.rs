@@ -102,19 +102,15 @@ pub fn stacking_lip_notch(outer_w: f64, outer_h: f64) -> Manifold {
     Manifold::batch_boolean(&[l0, l1, l2, l3, l4], OpType::Add)
 }
 
-/// Cell centres and widths along one axis. Integer grids give equal cells; fractional ones
-/// end with a partial cell.
+/// Cell centres and widths along one axis: `grid_units` whole cells of `cell_size`, centred
+/// on the axis. A grid is a whole number of cells only — there is no partial end cell.
 pub fn base_cell_layout(grid_units: f64, cell_size: f64) -> Vec<(f64, f64)> {
     let total = grid_units * GF_GRID;
-    let n_cells = (total / cell_size - 1e-9).ceil() as i32;
+    let n_cells = grid_units.round() as i32;
     let mut cells = Vec::new();
     for i in 0..n_cells {
-        let w = cell_size.min(total - i as f64 * cell_size);
-        if w < 1.0 {
-            break;
-        }
-        let cx = i as f64 * cell_size + w / 2.0 - total / 2.0;
-        cells.push((cx, w));
+        let cx = i as f64 * cell_size + cell_size / 2.0 - total / 2.0;
+        cells.push((cx, cell_size));
     }
     cells
 }
@@ -125,10 +121,9 @@ pub fn cell_centre(ix: i32) -> f64 {
     (ix as f64 + 0.5) * GF_GRID
 }
 
-/// The base deck: one `base_unit` per cell, composed. A full cell is the same solid every
-/// time, so each distinct `(w, h)` is built once and cloned into every position — building
-/// all 15 of a 3×5 grid from scratch costs 28.9 ms, one build plus 15 clones costs 2.1 ms and
-/// gives the same triangles. A fractional grid's end cells get their own size bucket.
+/// The base deck: one `base_unit` per cell, composed. Every cell is the same 42 mm solid, so
+/// it is built once and cloned into every position — building all 15 of a 3×5 grid from
+/// scratch costs 28.9 ms, one build plus 15 clones costs 2.1 ms and gives the same triangles.
 pub fn base_deck(x_cells: &[(f64, f64)], y_cells: &[(f64, f64)]) -> Manifold {
     // key the unit by its cell size, rounded to 1e-6 so float noise from the layout (cx, cw)
     // arithmetic does not defeat the match
@@ -152,12 +147,10 @@ pub fn base_deck(x_cells: &[(f64, f64)], y_cells: &[(f64, f64)]) -> Manifold {
     Manifold::compose(&units)
 }
 
-/// The base deck with its magnet holes: a full cell's base unit has its four magnet holes
-/// drilled ONCE and the drilled unit is cloned into every full cell. Measured on a 3x5x4
-/// bin: the global 60-hole difference over the finished body costs 47.7 ms, one drilled
-/// unit cloned per cell 37.6 ms, same 17 004 triangles and same volume to 1e-6. Partial
-/// cells (a fractional grid) keep their own undrilled bucket: the global rule drills full
-/// cells only, and a partial cell is not centred on a full-cell magnet position.
+/// The base deck with its magnet holes: every cell's base unit has its four magnet holes
+/// drilled ONCE and the drilled unit is cloned into every cell. Measured on a 3x5x4 bin:
+/// the global 60-hole difference over the finished body costs 47.7 ms, one drilled unit
+/// cloned per cell 37.6 ms, same 17 004 triangles and same volume to 1e-6.
 pub fn base_deck_magnets(
     x_cells: &[(f64, f64)],
     y_cells: &[(f64, f64)],
@@ -181,12 +174,7 @@ pub fn base_deck_magnets(
             let unit = match cache.iter().find(|(kk, _)| *kk == k) {
                 Some((_, m)) => m.clone(),
                 None => {
-                    let m = base_unit(cw - 0.5, ch - 0.5);
-                    let m = if (*cw - GF_GRID).abs() < 0.01 && (*ch - GF_GRID).abs() < 0.01 {
-                        m.difference(&mags4)
-                    } else {
-                        m
-                    };
+                    let m = base_unit(cw - 0.5, ch - 0.5).difference(&mags4);
                     cache.push((k, m.clone()));
                     m
                 }
@@ -305,35 +293,16 @@ pub fn magnet_cutter_composed(spec: &BinSpec) -> Manifold {
     // one cylinder, cloned and translated 4x per cell (building 60 costs 1.9 ms vs 0.87)
     let mag = Manifold::cylinder(depth, r, r, segs);
 
-    let x_cells = base_cell_layout(spec.grid_x, GF_GRID);
-    let y_cells = base_cell_layout(spec.grid_y, GF_GRID);
-    let x_full: Vec<(f64, f64)> = x_cells
-        .iter()
-        .copied()
-        .filter(|(_, cw)| (cw - GF_GRID).abs() < 0.01)
-        .collect();
-    let y_full: Vec<(f64, f64)> = y_cells
-        .iter()
-        .copied()
-        .filter(|(_, ch)| (ch - GF_GRID).abs() < 0.01)
-        .collect();
-    if x_full.is_empty() || y_full.is_empty() {
+    let grid_ix = spec.grid_x.round() as i32;
+    let grid_iy = spec.grid_y.round() as i32;
+    if grid_ix <= 0 || grid_iy <= 0 {
         return Manifold::empty();
     }
-
-    let grid_ix = spec.grid_x.ceil() as i32;
-    let grid_iy = spec.grid_y.ceil() as i32;
     let mut holes = Vec::new();
     for iy in 0..grid_iy {
         for ix in 0..grid_ix {
             let cx = cell_centre(ix) - spec.grid_x * GF_GRID / 2.0;
             let cy = cell_centre(iy) - spec.grid_y * GF_GRID / 2.0;
-            if !x_full.iter().any(|(fx, _)| (cx - fx).abs() < 0.01) {
-                continue;
-            }
-            if !y_full.iter().any(|(fy, _)| (cy - fy).abs() < 0.01) {
-                continue;
-            }
             for (dx, dy) in [(-13.0, -13.0), (13.0, -13.0), (13.0, 13.0), (-13.0, 13.0)] {
                 holes.push(mag.clone().translate(Vec3::new(cx + dx, cy + dy, 0.0)));
             }

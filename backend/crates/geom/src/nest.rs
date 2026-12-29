@@ -156,14 +156,8 @@ fn group_bounds(variants: &[Vec<Variant>], placed: &[Placed], extra: Option<Extr
 }
 
 /// Cells and bounding-box area a group needs: cells first, then the tighter box.
-fn score_of(bounds: (f64, f64, f64, f64), padding: f64, inset: f64, half_grid: bool) -> (i64, i64) {
-    let (gx, gy) = auto_size(
-        bounds.2 - bounds.0,
-        bounds.3 - bounds.1,
-        inset,
-        padding,
-        half_grid,
-    );
+fn score_of(bounds: (f64, f64, f64, f64), padding: f64, inset: f64) -> (i64, i64) {
+    let (gx, gy) = auto_size(bounds.2 - bounds.0, bounds.3 - bounds.1, inset, padding);
     (
         (gx.ceil() as i64) * (gy.ceil() as i64),
         ((bounds.2 - bounds.0) * (bounds.3 - bounds.1) * 1000.0).round() as i64,
@@ -172,12 +166,7 @@ fn score_of(bounds: (f64, f64, f64, f64), padding: f64, inset: f64, half_grid: b
 
 /// Pack the tools: results in input order, or None when a tool has no usable outline or
 /// cannot be placed.
-pub fn nest_placed_tools(
-    tools: &[NestTool],
-    padding: f64,
-    inset: f64,
-    half_grid: bool,
-) -> Option<NestLayout> {
+pub fn nest_placed_tools(tools: &[NestTool], padding: f64, inset: f64) -> Option<NestLayout> {
     if tools.is_empty() {
         return None;
     }
@@ -227,7 +216,7 @@ pub fn nest_placed_tools(
     let first = order[0];
     let mut best: Option<((i64, i64, i64), usize)> = None;
     for (vi, v) in variants[first].iter().enumerate() {
-        let (cells, area) = score_of(v.bounds, padding, inset, half_grid);
+        let (cells, area) = score_of(v.bounds, padding, inset);
         let key = (cells, area, v.angle as i64);
         if best.as_ref().is_none_or(|b| key < b.0) {
             best = Some((key, vi));
@@ -289,7 +278,7 @@ pub fn nest_placed_tools(
             for &x in &xs {
                 for &y in &ys {
                     let bounds = group_bounds(&variants, &placed, Some((ti, x, y, v.bounds)));
-                    ranked.push((score_of(bounds, padding, inset, half_grid), x, y));
+                    ranked.push((score_of(bounds, padding, inset), x, y));
                 }
             }
             ranked.sort_by(|a, b| {
@@ -322,7 +311,6 @@ pub fn nest_placed_tools(
                 ),
                 padding,
                 inset,
-                half_grid,
             );
             let mut step = None;
             for (ddx, ddy) in [
@@ -344,7 +332,6 @@ pub fn nest_placed_tools(
                     ),
                     padding,
                     inset,
-                    half_grid,
                 );
                 if s < current {
                     step = Some((nx, ny));
@@ -369,7 +356,7 @@ pub fn nest_placed_tools(
 
     // centre the pocket bounding box in the minimal grid
     let (minx, miny, maxx, maxy) = group_bounds(&variants, &placed, None);
-    let (gx, gy) = auto_size(maxx - minx, maxy - miny, inset, padding, half_grid);
+    let (gx, gy) = auto_size(maxx - minx, maxy - miny, inset, padding);
     let off_x = gx * 42.0 / 2.0 - (minx + maxx) / 2.0;
     let off_y = gy * 42.0 / 2.0 - (miny + maxy) / 2.0;
 
@@ -485,7 +472,7 @@ mod tests {
         let outline = rect40x20();
         let a = tool(1, &outline);
         let b = tool(2, &outline);
-        let layout = nest_placed_tools(&[a, b], 0.0, 1.6, false).unwrap();
+        let layout = nest_placed_tools(&[a, b], 0.0, 1.6).unwrap();
         assert_eq!((layout.grid_x, layout.grid_y), (3.0, 1.0));
         let ra = &layout.results[0];
         let rb = &layout.results[1];
@@ -510,7 +497,7 @@ mod tests {
         let outline = rect40x20();
         let a = tool(1, &outline);
         let b = tool(2, &outline);
-        let layout = nest_placed_tools(&[a, b], 2.0, 1.6, false).unwrap();
+        let layout = nest_placed_tools(&[a, b], 2.0, 1.6).unwrap();
         let section = |r: &NestResult| {
             let pts: Vec<Vec2> = r
                 .pocket
@@ -539,7 +526,7 @@ mod tests {
         let a = tool(1, &outline);
         let b = tool(2, &outline);
         let c = tool(3, &outline);
-        let layout = nest_placed_tools(&[a, b, c], 0.0, 1.6, false).unwrap();
+        let layout = nest_placed_tools(&[a, b, c], 0.0, 1.6).unwrap();
         assert_eq!(layout.results.len(), 3);
         for r in &layout.results {
             for p in &r.pocket.points {
@@ -560,13 +547,13 @@ mod tests {
             Point { x: -30.0, y: 6.0 },
         ];
         let a = tool(1, &long);
-        let layout = nest_placed_tools(&[a], 0.0, 1.6, false).unwrap();
+        let layout = nest_placed_tools(&[a], 0.0, 1.6).unwrap();
         assert_eq!(layout.results[0].rotation, 0.0);
         assert_eq!((layout.grid_x, layout.grid_y), (2.0, 1.0));
     }
 
     #[test]
     fn no_tools_makes_no_layout() {
-        assert!(nest_placed_tools(&[], 0.0, 1.6, false).is_none());
+        assert!(nest_placed_tools(&[], 0.0, 1.6).is_none());
     }
 }
