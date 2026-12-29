@@ -20,7 +20,7 @@ import type { BoardSnapshot } from './layoutState';
 /** The board as an undoable snapshot: every field the stored bin carries. */
 export type BoardState = BoardSnapshot;
 
-export type BoardHistory = History<BoardState>;
+export type BoardHistory = History<BoardState | null>;
 
 /** A history holding the board the editor opened on (no undo yet). */
 export function startBoardHistory(initial: BoardState): BoardHistory {
@@ -50,8 +50,13 @@ export function canRedoBoard(h: BoardHistory): boolean {
   return canRedo(h);
 }
 
-/** The board the cursor is on. */
-export function currentBoard(h: BoardHistory): BoardState {
+/** Record a discarded (empty) board: the entry before it is the board New bin removed. */
+export function recordDiscard(h: BoardHistory): BoardHistory {
+  return record(h, null);
+}
+
+/** The board the cursor is on; null on a discarded entry. */
+export function currentBoard(h: BoardHistory): BoardState | null {
   return current(h);
 }
 

@@ -3,7 +3,9 @@ import type { Cut, Placement } from './api';
 import {
   canRedoBoard,
   canUndoBoard,
+  currentBoard,
   recordBoard,
+  recordDiscard,
   redoBoard,
   startBoardHistory,
   undoBoard,
@@ -51,9 +53,9 @@ describe('bin board history', () => {
     h = recordBoard(h, state([p(1, 70, 84)]));
     expect(canUndoBoard(h)).toBe(true);
     h = undoBoard(h)!;
-    expect(h.entries[h.index].placements).toEqual([p(1, 63, 84)]);
+    expect(currentBoard(h)!.placements).toEqual([p(1, 63, 84)]);
     h = redoBoard(h)!;
-    expect(h.entries[h.index].placements).toEqual([p(1, 70, 84)]);
+    expect(currentBoard(h)!.placements).toEqual([p(1, 70, 84)]);
   });
 
   it('a new record after an undo drops the redo tail', () => {
@@ -69,9 +71,9 @@ describe('bin board history', () => {
     let h = startBoardHistory(state([p(1, 63, 84)], []));
     h = recordBoard(h, state([p(1, 63, 84)], [channel]));
     h = undoBoard(h)!;
-    expect(h.entries[h.index].channels).toEqual([]);
+    expect(currentBoard(h)!.channels).toEqual([]);
     h = redoBoard(h)!;
-    expect(h.entries[h.index].channels).toEqual([channel]);
+    expect(currentBoard(h)!.channels).toEqual([channel]);
   });
 
   it('a burst records one entry, not one per step', () => {
@@ -80,6 +82,34 @@ describe('bin board history', () => {
     h = recordBoard(h, state([p(1, 66, 84)]));
     expect(h.entries.length).toBe(2);
     h = undoBoard(h)!;
-    expect(h.entries[h.index].placements[0].x_mm).toBe(63);
+    expect(currentBoard(h)!.placements[0].x_mm).toBe(63);
+  });
+});
+
+describe('a discarded board', () => {
+  it('recordDiscard appends an empty entry and undo returns to the board', () => {
+    let h = startBoardHistory(state([p(1, 63, 84)]));
+    h = recordDiscard(h);
+    expect(canUndoBoard(h)).toBe(true);
+    expect(canRedoBoard(h)).toBe(false);
+    expect(currentBoard(h)).toBeNull();
+    h = undoBoard(h)!;
+    expect(currentBoard(h)).toEqual(state([p(1, 63, 84)]));
+  });
+
+  it('redo returns to the discard', () => {
+    let h = startBoardHistory(state([p(1, 63, 84)]));
+    h = recordDiscard(h);
+    h = undoBoard(h)!;
+    h = redoBoard(h)!;
+    expect(currentBoard(h)).toBeNull();
+  });
+
+  it('a record after an undone discard drops the redo tail', () => {
+    let h = startBoardHistory(state([p(1, 63, 84)]));
+    h = recordDiscard(h);
+    h = undoBoard(h)!;
+    h = recordBoard(h, state([p(1, 70, 84)]));
+    expect(canRedoBoard(h)).toBe(false);
   });
 });

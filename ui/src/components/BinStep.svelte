@@ -55,6 +55,7 @@
     canUndoBoard,
     currentBoard,
     recordBoard,
+    recordDiscard,
     redoBoard,
     sameBoardState,
     startBoardHistory,
@@ -213,12 +214,18 @@
       boardHistory = startBoardHistory(st);
       return;
     }
-    if (sameBoardState(currentBoard(boardHistory), st)) return;
+    const cur = currentBoard(boardHistory);
+    if (cur !== null && sameBoardState(cur, st)) return;
     boardHistory = recordBoard(boardHistory, st);
   }
 
-  /** Put a history state back on the board and rebuild the bin for it (no new entry). */
-  async function applyBoard(st: BoardState) {
+  /** Put a history state back on the board and rebuild the bin for it (no new entry).
+   *  A null state is a discarded board: the board is emptied and nothing is rebuilt. */
+  async function applyBoard(st: BoardState | null) {
+    if (st === null) {
+      await discardBoard();
+      return;
+    }
     grid = st.grid;
     placements = st.placements;
     channels = st.channels;
@@ -644,7 +651,8 @@
   }
 
   /** Discard the board: delete its stored row, if any, and clear the view. */
-  async function newBin() {
+  /** Empty the board and delete its stored row (also what a redo of a discard does). */
+  async function discardBoard() {
     flushNudge();
     if (saveTimer) {
       clearTimeout(saveTimer);
@@ -664,8 +672,18 @@
     if (binResult) URL.revokeObjectURL(binResult.url);
     binResult = null;
     placements = [];
+    channels = [];
     grid = null;
     error = null;
+  }
+
+  /** Discard the board as ONE undoable history entry (New bin). */
+  async function newBin() {
+    flushNudge();
+    if (boardHistory !== null) {
+      boardHistory = recordDiscard(boardHistory);
+    }
+    await discardBoard();
   }
 
   async function fit() {
@@ -889,23 +907,23 @@
                     <button type="button" onclick={newBin} disabled={generating} data-testid="new-bin" title="Discard this board and start a new bin">
                       New bin
                     </button>
-                    <button
-                      type="button"
-                      class="ghost"
-                      onclick={undoBoardNow}
-                      disabled={!canUndoHistory || generating || historyBusy}
-                      data-testid="bin-undo"
-                      title="Undo the last board change (Ctrl+Z)"
-                    >Undo</button>
-                    <button
-                      type="button"
-                      class="ghost"
-                      onclick={redoBoardNow}
-                      disabled={!canRedoHistory || generating || historyBusy}
-                      data-testid="bin-redo"
-                      title="Redo the last undone change (Ctrl+Shift+Z)"
-                    >Redo</button>
                   {/if}
+                  <button
+                    type="button"
+                    class="ghost"
+                    onclick={undoBoardNow}
+                    disabled={!canUndoHistory || generating || historyBusy}
+                    data-testid="bin-undo"
+                    title="Undo the last board change (Ctrl+Z)"
+                  >Undo</button>
+                  <button
+                    type="button"
+                    class="ghost"
+                    onclick={redoBoardNow}
+                    disabled={!canRedoHistory || generating || historyBusy}
+                    data-testid="bin-redo"
+                    title="Redo the last undone change (Ctrl+Shift+Z)"
+                  >Redo</button>
                   <label class="snap-pick">
                     Snap
                     <select bind:value={snapStep} data-testid="snap-step" title="Snap a dropped tool to this step">

@@ -167,8 +167,9 @@ view** on the right.
   one is the explicit `+ <name>` control. Nothing is written on open.
 - The board saves itself: a change is stored about 400 ms after it lands (`POST /api/bins` the
   first time, `PUT /api/bins/{id}` after) and the bar reports **saving… / saved / not saved**.
-  An unchanged board is not written again. **New bin** deletes the stored row and clears the
-  board; removing the last tool does the same.
+  An unchanged board is not written again. **New bin** records one undoable history entry,
+  deletes the stored row and clears the board (its channels too); the row is written again by
+  the normal save path when the discard is undone. Removing the last tool does the same.
 
 **Generate bin** re-posts the placed layout with the options above: volume, triangle count, the
 grid and watertightness are what the API answered, never computed in the browser.
