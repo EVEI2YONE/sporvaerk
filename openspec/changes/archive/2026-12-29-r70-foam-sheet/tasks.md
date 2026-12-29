@@ -8,9 +8,9 @@
   prove: 5 route tests in `lib.rs`; `cargo test -p sporvaerk-api --lib` 72 passed.
 - [x] 1.4 `ui/src/lib/api.ts` — `FoamBody`, `FoamManifest`, `foamSheet`, `foamFile`; `ui/src/components/FoamStep.svelte`; `nav.ts` gains `foam`; `App.svelte` renders it; `HomeStep.svelte` gains the "Foam cut sheet" button.
   prove: `pnpm check` 0/0; `pnpm test` 20 files / 259 passed (nav tests updated to the new stops).
-- [ ] 1.5 Change `r70-foam-sheet`: specs/foam/spec.md delta, docs §7, validate `--strict`, `nix fmt`, gate, commit, archive, `validate --all --strict`.
+- [x] 1.5 Change `r70-foam-sheet`: specs/foam/spec.md delta, docs §7, validate `--strict`, `nix fmt`, gate, commit, archive, `validate --all --strict`.
   prove: validate; gate; archive.
-- [ ] 1.6 Browser proof: home → Foam cut sheet → Generate → manifest summary + both downloads; a 409 shows its message.
+- [x] 1.6 Browser proof: home → Foam cut sheet → Generate → manifest summary + both downloads; a 409 shows its message.
   prove: browser run.
 
 ## Evidence
@@ -20,5 +20,5 @@
 | Parity | `cargo test -p sporvaerk-api --lib foam` | 9 passed |
 | API | `cargo test -p sporvaerk-api --lib` | 72 passed, 0 failed |
 | UI | `pnpm check`, `pnpm test` | 0 errors 0 warnings; 20 files / 259 passed |
-| Gate | `nix flake check --keep-going` | pending |
-| Archive | `nix run .#openspec -- archive r70-foam-sheet --yes` | pending |
+| Gate | `nix flake check --keep-going` | `all checks passed!` |
+| Archive | `nix run .#openspec -- archive r70-foam-sheet --yes` | archived as `2026-12-29-r70-foam-sheet`; +4 added, ~0 modified; `validate --all --strict` 13 passed, 0 failed |
