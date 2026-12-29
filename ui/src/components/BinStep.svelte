@@ -39,6 +39,7 @@
     addPlacement,
     binBody,
     channelAtBinCentre,
+    channelWithDepth,
     channelWithShape,
     channelWithSize,
     channelsSummary,
@@ -727,6 +728,19 @@
     await request('keep');
   }
 
+  /** Change (or clear, with an empty string) one channel's depth override. */
+  async function setChannelDepth(i: number, value: string) {
+    const text = value.trim();
+    let depth: number | null = null;
+    if (text !== '') {
+      const d = Number(text);
+      if (!Number.isFinite(d) || d <= 0) return;
+      depth = d;
+    }
+    channels = channels.map((ch, k) => (k === i ? channelWithDepth(ch, depth) : ch));
+    await request('keep');
+  }
+
   async function generate(event?: SubmitEvent) {
     event?.preventDefault();
     if (!tool) return;
@@ -971,6 +985,15 @@
                           onchange={(e) => setChannelSize(i, 'height', e.currentTarget.value)}
                         />
                       {/if}
+                      <label for="channel-depth-{i}">Depth (mm)</label>
+                      <input
+                        id="channel-depth-{i}"
+                        value={ch.depth_override ?? ''}
+                        placeholder="bin"
+                        inputmode="decimal"
+                        data-testid="channel-depth"
+                        onchange={(e) => setChannelDepth(i, e.currentTarget.value)}
+                      />
                       <button
                         type="button"
                         class="ghost"

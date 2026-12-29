@@ -5,6 +5,7 @@ import {
   binBody,
   channelAtBinCentre,
   channelsSummary,
+  channelWithDepth,
   channelWithShape,
   channelWithSize,
   gridFor,
@@ -329,5 +330,22 @@ describe('channelWithSize', () => {
     expect(next.height).toBe(12);
     expect(next.x).toBe(ch.x);
     expect(next.y).toBe(ch.y);
+  });
+});
+
+describe('channelWithDepth', () => {
+  const ch = channelAtBinCentre({ x: 3, y: 4 })!;
+
+  it('sets the override and keeps the centre and shape', () => {
+    const next = channelWithDepth(ch, 10);
+    expect(next.depth_override).toBe(10);
+    expect(next.x).toBe(ch.x);
+    expect(next.y).toBe(ch.y);
+    expect(next.shape).toBe('stadium');
+  });
+
+  it('clears the override with null', () => {
+    const next = channelWithDepth({ ...ch, depth_override: 10 }, null);
+    expect(next.depth_override).toBeNull();
   });
 });

@@ -265,3 +265,8 @@ export function channelWithShape(channel: Cut, shape: HoleShape): Cut {
 export function channelWithSize(channel: Cut, side: 'width' | 'height', value: number): Cut {
   return { ...channel, [side]: value };
 }
+
+/** A copy of a channel with its depth override set (or cleared with null). */
+export function channelWithDepth(channel: Cut, depth: number | null): Cut {
+  return { ...channel, depth_override: depth };
+}

@@ -745,6 +745,7 @@ async fn nest_bin(
 
     // a channel belongs to the bin: nest and optimise move the tools but not the channel,
     // so each centre is clamped into the wall keep-out before it is cut
+    check_channel_depths(&body.channels)?;
     let margin = inset + clearance + body.padding;
     let channels: Vec<sporvaerk_core::Cut> = body
         .channels
@@ -819,6 +820,22 @@ pub struct GenerateBin {
 /// Build a bin from placements the caller names: every pocket at its own centre and quarter
 /// turn. The rule (clearance, inset, grid) stays in core/geom; this route only carries the
 /// named positions into the generator and returns the STL with what was proven in the headers.
+/// Refuse a channel whose depth override is not a positive finite number. The geometry would
+/// otherwise floor it silently at 5 mm (clamp_pocket_depth), which is a wrong depth, not a
+/// refusal — the same rule `set_finger_holes` applies to a finger hole's override.
+fn check_channel_depths(channels: &[sporvaerk_core::Cut]) -> Result<(), ApiError> {
+    for (i, c) in channels.iter().enumerate() {
+        if let Some(d) = c.depth_override
+            && (d <= 0.0 || !d.is_finite())
+        {
+            return Err(ApiError::Conflict(format!(
+                "channel {i}: depth_override must be positive, got {d}"
+            )));
+        }
+    }
+    Ok(())
+}
+
 async fn layout_bin(
     State(state): State<AppState>,
     Json(body): Json<LayoutRequest>,
@@ -965,6 +982,7 @@ async fn layout_bin(
         }
     };
 
+    check_channel_depths(&body.channels)?;
     // a channel belongs to the bin, not a tool: clamp each centre into the wall keep-out
     // with the same rule the nest route applies, so a channel cannot breach the wall
     let channels: Vec<sporvaerk_core::Cut> = body
@@ -4036,5 +4054,86 @@ mod tests {
             v_shallow > v_full,
             "a shallower override removes less: {v_shallow} vs {v_full}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_non_positive_channel_depth_is_refused() {
+        let app = app();
+        let outline = serde_json::json!([
+            {"x": -20.0, "y": -10.0}, {"x": 20.0, "y": -10.0},
+            {"x": 20.0, "y": 10.0}, {"x": -20.0, "y": 10.0}
+        ]);
+        let (_, tool) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({
+                "name": "cd", "thickness_mm": 20.0, "outline": outline, "smoothed": false
+            })),
+        )
+        .await;
+        let tid = tool["id"].as_i64().unwrap();
+
+        let body = |depth: f64| {
+            serde_json::json!({
+                "grid_x": 2.0, "grid_y": 2.0, "height_units": 4.0,
+                "magnets": false, "stacking_lip": false,
+                "placements": [{"tool_id": tid, "x_mm": 42.0, "y_mm": 42.0, "rotation_deg": 0.0}],
+                "channels": [{
+                    "x": 42.0, "y": 63.0, "radius": 6.0, "shape": "stadium",
+                    "width": 40.0, "height": 12.0, "rotation": 0.0, "depth_override": depth
+                }]
+            })
+        };
+        for d in [0.0_f64, -2.0_f64] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::post("/api/bins/layout")
+                        .header("content-type", "application/json")
+                        .body(Body::from(body(d).to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                res.status(),
+                StatusCode::CONFLICT,
+                "layout depth {d} refused"
+            );
+        }
+        // the nest route takes tool ids, not placements; check its channel validation too
+        for d in [0.0_f64, -2.0_f64] {
+            let nest = serde_json::json!({
+                "tool_ids": [tid],
+                "channels": [{
+                    "x": 42.0, "y": 63.0, "radius": 6.0, "shape": "stadium",
+                    "width": 40.0, "height": 12.0, "rotation": 0.0, "depth_override": d
+                }]
+            });
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::post("/api/bins/nest")
+                        .header("content-type", "application/json")
+                        .body(Body::from(nest.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::CONFLICT, "nest depth {d} refused");
+        }
+        // and a positive depth still builds
+        let ok = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/layout")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body(10.0).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok.status(), StatusCode::OK, "depth 10 builds");
     }
 }
