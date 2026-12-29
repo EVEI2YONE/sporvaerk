@@ -20,5 +20,5 @@
 | Browser proof (centre dent) | tool 13, dent at x=0 | stored hole `x=0, y=-20` (206,467.3 → 190,742.0 mm³) |
 | Browser proof (no dip) | Bahco Snipe Nose Plier (tool 4), `+ Add notch` | stored hole `x=-20.14, y=0, rotation 90` — the left-edge midpoint fallback |
 | Restore | clear tool 4's holes, `DELETE /api/tools/13` and `/14` | tools back to 3 (ids 4, 5, 7), no holes, statuses 200/204/204 |
-| Gate | `nix flake check --keep-going` | pending |
-| Archive | `nix run .#openspec -- archive r68-notch-search --yes` | pending |
+| Gate | `nix flake check --keep-going` | `all checks passed!` |
+| Archive | `nix run .#openspec -- archive r68-notch-search --yes` | archived as `2026-12-29-r68-notch-search`; +1 added, ~0 modified |
