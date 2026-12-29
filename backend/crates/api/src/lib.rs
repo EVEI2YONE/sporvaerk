@@ -359,6 +359,55 @@ async fn set_outline(
     Ok(Json(store.get_tool(id)?))
 }
 
+/// The body of `POST /api/tools/{id}/finger-holes`: the tool's whole hole list.
+#[derive(Deserialize)]
+pub struct SetFingerHoles {
+    #[serde(default)]
+    pub finger_holes: Vec<sporvaerk_core::Cut>,
+}
+
+/// Replace a tool's finger holes: the same shape the create takes, so a hole added after
+/// the trace rides into every bin the tool is placed in. An empty list clears them.
+async fn set_finger_holes(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(body): Json<SetFingerHoles>,
+) -> Result<Json<sporvaerk_store::Tool>, ApiError> {
+    for (i, c) in body.finger_holes.iter().enumerate() {
+        if c.radius <= 0.0 || !c.radius.is_finite() {
+            return Err(ApiError::Conflict(format!(
+                "finger hole {i}: radius must be a positive number, got {}",
+                c.radius
+            )));
+        }
+        if !c.x.is_finite() || !c.y.is_finite() {
+            return Err(ApiError::Conflict(format!(
+                "finger hole {i}: x and y must be finite numbers"
+            )));
+        }
+        if let Some(w) = c.width
+            && (w <= 0.0 || !w.is_finite())
+        {
+            return Err(ApiError::Conflict(format!(
+                "finger hole {i}: width must be positive, got {w}"
+            )));
+        }
+        if let Some(h) = c.height
+            && (h <= 0.0 || !h.is_finite())
+        {
+            return Err(ApiError::Conflict(format!(
+                "finger hole {i}: height must be positive, got {h}"
+            )));
+        }
+    }
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
+    store.set_finger_holes(id, &body.finger_holes)?;
+    Ok(Json(store.get_tool(id)?))
+}
+
 /// The body of `POST /api/tools/{id}/name`: the new name, trimmed before storing.
 #[derive(Deserialize)]
 pub struct SetName {
@@ -1140,6 +1189,7 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/tools/{id}/name", post(rename_tool))
         .route("/api/tools/{id}/thickness-profile", post(set_profile))
         .route("/api/tools/{id}/outline", post(set_outline))
+        .route("/api/tools/{id}/finger-holes", post(set_finger_holes))
         .route("/api/bins/generate", post(generate_bin))
         .route("/api/tools/{id}/bin", post(bin_for_tool))
         .route("/api/bins/nest", post(nest_bin))
@@ -3584,5 +3634,139 @@ mod tests {
             a,
             "the stored angle survives a hand edit"
         );
+    }
+
+    #[tokio::test]
+    async fn setting_finger_holes_changes_the_bin_volume() {
+        let app = app();
+        let outline = serde_json::json!([
+            {"x": -20.0, "y": -4.0}, {"x": 20.0, "y": -4.0},
+            {"x": 20.0, "y": 4.0}, {"x": -20.0, "y": 4.0}
+        ]);
+        let (_, tool) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({
+                "name": "later", "thickness_mm": 20.0, "outline": outline, "smoothed": false
+            })),
+        )
+        .await;
+        let id = tool["id"].as_i64().unwrap();
+        assert!(tool["finger_holes"].as_array().unwrap().is_empty());
+
+        let holes = serde_json::json!([
+            {"x": 0.0, "y": -13.0, "radius": 3.0, "shape": "cylinder"}
+        ]);
+        let (status, updated) = send(
+            &app,
+            "POST",
+            &format!("/api/tools/{id}/finger-holes"),
+            Some(serde_json::json!({ "finger_holes": holes })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "set holes: {updated}");
+        assert_eq!(updated["finger_holes"].as_array().unwrap().len(), 1);
+        assert_eq!(updated["finger_holes"][0]["shape"], "cylinder");
+
+        // the same tool's bin is smaller by the inscribed radius-3 prism at the cutout depth
+        let volume = |app: axum::Router, id: i64| async move {
+            let res = app
+                .oneshot(
+                    Request::post(format!("/api/tools/{id}/bin"))
+                        .header("content-type", "application/json")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            res.headers()
+                .get("x-sporvaerk-volume-mm3")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .parse::<f64>()
+                .unwrap()
+        };
+        let with = volume(app.clone(), id).await;
+        let (status, cleared) = send(
+            &app,
+            "POST",
+            &format!("/api/tools/{id}/finger-holes"),
+            Some(serde_json::json!({ "finger_holes": [] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "clear: {cleared}");
+        assert!(cleared["finger_holes"].as_array().unwrap().is_empty());
+        let without = volume(app.clone(), id).await;
+        let n = sporvaerk_core::arc_segments(3.0, sporvaerk_core::CURVE_TOLERANCE_MM);
+        let area = 0.5 * n as f64 * 9.0 * (2.0 * std::f64::consts::PI / n as f64).sin();
+        let expected = area * 20.0;
+        assert!(
+            ((without - with) - expected).abs() < 1e-3,
+            "the notch cut {} mm3, expected {expected}",
+            without - with
+        );
+    }
+
+    #[tokio::test]
+    async fn finger_holes_are_validated() {
+        let app = app();
+        let outline = serde_json::json!([
+            {"x": -20.0, "y": -4.0}, {"x": 20.0, "y": -4.0},
+            {"x": 20.0, "y": 4.0}, {"x": -20.0, "y": 4.0}
+        ]);
+        let (_, tool) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({
+                "name": "v", "thickness_mm": 20.0, "outline": outline, "smoothed": false
+            })),
+        )
+        .await;
+        let id = tool["id"].as_i64().unwrap();
+
+        // a zero radius is refused
+        let (status, _) = send(
+            &app,
+            "POST",
+            &format!("/api/tools/{id}/finger-holes"),
+            Some(serde_json::json!({
+                "finger_holes": [{"x": 0.0, "y": -13.0, "radius": 0.0, "shape": "cylinder"}]
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "radius 0 refused");
+
+        // a non-numeric coordinate never reaches the handler: the JSON body is refused
+        let bad = app
+            .clone()
+            .oneshot(
+                Request::post(format!("/api/tools/{id}/finger-holes"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        r#"{"finger_holes":[{"x":"NaN","y":-13.0,"radius":3.0,"shape":"cylinder"}]}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(
+            bad.status().is_client_error(),
+            "a non-numeric coordinate is refused, got {}",
+            bad.status()
+        );
+
+        // a missing tool is 404
+        let (status, _) = send(
+            &app,
+            "POST",
+            "/api/tools/99999/finger-holes",
+            Some(serde_json::json!({ "finger_holes": [] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "missing tool 404");
     }
 }

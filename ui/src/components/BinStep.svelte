@@ -5,17 +5,21 @@
     generateBinForTool,
     layoutBin,
     listBins,
+    setFingerHoles,
     setOutline,
     setThicknessProfile,
     updateBin,
     type BinOptions,
     type BinResult,
+    type Cut,
     type Placement,
     type SavedBin,
     type Tool,
   } from '../lib/api';
   import { formatBinInfo, outlineBox, parseOutline } from '../lib/outline';
   import { formatDepths, parseStations } from '../lib/stations';
+  import { notchAtLongEdge } from '../lib/holes';
+  import { cutHeight, cutWidth, shapeLabel, sizedByRadius } from '../lib/holeShape';
   import {
     GRID_PITCH_MM,
     parseGrid,
@@ -107,6 +111,11 @@
   let profileError = $state<string | null>(null);
   let depths = $state<string | null>(null);
   let profileBusy = $state(false);
+
+  // The tool's finger holes (the Tool group's list): a change posts the whole list.
+  let holesBusy = $state(false);
+  let holesError = $state<string | null>(null);
+  const holes = $derived(tool?.finger_holes ?? []);
 
   const outline = $derived(tool?.outline ?? []);
   const toolMap = $derived(new Map(tools.map((t) => [t.id, t.outline])));
@@ -353,6 +362,60 @@
     } finally {
       profileBusy = false;
     }
+  }
+
+  /** Post the tool's finger holes, then rebuild the board so the bin shows the notch. */
+  async function saveHoles(next: Cut[]) {
+    if (!tool) return;
+    holesBusy = true;
+    holesError = null;
+    try {
+      const updated = await setFingerHoles(tool.id, next);
+      onupdated(updated);
+      await request('keep');
+    } catch (e) {
+      holesError = e instanceof Error ? e.message : String(e);
+    } finally {
+      holesBusy = false;
+    }
+  }
+
+  /** Add the pinch notch at the tool's long edge (a hole at the centre cuts nothing). */
+  async function addNotch() {
+    if (!tool) return;
+    const cut = notchAtLongEdge(tool.outline);
+    if (!cut) {
+      holesError = 'the tool needs an outline before a notch can be placed';
+      return;
+    }
+    await saveHoles([...holes, cut]);
+  }
+
+  /** Change one hole's radius, keeping its placement and shape. */
+  async function setHoleRadius(i: number, value: string) {
+    const r = Number(value);
+    if (!Number.isFinite(r) || r <= 0) {
+      holesError = 'radius must be a positive number';
+      return;
+    }
+    const next = holes.map((h, k) => (k === i ? { ...h, radius: r } : h));
+    await saveHoles(next);
+  }
+
+  /** Remove one hole. */
+  async function removeHole(i: number) {
+    await saveHoles(holes.filter((_, k) => k !== i));
+  }
+
+  /** Change one side (width or height) of a size-by-extent hole. */
+  async function setHoleSide(i: number, side: 'width' | 'height', value: string) {
+    const v = Number(value);
+    if (!Number.isFinite(v) || v <= 0) {
+      holesError = 'that side must be a positive number';
+      return;
+    }
+    const next = holes.map((h, k) => (k === i ? { ...h, [side]: v } : h));
+    await saveHoles(next);
   }
 
   /** Drop a pending nudge burst: whatever action comes next posts the board itself. */
@@ -666,6 +729,73 @@
                   {/if}
                   {#if depths}
                     <p class="depths" data-testid="depths">Pocket depths: {depths}</p>
+                  {/if}
+
+
+                  <h5>Finger holes</h5>
+                  {#if holes.length === 0}
+                    <p class="muted small" data-testid="holes-empty">No finger holes yet</p>
+                  {/if}
+                  {#each holes as h, i (i)}
+                    <div class="hole-row" data-testid="hole-row">
+                      <span class="hole-shape" data-testid="hole-shape">{shapeLabel(h.shape)}</span>
+                      {#if sizedByRadius(h.shape)}
+                        <label for="hole-radius-{i}">Radius (mm)</label>
+                        <input
+                          id="hole-radius-{i}"
+                          value={h.radius}
+                          inputmode="decimal"
+                          data-testid="hole-radius"
+                          onchange={(e) => setHoleRadius(i, e.currentTarget.value)}
+                        />
+                      {:else}
+                        <label for="hole-width-{i}">Width (mm)</label>
+                        <input
+                          id="hole-width-{i}"
+                          value={cutWidth(h)}
+                          inputmode="decimal"
+                          data-testid="hole-width"
+                          onchange={(e) => setHoleSide(i, 'width', e.currentTarget.value)}
+                        />
+                        <label for="hole-height-{i}">Height (mm)</label>
+                        <input
+                          id="hole-height-{i}"
+                          value={cutHeight(h)}
+                          inputmode="decimal"
+                          data-testid="hole-height"
+                          onchange={(e) => setHoleSide(i, 'height', e.currentTarget.value)}
+                        />
+                      {/if}
+                      <button
+                        type="button"
+                        class="ghost"
+                        disabled={holesBusy}
+                        data-testid="hole-remove"
+                        title="Remove this finger hole"
+                        onclick={() => removeHole(i)}
+                      >Remove</button>
+                    </div>
+                  {/each}
+                  <div class="hole-actions">
+                    <button
+                      type="button"
+                      disabled={holesBusy || !tool}
+                      data-testid="add-notch"
+                      title="Add a 44 x 26 mm notch straddling the tool's long edge"
+                      onclick={() => addNotch()}
+                    >+ Add notch</button>
+                    {#if holes.length > 0}
+                      <button
+                        type="button"
+                        class="ghost"
+                        disabled={holesBusy}
+                        data-testid="clear-holes"
+                        onclick={() => saveHoles([])}
+                      >Clear holes</button>
+                    {/if}
+                  </div>
+                  {#if holesError}
+                    <p class="error" role="alert" data-testid="holes-error">{holesError}</p>
                   {/if}
 
                   <details class="sub" data-testid="sec-outline">

@@ -235,6 +235,14 @@ export function setOutline(id: number, outline: Point[]): Promise<Tool> {
   });
 }
 
+/** Replace a tool's finger holes: an empty list clears them. */
+export function setFingerHoles(toolId: number, holes: Cut[]): Promise<Tool> {
+  return request<Tool>(`/api/tools/${toolId}/finger-holes`, {
+    method: 'POST',
+    body: JSON.stringify({ finger_holes: holes }),
+  });
+}
+
 export function setThicknessProfile(
   id: number,
   stations: Station[],
