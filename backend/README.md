@@ -8,7 +8,7 @@ The Rust backend: a cargo workspace of five crates. Domain docs live here, besid
 | `sporvaerk-geom` | `crates/geom` | Gridfinity bin solids: shell, lip, magnets, pockets, binary STL |
 | `sporvaerk-store` | `crates/store` | SQLite, the schema and its migrations |
 | `sporvaerk-trace` | `crates/trace` | photo mask to outline in millimetres: warp, paper corners, mask smoothing, the ONNX models |
-| `sporvaerk-api` | `crates/api` | the HTTP surface and the `sporvaerk` binary |
+| `sporvaerk-api` | `crates/api` | the HTTP surface, the `sporvaerk` binary, and the foam-sheet / Gridfinity-tray / tray-to-foam generators (`src/foam.rs`, `tray.rs`, `tray2foam.rs`) |
 
 See `docs/design.md` for the boundaries, the schema and the cache model.
 
@@ -16,7 +16,7 @@ See `docs/design.md` for the boundaries, the schema and the cache model.
 
 ```bash
 nix develop              # or: direnv allow, once
-cargo test --locked      # 194 tests across the five crates
+cargo test --locked      # 234 tests across the five crates
 cargo clippy --all-targets
 cargo fmt --all
 cargo run -- --port 8787 --db sporvaerk.db

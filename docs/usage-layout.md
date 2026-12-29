@@ -5,6 +5,10 @@
 > `openspec`, `serve`, `sporvaerk`; packages: `backend`, `ui`, `models`, `demo-seed`).
 > Kept on this branch as the requirement and evidence record; the Rust rewrite re-specifies
 > each capability in `openspec/specs/`.
+>
+> **Not ported:** the drawer layout planner is not in the Rust release. Grid placement is the
+> Bin step (auto-size, nest, drag) and the foam sheet is the **Foam** view; there is no separate
+> `layout.json` document.
 
 `layout` plans one measured drawer: a Gridfinity bin band along the top edge, and one foam
 panel below it holding every remaining tool as a pocket. It reads the tool library Tracefinity

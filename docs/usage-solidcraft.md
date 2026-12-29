@@ -5,6 +5,9 @@
 > `openspec`, `serve`, `sporvaerk`; packages: `backend`, `ui`, `models`, `demo-seed`).
 > Kept on this branch as the requirement and evidence record; the Rust rewrite re-specifies
 > each capability in `openspec/specs/`.
+>
+> **Not ported:** SolidCraft and its CLI are not used by the Rust release. The tray generator
+> builds its own bin; there is no STEP or `.sc` output yet.
 
 SolidCraft is a parametric 3D CAD app and its command-line twin. The flake packages the
 **CLI only**: `packages.solidcraft-cli` / `apps.solidcraft-cli`, version **0.68.0**.

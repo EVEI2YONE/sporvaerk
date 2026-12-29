@@ -10,8 +10,9 @@ because a traced outline is only as good as its scale and a cut foam panel is ir
   overhang the paper; the tracer handles it.
 - One station for every photo: same distance, same lighting, same paper corner marks visible in
   frame. A photo station saved in Tracefinity records the setup.
-- Complex or tall objects (drill bodies, power tools, anything with an undercut) are a photo
-  set for RealityScan, not a single top-down frame.
+- Complex or tall objects (drill bodies, power tools, anything with an undercut) would be a
+  photo set for photogrammetry; RealityScan is out of scope for these releases (D32) and the
+  pipeline traces from a single top-down frame.
 
 ## 2. Measure (digital caliper) and calibrate
 
@@ -37,12 +38,11 @@ because a traced outline is only as good as its scale and a cut foam panel is ir
 
 | Target | Producer | Output | Notes |
 | --- | --- | --- | --- |
-| Gridfinity bin | Tracefinity (or `outline2bin`, M3) | STL / 3MF | 42 mm grid, magnet holes, stacking lip; cutout clearance and chamfer are bin settings |
-| Foam cut sheet | `outline2foam` (M2) | 1:1 DXF + SVG | `panel` layer = drawer inside size; `pocket` layer = one closed contour per tool with fit clearance (start 0.4 mm); ≥ 5 mm web between pockets |
-| Drawer layout | `layout` (M4) | JSON + sheet | grid cells for bins, remaining area as foam panel |
-| Shadowbox / enclosure | SolidCraft (Windows GUI or headless CLI) | STL / 3MF / STEP | parametric: drawer W×D×H, wall, foam depth as named parameters |
-| Gridfinity tray with pockets | `outline2tray` (M8) | STL / STEP / `.sc` | Gridfinity plugin bin (solid, lip) with each outline buffered and cut `--tool-depth` into the top |
-| Shadow foam from a tray | `tray2foam` (M9) | 1:1 DXF + SVG + manifest | the same tray as a foam block: panel = bin outer footprint, pockets at the tray positions; `--foam` > pocket depth, base ≥ 10 mm noted |
+| Gridfinity bin | the Bin step (backend) | STL | 42 mm grid, magnet holes, stacking lip; cutout clearance and chamfer are bin settings; `POST /api/bins/*` |
+| Foam cut sheet | the Foam view (`api::foam`) | 1:1 DXF + SVG + manifest | `panel` layer = drawer inside size; `pocket` layer = one closed contour per tool with fit clearance (start 0.4 mm); ≥ 5 mm web between pockets; printable SVG with the 22 mm check strip |
+| Gridfinity tray with pockets | the Tray view (`api::tray`) | STL + pocket SVGs + manifest | smallest bin holding the buffered outlines, solid interior with stacking lip, each pocket cut to the tool depth; no STEP or `.sc` here |
+| Shadow foam from a tray | the Tray view (`api::tray2foam`) | 1:1 DXF + SVG + manifest | the same tray as a foam block: panel = bin outer footprint, pockets at the tray positions; foam > pocket depth, base < 10 mm noted |
+| Shadowbox / enclosure | (not a built output) | — | the tray generator covers the bin + pockets case; a boxed enclosure would be its own change |
 
 ## 5. Cut and print
 
@@ -57,14 +57,11 @@ because a traced outline is only as good as its scale and a cut foam panel is ir
   tight pocket is fixed by peeling one more layer, a loose one is not fixable — that is why
   clearance starts small and the calibration is checked first.
 
-## 6. Complex objects (RealityScan, Windows)
+## 6. Complex objects
 
-- Photo set around the object with a scale bar (or two marked points measured with the
-  caliper) in frame.
-- RealityScan 2.2 with GPU on Windows: align, mesh, texture optional; export OBJ/GLB/STL.
-- The mesh is a reference solid, not a machined part: expect holes and non-watertight edges.
-  Import into SolidCraft as a mesh body to model the pocket or enclosure around it; the
-  caliper dimensions remain the dimensioning reference.
+Photogrammetry from a scan (RealityScan on Windows) is out of scope for these releases
+(D32). The tools the pipeline covers are traced from a single top-down photo; a complex
+object's outline is drawn in the Trace step and calibrated against the caliper.
 
 ## Data locations
 

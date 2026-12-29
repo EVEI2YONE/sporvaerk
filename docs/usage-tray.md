@@ -5,6 +5,11 @@
 > `openspec`, `serve`, `sporvaerk`; packages: `backend`, `ui`, `models`, `demo-seed`).
 > Kept on this branch as the requirement and evidence record; the Rust rewrite re-specifies
 > each capability in `openspec/specs/`.
+>
+> **Now in Rust (r71):** the Gridfinity tray is `api::tray` — `POST /api/tray/manifest`,
+> `/api/tray/stl` and `/api/tray/pocket/{i}`, and the **Tray** view (home bar "Gridfinity
+> tray"). The bin is built by `sporvaerk-geom` itself (solid interior, stacking lip, pockets
+> cut to the tool depth): no SolidCraft, no plugin zip, and no `bin.step` or `bin.sc`.
 
 `outline2tray` turns Tracefinity tool outlines into a printable, editable tray: a **Gridfinity
 bin** built by the pinned SolidCraft Gridfinity plugin (`tharje/gridfinity-solidcraft` 1.7.6,

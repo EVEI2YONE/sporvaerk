@@ -10,8 +10,8 @@ nix flake check --keep-going   # the gate: every check, and the printed count
 nix fmt                        # formatting (nixfmt + rustfmt)
 nix develop                    # rustc 1.99.0, cargo, clippy, rustfmt, cargo-nextest,
                                # openspec, statix, deadnix (or: direnv allow, once)
-cargo test --locked            # the backend suite (96 tests)
-cd ui && pnpm test             # the UI unit tests (13 tests)
+cargo test --locked            # the backend suite (234 tests)
+cd ui && pnpm test             # the UI unit tests (259 tests)
 ```
 
 **The devshell or a flake app is the only environment for local work.** `nix develop -c <cmd>`
@@ -73,12 +73,16 @@ five crates; a rule belongs in `sporvaerk-core`, persistence in `sporvaerk-store
 | finger channels (bin-level scoops, interior clip, keep-out clamp) | `backend/crates/geom/src/lib.rs`, `backend/crates/core/src/lib.rs` |
 | placement rules (auto-size, centring, fractions) | `backend/crates/core/src/lib.rs` |
 | the tool→bin bridge | `backend/crates/geom/src/bridge.rs` |
+| the foam cut sheet (shelf packing, DXF, SVG check strip) | `backend/crates/api/src/foam.rs` |
+| the Gridfinity tray (bin sizing, pocket SVGs, manifests) | `backend/crates/api/src/tray.rs` |
+| tray→foam sheet from a tray directory | `backend/crates/api/src/tray2foam.rs` |
 | `POST /api/bins/generate` | `backend/crates/api/src/lib.rs` `generate_bin` |
 | outline attach (`POST /api/tools/{id}/outline`) | `backend/crates/api/src/lib.rs` `set_outline`, `store::set_outline` |
 | outline parsing + bin info (UI) | `ui/src/lib/outline.ts` |
 | the bin view (drawer, 2D plane, 3D viewer) | `ui/src/components/BinStep.svelte`, `LayoutPlane.svelte`, `BinViewer.svelte`; `ui/src/lib/drawer.ts`, `viewer.ts` |
 | serving the UI: SPA fallback, JSON 404 for `/api/*`, traversal refusal | `backend/crates/api/src/lib.rs` `router_with_ui`, `serve_ui` |
 | the only API client; stations parsing | `ui/src/lib/api.ts`, `ui/src/lib/stations.ts` |
+| the Foam and Tray views | `ui/src/components/FoamStep.svelte`, `TrayStep.svelte` |
 
 The legacy Python/TypeScript rule table (photo handles, scale, rotation, wall clamps) is the
 requirement record on `main` and in `openspec/specs/`; a capability is re-specified and

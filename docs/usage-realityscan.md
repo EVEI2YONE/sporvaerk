@@ -5,6 +5,8 @@
 > `openspec`, `serve`, `sporvaerk`; packages: `backend`, `ui`, `models`, `demo-seed`).
 > Kept on this branch as the requirement and evidence record; the Rust rewrite re-specifies
 > each capability in `openspec/specs/`.
+>
+> **Out of scope (D32):** RealityScan and the scan handoff are not part of the release series.
 
 Complex tools are scanned by RealityScan on the Windows host (the guest has no supported GPU
 path for it). This flake owns the boundary: the folder contract, the Windows batch that drives

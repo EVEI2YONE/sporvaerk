@@ -293,16 +293,13 @@ move the solid, or an error message that does not say which field was wrong.
 
 ## 7. What is not there yet
 
-- **Added in r71:** the Tray view (home bar "Gridfinity tray") plans a printable Gridfinity
-  bin from the tool library (smallest fitting cells, height units from the tool depth) with a
-  watertight STL and per-pocket SVGs, and turns a tray into a 1:1 shadow-foam cut sheet
-  (panel = the bin outer footprint, pockets at the tray positions, cut depth/base recorded).
-  The legacy Python generators are no longer needed; there is no STEP export and no
-  SolidCraft `.sc` design (this tree builds the bin itself).
-- **Added in r70:** the Foam view (home bar "Foam cut sheet") plans a 1:1 drawer foam panel
-  from the tool library and offers a printable SVG (22 mm check strip, 100 mm and 3 in
-  rulers, "PRINT AT 100%") and a millimetre DXF cut file (panel / pocket / label layers).
-  The legacy outline2tray and tray2foam generators are still not ported.
+- **The Foam and Tray views are the current generators.** Home bar **Foam cut sheet**
+  plans a 1:1 drawer foam panel from the tool library (printable SVG with the 22 mm check
+  strip and both rulers, millimetre DXF with panel / pocket / label layers). Home bar
+  **Gridfinity tray** plans a printable bin (smallest fitting cells, height units from the
+  tool depth) with a watertight STL and per-pocket SVGs, and builds a shadow-foam sheet from
+  that tray. There is no STEP export and no SolidCraft `.sc` design: the bin is built by
+  this tree's own `sporvaerk-geom`.
 
 - **The raw photo is not served back.** The Trace step shows the file you just uploaded from the
   browser; the corrected photo comes from `GET /api/traces/{id}/corrected`.
@@ -310,8 +307,9 @@ move the solid, or an error message that does not say which field was wrong.
   unlike the paper path which rectifies the sheet.
 - **The 3D view is a viewer, not an editor** — orbit, zoom and the view buttons, no editing.
 - **No touch pinch-zoom** on the photo: the wheel and the buttons zoom, a one-finger drag pans.
-- **Partial bins, inserts, text labels, half-grid bases** and the foam/tray outputs from the
-  legacy pipeline are not ported.
+- **Partial bins, inserts, text labels and half-grid bases** are not ported; the legacy
+  Python generators (`outline2foam`, `outline2tray`, `tray2foam`) still live on `main` as the
+  requirement record but are not needed on this branch.
 - The finger-hole editor sets a hole's shape, its radius or width/height and its depth
   override; the hole's position is still the notch rule's (+ Add notch prefers a qualifying
   dip on the long edge, else the edge's midpoint). A channel's row sets its shape, width,

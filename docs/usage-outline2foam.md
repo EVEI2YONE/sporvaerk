@@ -5,6 +5,10 @@
 > `openspec`, `serve`, `sporvaerk`; packages: `backend`, `ui`, `models`, `demo-seed`).
 > Kept on this branch as the requirement and evidence record; the Rust rewrite re-specifies
 > each capability in `openspec/specs/`.
+>
+> **Now in Rust (r70):** the drawer foam cut sheet is `api::foam` — `POST /api/foam/sheet`,
+> `/api/foam/sheet.dxf` and `/api/foam/sheet.svg`, and the **Foam** view (home bar "Foam cut
+> sheet"). It reads the stored tool library, not tool SVGs on disk.
 
 `outline2foam` places traced tool outlines on a 1:1 sheet for a measured drawer and writes
 the sheet as DXF (for a cutter) and SVG (for a printer or a look on screen). It reads the

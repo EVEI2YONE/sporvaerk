@@ -5,6 +5,9 @@
 > `openspec`, `serve`, `sporvaerk`; packages: `backend`, `ui`, `models`, `demo-seed`).
 > Kept on this branch as the requirement and evidence record; the Rust rewrite re-specifies
 > each capability in `openspec/specs/`.
+>
+> **Now in Rust (r71):** the tray->foam sheet is `api::tray2foam` — `POST /api/tray2foam/sheet`,
+> `/sheet.dxf` and `/sheet.svg`, reached from the **Tray** view's "Build foam sheet".
 
 `tray2foam` takes the output directory of `outline2tray` (a SolidCraft Gridfinity bin with the
 traced pockets) and writes the same thing as **shadow foam**: a 1:1 cut sheet whose panel is

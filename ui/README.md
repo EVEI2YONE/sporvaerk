@@ -5,12 +5,14 @@ The front end: Svelte 5 + TypeScript + Vite, built to static assets and served b
 
 | Path | Holds |
 | --- | --- |
-| `src/App.svelte` | the shell: header, the trace view, the bin view (BinStep owns its drawer) |
-| `src/components/HomeStep.svelte` | the photo uploader, the tool library (cards), the trash panel |
+| `src/App.svelte` | the shell: header and stops, the home / trace / bin / foam / tray views |
+| `src/components/HomeStep.svelte` | the photo uploader, the tool library (cards), the trash panel, the Foam cut sheet / Gridfinity tray buttons |
 | `src/components/TraceStep.svelte` | the trace workbench: canvas, inspector (Scale, Trace, Outline) |
 | `src/components/BinStep.svelte` | the bin view: collapsible Bin settings drawer (Tools, Dimensions, Cutout, Base, Board, Tool), 2D layout plane, 3D view, STL link |
 | `src/components/LayoutPlane.svelte` | the 2D plane: grid, placed pockets, drag and quarter-turn handles |
 | `src/components/BinViewer.svelte` | the 3D view of a generated STL (Threlte + three's STLLoader) |
+| `src/components/FoamStep.svelte` | the Foam cut sheet view: drawer fields, tool pick, manifest summary, DXF/SVG downloads |
+| `src/components/TrayStep.svelte` | the Gridfinity tray view: bin fields, tray summary, STL + per-pocket SVGs, the foam sheet built from the tray |
 | `src/lib/api.ts` | the only place that knows the backend's URLs and JSON shapes |
 | `src/lib/stations.ts` | pure helpers for the profile form (parse stations, format depths) |
 | `src/lib/outline.ts` | pure helpers for the outline box and the bin info line |

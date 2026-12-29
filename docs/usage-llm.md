@@ -5,6 +5,9 @@
 > `openspec`, `serve`, `sporvaerk`; packages: `backend`, `ui`, `models`, `demo-seed`).
 > Kept on this branch as the requirement and evidence record; the Rust rewrite re-specifies
 > each capability in `openspec/specs/`.
+>
+> **Not ported:** the local LLM endpoint is not part of the Rust release. Tool naming is
+> manual (rename in the library).
 
 **Status: not used by the pipeline (owner decision 2026-12-20).** Tracefinity's bundled
 models trace masks but cannot name tools; upstream's optional naming wants an external

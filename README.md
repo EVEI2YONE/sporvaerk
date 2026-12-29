@@ -1,8 +1,9 @@
 # sporvaerk
 
-**Status:** rebuilt from scratch on branch `rust-foundation` (2026-12-24). The Rust backend
-foundation is in place (`backend/`, five crates, SQLite, crane). The legacy Python +
-TypeScript pipeline that shipped M1–M63 lives on `main` and in this branch's history.
+**Status:** rebuilt on branch `rust-foundation` (2026-12-24). The release series R1-R11 is
+complete: the Rust backend, the Svelte UI, the tracer, and the bin, foam-sheet and Gridfinity
+tray generators all run from this flake (no Python at run time). The legacy Python + TypeScript
+pipeline that shipped M1–M63 lives on `main` and in this branch's history.
 
 Storage for a real tool collection in drawers of any dimension: Gridfinity bins (FDM printed)
 and shadowfoam cut-outs (scalpel or router). Photos of tools become traced outlines; outlines
@@ -16,7 +17,7 @@ become bins, foam cut sheets and CAD parts.
 | `ui/` | Svelte 5 + Vite SPA, built static and served by the backend | `ui/README.md`, `ui/docs/design.md` |
 | `nix/` | per-system flake modules | `ARCHITECTURE.md` |
 | `openspec/` | changes and live specs | `AGENTS.md` |
-| `docs/` | workflow, research reports, usage pages | this file |
+| `docs/` | workflow, manual testing, research reports, usage pages | this file |
 
 The domain boundaries are top level: each domain is a directory with its own README and its
 own `docs/`. The root holds the flake, the specs and the plans — no source.
@@ -44,7 +45,7 @@ own `docs/`. The root holds the flake, the specs and the plans — no source.
 | `RESEARCH.md` | The research reports in `docs/research/` and what changed the design |
 | `docs/workflow.md` | The physical and digital procedure: capture, measure, trace, verify, cut |
 | `docs/manual-testing.md` | How to run against a throwaway db, seed real outlines, generate a bin, and what a defect is |
-| `docs/research/` | Six research reports, kept as the evidence base |
+| `docs/research/` | Eight research reports, kept as the evidence base |
 
 ## Layout
 
@@ -77,8 +78,9 @@ docs/                     workflow, manual-testing, research, usage
 
 ## Non-goals
 
-- A tracer, a parametric CAD kernel, or a layout web app. Tracefinity, SolidCraft, OpenSCAD
-  and the existing Gridfinity layout tool do those better than a rebuild would.
+- A parametric CAD kernel or a general layout web app. The tracer is this tree's own
+  (`sporvaerk-trace`, the packaged ONNX models); the bin, foam-sheet and tray generators are
+  this tree's own too (`sporvaerk-geom`, `api::foam`, `api::tray`).
 - STEP files from our own generator. CadQuery and build123d are not in nixpkgs, and STEP would
   need a network resolver; SolidCraft converts STL to STEP if one is ever needed.
 - Driving RealityScan or the SolidCraft GUI from Nix. Both are outside the flake's control
