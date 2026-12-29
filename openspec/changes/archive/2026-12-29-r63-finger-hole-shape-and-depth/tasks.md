@@ -24,5 +24,5 @@
 | Browser proof (shape) | dev build, Wera bin 2×5, Tool group | notch: `74,553,049.4 mm³`, select `stadium` of 7 options, width 44 height 26, depth empty; → `circle`: `74,554,608.3 mm³`, radius 22, width/height fields gone |
 | Browser proof (depth) | depth field → 10 | `74,556,844.5 mm³`, depth `10`, no error (shallower override removes less) |
 | Restore | remove the hole | back to `74,557,678.9 mm³`, 0 rows |
-| Gate | `nix flake check --keep-going` | pending |
-| Archive | `nix run .#openspec -- archive r63-finger-hole-shape-and-depth --yes` | pending |
+| Gate | `nix flake check --keep-going` | `all checks passed!` |
+| Archive | `nix run .#openspec -- archive r63-finger-hole-shape-and-depth --yes` | archived as `2026-12-29-r63-finger-hole-shape-and-depth`; +0 added, ~2 modified |
