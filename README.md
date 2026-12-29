@@ -1,7 +1,7 @@
 # sporvaerk
 
 **Status:** rebuilt from scratch on branch `rust-foundation` (2026-12-24). The Rust backend
-foundation is in place (`backend/`, three crates, SQLite, crane). The legacy Python +
+foundation is in place (`backend/`, five crates, SQLite, crane). The legacy Python +
 TypeScript pipeline that shipped M1–M63 lives on `main` and in this branch's history.
 
 Storage for a real tool collection in drawers of any dimension: Gridfinity bins (FDM printed)
@@ -40,7 +40,7 @@ own `docs/`. The root holds the flake, the specs and the plans — no source.
 | --- | --- |
 | `DECISIONS.md` | Locked choices, findings that resolved questions, open items with defaults |
 | `ARCHITECTURE.md` | Components, data flow, the WSL/Windows boundary, target flake layout |
-| `MILESTONES.md` | M0–M7, each with deliverables and the command that proves it |
+| `MILESTONES.md` | M0–M63 and R1–R11, each with deliverables and the command that proves it |
 | `RESEARCH.md` | The research reports in `docs/research/` and what changed the design |
 | `docs/workflow.md` | The physical and digital procedure: capture, measure, trace, verify, cut |
 | `docs/manual-testing.md` | How to run against a throwaway db, seed real outlines, generate a bin, and what a defect is |
@@ -55,6 +55,7 @@ backend/                  cargo workspace
   crates/core/            sporvaerk-core: pure rules, f64 + serde, no I/O
   crates/geom/            sporvaerk-geom: Gridfinity shell, lip, magnets, pockets → STL
   crates/store/           sporvaerk-store: sqlite, schema, migrations
+  crates/trace/           sporvaerk-trace: photo mask -> outline in mm (warp, paper corners, ONNX models)
   crates/api/             sporvaerk-api: axum router + the `sporvaerk` binary
   docs/design.md          boundaries, schema, cache model
 ui/                       Svelte 5 + TypeScript + Vite SPA

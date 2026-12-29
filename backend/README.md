@@ -1,12 +1,13 @@
 # backend/
 
-The Rust backend: a cargo workspace of three crates. Domain docs live here, beside the code.
+The Rust backend: a cargo workspace of five crates. Domain docs live here, beside the code.
 
 | Crate | Path | Owns |
 | --- | --- | --- |
 | `sporvaerk-core` | `crates/core` | domain types and the pure rules (pocket depth, step, clamps) |
 | `sporvaerk-geom` | `crates/geom` | Gridfinity bin solids: shell, lip, magnets, pockets, binary STL |
 | `sporvaerk-store` | `crates/store` | SQLite, the schema and its migrations |
+| `sporvaerk-trace` | `crates/trace` | photo mask to outline in millimetres: warp, paper corners, mask smoothing, the ONNX models |
 | `sporvaerk-api` | `crates/api` | the HTTP surface and the `sporvaerk` binary |
 
 See `docs/design.md` for the boundaries, the schema and the cache model.
@@ -15,7 +16,7 @@ See `docs/design.md` for the boundaries, the schema and the cache model.
 
 ```bash
 nix develop              # or: direnv allow, once
-cargo test --locked      # 96 tests across the four crates
+cargo test --locked      # 194 tests across the five crates
 cargo clippy --all-targets
 cargo fmt --all
 cargo run -- --port 8787 --db sporvaerk.db

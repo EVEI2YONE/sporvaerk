@@ -48,8 +48,9 @@ into a store path, which `fileset.toSource` refuses).
 ## Core modules (sporvaerk's rules)
 
 One implementation per rule, each with its own unit test. The backend is a cargo workspace of
-three crates; a rule belongs in `sporvaerk-core`, persistence in `sporvaerk-store`, HTTP in
-`sporvaerk-api`. Extend these instead of adding a second copy.
+five crates; a rule belongs in `sporvaerk-core`, persistence in `sporvaerk-store`, HTTP in
+`sporvaerk-api`, bin solids in `sporvaerk-geom`, and the photo-to-outline pipeline in
+`sporvaerk-trace`. Extend these instead of adding a second copy.
 
 | Rule | Where |
 | --- | --- |
