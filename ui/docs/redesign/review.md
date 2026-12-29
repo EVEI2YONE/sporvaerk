@@ -86,3 +86,28 @@ Open `layouts.html?pass=2`. New ids N02–N08 are rows added to `features.csv`.
 | R15 | The whole card opens the picker; a wrong file says why | UI only |
 
 ![Pass 2](renders/pass2.png)
+
+## Review 3: pass 2
+
+- The working and failed states were drawn on one screen and contradict each other.
+- The Bin panel is one long flat list: Download sits among layout buttons, and Fit grid, Snap and New bin are far from the layout they act on.
+- The step bar still offers Size for a tool that has no photo.
+- **R16:** "height units", "chamfer", "lip", "BiRefNet V2", "mm/px" and "24 pts · no thickness" remain.
+- **R17:** still no way to set how loose the tool sits.
+- Nothing says what to do after downloading, and nothing shows a phone-width screen.
+
+## Pass 3: plain words and one place for each thing
+
+Open `layouts.html?pass=3`.
+
+| Review 3 point | Change | Needs |
+| --- | --- | --- |
+| Two states | Working and failed are separate screens | — |
+| Long panel | Grouped as tool, Size, Finish, then Download; layout buttons sit over the layout | UI only |
+| Dead end | Size is greyed once you are on a bin | UI only |
+| R16 | Height in mm, "How deep the tool sits", "Soften the top edge", "Stackable", "Best quality" | UI only |
+| R17 (N09) | Fit: Snug / Normal / Loose (0.5 / 1 / 1.5 mm, proposed values) | UI only (`clearance` is already sent and stored; the UI must also reload it) |
+| N10 | After download: add a tool to this bin, or photograph another | UI only |
+| N11 | Phone: one column, main button at the bottom | UI only |
+
+![Pass 3](renders/pass3.png)
