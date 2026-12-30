@@ -98,12 +98,12 @@ while a photo is still on the workbench.
 4. **Bin & 3D** — the bin view opens on the new tool with its bin already built. On the left
    a collapsible **Bin settings** drawer holds the parameters: the **Tools** list, then the
    groups **Dimensions** (height units as a slider beside its field, grid readout), **Cutout**
-   (depth, top chamfer, clearance and padding as sliders beside their fields, the clearance
-   chips Snug/Standard/Loose/Roomy under them), **Base** (stacking lip and magnets as switches),
+   (depth, top chamfer, clearance and padding as sliders beside their fields, each with a `?`
+   tip on hover or focus), **Base** (stacking lip and magnets as switches),
    **Board** (placed tools, `+ <name>`, Fit grid, New bin, Snap) and **Tool** (thickness profile
    and the outline editor). Fields share a wrapping row that fills the drawer before it stacks;
    the depth slider stops at the ceiling the API reported. Labels read at 12 px or more and
-   each parameter carries a one-line hint on hover. The drawer and the two panes fit one
+   each parameter carries a `?` tip on hover or focus. The drawer and the two panes fit one
    screen: the 2D plane scales the bin to its pane instead of sizing the pane to the bin. Each group closes to a summary of what it decided, so an unused group
    takes one line; the drawer itself collapses to a rail with the ◀ toggle so the panes take
    the width. To the right: the tool meta line, the volume / triangle count / grid /

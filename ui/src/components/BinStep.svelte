@@ -66,12 +66,10 @@
   } from '../lib/binHistory';
   import {
     CHAMFER_RANGE,
-    CLEARANCE_PRESETS,
     CLEARANCE_RANGE,
     HEIGHT_UNITS_RANGE,
     PADDING_RANGE,
     PARAM_HINTS,
-    activeClearancePreset,
     baseSummary,
     boardSummary,
     cutoutSummary,
@@ -81,6 +79,7 @@
     toolSummary,
   } from '../lib/drawer';
   import BinViewer from './BinViewer.svelte';
+  import HelpTip from './HelpTip.svelte';
   import LayoutPlane from './LayoutPlane.svelte';
   import SliderField from './SliderField.svelte';
 
@@ -790,11 +789,6 @@
     }
   }
 
-  /** The clearance field's chips: a click writes that millimetre value into the field. */
-  function setClearance(mm: number) {
-    clearance = String(mm);
-  }
-
   const clearanceMm = $derived(Number(clearance));
   /** The cutout depth slider: the API's 5 mm floor to the ceiling its last answer reported. */
   const depthRange = $derived(depthSlider(parseMaxDepth(binResult?.maxDepth ?? null)));
@@ -929,20 +923,6 @@
                       oninput={(v) => (padding = v)}
                     />
                   </div>
-                  <div class="chips" role="group" aria-label="Clearance presets">
-                    {#each CLEARANCE_PRESETS as p (p.name)}
-                      <button
-                        type="button"
-                        class={activeClearancePreset(clearanceMm) === p.name ? 'chip on' : 'chip'}
-                        aria-pressed={activeClearancePreset(clearanceMm) === p.name}
-                        title={`${p.name}: ${p.mm} mm`}
-                        onclick={() => setClearance(p.mm)}
-                        data-testid={`clearance-preset-${p.name}`}
-                      >
-                        {p.name}
-                      </button>
-                    {/each}
-                  </div>
                 </div>
               </details>
 
@@ -955,28 +935,34 @@
                 </summary>
                 <div class="sec-body">
                   <div class="fields">
-                    <label class="switch" title={PARAM_HINTS.lip}>
-                      <input
-                        type="checkbox"
-                        role="switch"
-                        aria-checked={lip}
-                        bind:checked={lip}
-                        data-testid="stacking-lip"
-                      />
-                      <span class="switch-track" aria-hidden="true"></span>
-                      <span class="switch-text">Stacking lip</span>
-                    </label>
-                    <label class="switch" title={PARAM_HINTS.magnets}>
-                      <input
-                        type="checkbox"
-                        role="switch"
-                        aria-checked={magnets}
-                        bind:checked={magnets}
-                        data-testid="magnets"
-                      />
-                      <span class="switch-track" aria-hidden="true"></span>
-                      <span class="switch-text">Magnets</span>
-                    </label>
+                    <div class="switch-field">
+                      <label class="switch">
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          aria-checked={lip}
+                          bind:checked={lip}
+                          data-testid="stacking-lip"
+                        />
+                        <span class="switch-track" aria-hidden="true"></span>
+                        <span class="switch-text">Stacking lip</span>
+                      </label>
+                      <HelpTip label="Stacking lip" text={PARAM_HINTS.lip} />
+                    </div>
+                    <div class="switch-field">
+                      <label class="switch">
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          aria-checked={magnets}
+                          bind:checked={magnets}
+                          data-testid="magnets"
+                        />
+                        <span class="switch-track" aria-hidden="true"></span>
+                        <span class="switch-text">Magnets</span>
+                      </label>
+                      <HelpTip label="Magnets" text={PARAM_HINTS.magnets} />
+                    </div>
                   </div>
                 </div>
               </details>
@@ -1522,27 +1508,18 @@
     font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
   }
-  .chips {
+  .switch-field {
+    position: relative;
     display: flex;
-    gap: var(--space-2);
-    flex-wrap: wrap;
-    margin: 0;
-  }
-  .chip {
-    flex: 1 1 auto;
-    font-size: var(--text-xs);
-    padding: 0.3rem 0.5rem;
-    text-align: center;
-  }
-  .chip.on {
-    border-color: var(--accent);
-    color: var(--accent);
+    align-items: center;
+    flex: 1 1 8rem;
+    min-width: 0;
   }
   .switch {
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
-    flex: 1 1 8rem;
+    flex: 1 1 auto;
     min-height: var(--control-h);
     color: var(--text);
     font-size: var(--text-sm);

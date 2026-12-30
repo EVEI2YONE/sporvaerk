@@ -1,5 +1,6 @@
 <script lang="ts">
   import { sliderValue } from '../lib/drawer';
+  import HelpTip from './HelpTip.svelte';
 
   let {
     id,
@@ -26,7 +27,10 @@
 </script>
 
 <div class="field">
-  <label for={id} title={help}>{label}</label>
+  <div class="head">
+    <label for={id}>{label}</label>
+    {#if help}<HelpTip label={label} text={help} />{/if}
+  </div>
   <div class="control">
     <input
       type="range"
@@ -35,7 +39,6 @@
       step={range.step}
       value={thumb}
       aria-label={`${label} slider`}
-      title={help}
       data-testid={`${testid}-slider`}
       oninput={(e) => oninput(e.currentTarget.value)}
     />
@@ -44,7 +47,6 @@
       class="num"
       {value}
       inputmode="decimal"
-      title={help}
       data-testid={testid}
       oninput={(e) => oninput(e.currentTarget.value)}
     />
@@ -54,11 +56,17 @@
 
 <style>
   .field {
+    position: relative;
     flex: 1 1 9.5rem;
     min-width: 0;
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 0.05rem;
   }
   label {
     margin: 0;

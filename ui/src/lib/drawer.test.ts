@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   CHAMFER_RANGE,
-  CLEARANCE_PRESETS,
   CLEARANCE_RANGE,
   HEIGHT_UNITS_RANGE,
   PADDING_RANGE,
   PARAM_HINTS,
-  activeClearancePreset,
   baseSummary,
   boardSummary,
   cutoutSummary,
@@ -74,26 +72,6 @@ describe('tool summary', () => {
   });
 });
 
-describe('clearance presets', () => {
-  it('offers the four named chips in millimetre order', () => {
-    expect(CLEARANCE_PRESETS.map((p) => [p.name, p.mm])).toEqual([
-      ['Snug', 0.5],
-      ['Standard', 1],
-      ['Loose', 2],
-      ['Roomy', 3],
-    ]);
-  });
-
-  it('marks the chip whose value matches within 0.05 mm', () => {
-    expect(activeClearancePreset(1)).toBe('Standard');
-    expect(activeClearancePreset(0.5)).toBe('Snug');
-    expect(activeClearancePreset(2.02)).toBe('Loose');
-    expect(activeClearancePreset(3)).toBe('Roomy');
-    expect(activeClearancePreset(1.3)).toBeNull();
-    expect(activeClearancePreset(1.06)).toBeNull();
-  });
-});
-
 describe('parametric controls', () => {
   it('spans height units 1..20 in whole units', () => {
     expect(HEIGHT_UNITS_RANGE).toEqual({ min: 1, max: 20, step: 1 });
@@ -143,7 +121,7 @@ describe('padding', () => {
 });
 
 describe('parameter hints', () => {
-  it('gives each parameter one short sentence', () => {
+  it('gives each parameter a short explanation that ends in a full stop', () => {
     expect(Object.keys(PARAM_HINTS)).toEqual([
       'height_units',
       'cutout_depth',
@@ -154,9 +132,12 @@ describe('parameter hints', () => {
       'magnets',
     ]);
     for (const [key, hint] of Object.entries(PARAM_HINTS)) {
-      expect(hint.length, key).toBeLessThanOrEqual(70);
+      expect(hint.length, key).toBeLessThanOrEqual(120);
       expect(hint.endsWith('.'), key).toBe(true);
-      expect(hint.split('.').length - 1, key).toBe(1);
     }
+  });
+
+  it('explains what clearance is for', () => {
+    expect(PARAM_HINTS.clearance).toContain('Space added around every tool outline');
   });
 });

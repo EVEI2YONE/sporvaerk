@@ -4,30 +4,20 @@
 
 import { GRID_PITCH_MM, type Grid } from './layout';
 
-/** The named clearance presets the panel offers under the clearance field (mm). */
-export const CLEARANCE_PRESETS: readonly { name: string; mm: number }[] = [
-  { name: 'Snug', mm: 0.5 },
-  { name: 'Standard', mm: 1 },
-  { name: 'Loose', mm: 2 },
-  { name: 'Roomy', mm: 3 },
-];
-
-/** One-line hints for the drawer's parameters, shown as the labels' title text. */
+/** The drawer's parameter explanations, shown by the "?" help tip beside each label. */
 export const PARAM_HINTS = {
-  height_units: 'Each unit is 7 mm: 4 units make a 28 mm wall.',
-  cutout_depth: "How deep each pocket is cut; the bin's height caps it.",
-  chamfer: "Bevel on the pocket's top edge; 0 leaves it sharp.",
-  clearance: 'Gap around each pocket so a tool drops in and lifts out.',
-  padding: 'Material kept between pockets and to the wall.',
-  lip: 'The lip that lets a bin stack on another.',
-  magnets: 'Magnet pockets in the base.',
+  height_units:
+    'Each height unit is 7 mm, so 4 units make a 28 mm wall. A taller bin allows a deeper pocket.',
+  cutout_depth: "How deep each pocket is cut into the bin. Capped by the bin's height.",
+  chamfer:
+    "Bevel on the pocket's top edge. 0 leaves it sharp; capped at the pocket depth minus 1 mm.",
+  clearance:
+    'Space added around every tool outline so the tool drops in and lifts out. A larger gap needs a larger grid.',
+  padding:
+    'Material kept between pockets and to the wall. A fit adds it to the grid; the channel keep-out uses it too.',
+  lip: 'The rim that lets a bin stack on another.',
+  magnets: 'Magnet pockets in the base, one per grid cell.',
 } as const;
-
-/** The chip whose value matches within 0.05 mm, or null for an in-between value. */
-export function activeClearancePreset(mm: number): string | null {
-  const hit = CLEARANCE_PRESETS.find((p) => Math.abs(p.mm - mm) <= 0.05);
-  return hit ? hit.name : null;
-}
 
 /** Height units slider: whole Gridfinity units, 1 to the tray generator's 20-unit ceiling. */
 export const HEIGHT_UNITS_RANGE = { min: 1, max: 20, step: 1 } as const;
