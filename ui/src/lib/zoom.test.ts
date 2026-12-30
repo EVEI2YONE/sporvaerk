@@ -34,6 +34,11 @@ describe('clampZoom', () => {
 });
 
 describe('zoomAbout', () => {
+  it('can leave the view unbounded', () => {
+    expect(zoomAbout(IDENTITY, 0.5, 0, 0, W, H, false)).toEqual({ scale: 0.5, tx: 0, ty: 0 });
+    expect(zoomAbout(IDENTITY, 2, W * 2, 0, W, H, false).tx).toBe(-W * 2);
+  });
+
   it('keeps the image point under the cursor stationary', () => {
     const v = zoomAbout(IDENTITY, 2, 150, 200, W, H);
     expect(v.scale).toBe(2);

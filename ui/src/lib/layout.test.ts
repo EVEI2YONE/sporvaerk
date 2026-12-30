@@ -107,6 +107,8 @@ import {
   polygonArea,
   placedPoints,
   planeCursor,
+  planeAnchor,
+  panPlane,
   planeViewBox,
   snapTurn,
   turnPlacement,
@@ -245,6 +247,25 @@ describe('turns and drags', () => {
   });
 });
 
+describe('plane zoom and pan', () => {
+  const box = { x: -8, y: -8, w: 100, h: 226 };
+
+  it('keeps the point under the cursor still when already zoomed', () => {
+    const from = { scale: 3, tx: -40, ty: -90 };
+    const p = { x: 30, y: 40 };
+    const a = planeAnchor(from, box, p);
+    const after = zoomAbout(from, 2, a.x, a.y, box.w, box.h, false);
+    expect(planeAnchor(after, box, p)).toEqual(a);
+  });
+
+  it('pans one screen pixel per pointer pixel, past the edges too', () => {
+    // 2 px per unzoomed mm at scale 4 is 8 px per mm on screen
+    const v = panPlane({ scale: 4, tx: 0, ty: 0 }, 80, 80, 8);
+    const [x, y] = planeViewBox(v, box).split(' ').map(Number);
+    expect([x, y]).toEqual([box.x - 10, box.y - 10]);
+  });
+});
+
 describe('planeViewBox', () => {
   const box = { x: -8, y: -8, w: 100, h: 226 };
 
@@ -330,6 +351,8 @@ describe('channelHalfExtent', () => {
 
   it('is the radius for a round shape', () => {
     expect(channelHalfExtent(cut({ shape: 'circle', radius: 5 }))).toEqual({ x: 5, y: 5 });
+    const turned = channelHalfExtent(cut({ shape: 'square', radius: 5, width: 40, rotation: 45 }));
+    expect(turned.x).toBeCloseTo(7.07, 2);
   });
 
   it('is half the sides for a stadium at rotation 0', () => {

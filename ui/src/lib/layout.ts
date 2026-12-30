@@ -298,6 +298,18 @@ export function planeViewBox(v: ZoomState, box: PlaneBox): string {
   return `${x} ${y} ${box.w / v.scale} ${box.h / v.scale}`;
 }
 
+/** Where a point of the plane (mm) sits in the unzoomed box: the anchor `zoomAbout` takes. */
+export function planeAnchor(v: ZoomState, box: PlaneBox, p: Point): Point {
+  return { x: (p.x - box.x) * v.scale + v.tx, y: (p.y - box.y) * v.scale + v.ty };
+}
+
+/** Pan by a pointer drag in screen pixels, unbounded, so the plane stays under the pointer.
+ *  `pxPerMm` is the screen matrix's scale at the current zoom. */
+export function panPlane(v: ZoomState, dx: number, dy: number, pxPerMm: number): ZoomState {
+  const k = v.scale / pxPerMm;
+  return { scale: v.scale, tx: v.tx + dx * k, ty: v.ty + dy * k };
+}
+
 /** The element a pointer is over on the layout plane, as the press would hit it. */
 export type PlaneTarget = 'pocket' | 'rotate' | 'remove' | 'reset' | 'channel' | null;
 
@@ -316,14 +328,16 @@ export function planeCursor(
 }
 
 /** A channel's footprint half-extent (x, y) — the same rule as the Rust `Cut::half_extents`:
- *  radius for a volumetric shape (circle, cylinder, square) and half the rotated sides for
- *  the rectangular family (sides defaulting to twice the radius). */
+ *  radius for a volumetric shape (circle, cylinder) and half the rotated sides otherwise
+ *  (sides defaulting to twice the radius). */
 export function channelHalfExtent(cut: Cut): { x: number; y: number } {
-  if (cut.shape === 'circle' || cut.shape === 'cylinder' || cut.shape === 'square') {
+  if (cut.shape === 'circle' || cut.shape === 'cylinder') {
     return { x: cut.radius, y: cut.radius };
   }
-  const w = cut.width && cut.width > 0 ? cut.width : cut.radius * 2;
-  const h = cut.height && cut.height > 0 ? cut.height : cut.radius * 2;
+  // a square is cut from its radius alone, but it still turns
+  const square = cut.shape === 'square';
+  const w = !square && cut.width && cut.width > 0 ? cut.width : cut.radius * 2;
+  const h = !square && cut.height && cut.height > 0 ? cut.height : cut.radius * 2;
   const r = ((cut.rotation ?? 0) * Math.PI) / 180;
   const c = Math.abs(Math.cos(r));
   const s = Math.abs(Math.sin(r));

@@ -10,7 +10,9 @@
     interiorBounds,
     normaliseDegrees,
     outlineCentre,
+    panPlane,
     placedPoints,
+    planeAnchor,
     planeCursor,
     planeViewBox,
     snapTurn,
@@ -26,7 +28,6 @@
     MAX_ZOOM,
     MIN_ZOOM,
     ZOOM_STEP,
-    panBy,
     zoomAbout,
     zoomTo,
     type ZoomState,
@@ -124,8 +125,15 @@
     moved: boolean;
   } | null>(null);
   let rotPreview = $state<Placement | null>(null);
-  /** A channel drag: its index, the pointer start and the channel at the start. */
-  let dragChannel = $state<{ index: number; start: Point; startCut: Cut } | null>(null);
+  /** A channel drag or turn: its index, the pointer start and the channel at the start.
+   *  `moved` separates a turn drag from a click, which turns a quarter turn. */
+  let dragChannel = $state<{
+    index: number;
+    start: Point;
+    startCut: Cut;
+    turn: boolean;
+    moved: boolean;
+  } | null>(null);
   let channelPreview = $state<Cut | null>(null);
   /** The element the pointer is over, read from the same markup a press hits. */
   let hover = $state<PlaneTarget>(null);
@@ -269,7 +277,8 @@
       const pt = toMm(event);
       // 1.15 per notch, the trace editor's factor; exponential so out undoes in.
       const factor = Math.exp(-event.deltaY * 0.0016);
-      zoom = zoomAbout(zoom, factor, pt.x - box.x, pt.y - box.y, box.w, box.h);
+      const at = planeAnchor(zoom, box, pt);
+      zoom = zoomAbout(zoom, factor, at.x, at.y, box.w, box.h, false);
     };
     el.addEventListener('wheel', onwheel, { passive: false });
     return () => el.removeEventListener('wheel', onwheel);
@@ -281,13 +290,13 @@
     if ((e.target as Element | null)?.closest('[data-plane-role]')) return;
     e.preventDefault();
     const from = zoom;
-    const start = toMm(e);
+    const pxPerMm = svg?.getScreenCTM()?.a;
+    if (!pxPerMm) return;
     const target = e.currentTarget as Element;
     panning = true;
     target.setPointerCapture?.(e.pointerId);
     const move = (ev: PointerEvent) => {
-      const now = toMm(ev);
-      zoom = panBy(from, now.x - start.x, now.y - start.y, box.w, box.h);
+      zoom = panPlane(from, ev.clientX - e.clientX, ev.clientY - e.clientY, pxPerMm);
     };
     const up = (ev: PointerEvent) => {
       panning = false;
@@ -302,11 +311,11 @@
   }
 
   function zoomIn() {
-    zoom = zoomTo(zoom, zoom.scale * ZOOM_STEP, box.w, box.h);
+    zoom = zoomTo(zoom, zoom.scale * ZOOM_STEP, box.w, box.h, false);
   }
 
   function zoomOut() {
-    zoom = zoomTo(zoom, zoom.scale / ZOOM_STEP, box.w, box.h);
+    zoom = zoomTo(zoom, zoom.scale / ZOOM_STEP, box.w, box.h, false);
   }
 
   function resetZoom() {
@@ -361,12 +370,12 @@
     }),
   );
 
-  function startChannelDrag(e: PointerEvent, index: number) {
+  function startChannelDrag(e: PointerEvent, index: number, turn = false) {
     if (busy) return;
     e.preventDefault();
     (e.currentTarget as SVGElement).focus?.();
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-    dragChannel = { index, start: toMm(e), startCut: channels[index] };
+    dragChannel = { index, start: toMm(e), startCut: channels[index], turn, moved: false };
     channelPreview = channels[index];
   }
 
@@ -374,11 +383,18 @@
     const d = dragChannel;
     if (!d) return;
     const now = toMm(e);
-    const moved = {
+    let moved = {
       ...d.startCut,
       x: d.startCut.x + (now.x - d.start.x),
       y: d.startCut.y + (now.y - d.start.y),
     };
+    if (d.turn) {
+      d.moved ||= Math.hypot(now.x - d.start.x, now.y - d.start.y) > 0.4;
+      if (!d.moved) return;
+      const c = d.startCut;
+      const raw = normaliseDegrees((c.rotation ?? 0) + angleOf(now, c) - angleOf(d.start, c));
+      moved = { ...c, rotation: e.shiftKey ? Math.round(raw * 100) / 100 : snapTurn(raw) };
+    }
     // live preview clamped to the keep-out (the API's rule)
     channelPreview = snapAndClampChannel(moved, grid, insetMm, 0);
   }
@@ -387,13 +403,18 @@
     const d = dragChannel;
     if (!d) return;
     (e.currentTarget as Element).releasePointerCapture?.(e.pointerId);
-    const released = channelPreview;
+    let released = channelPreview;
     dragChannel = null;
     channelPreview = null;
-    if (!released) return;
-    const final = snapAndClampChannel(released, grid, insetMm, snapStep);
+    if (!released || (d.turn && e.type === 'pointercancel')) return;
+    if (d.turn && !d.moved) {
+      released = { ...released, rotation: normaliseDegrees((released.rotation ?? 0) + 90) };
+    }
+    // the Snap step is for positions: a turn leaves the centre where it is
+    const final = snapAndClampChannel(released, grid, insetMm, d.turn ? 0 : snapStep);
     const next = channels.map((c, i) => (i === d.index ? final : c));
-    if (final.x !== d.startCut.x || final.y !== d.startCut.y) {
+    const { x, y, rotation } = d.startCut;
+    if (final.x !== x || final.y !== y || final.rotation !== rotation) {
       lastChannels = rememberMove(lastChannels, d.index, d.startCut);
       onchannel?.(next);
     }
@@ -500,7 +521,7 @@
     <button
       type="button"
       onclick={resetZoom}
-      disabled={zoom.scale === 1}
+      disabled={zoom.scale === 1 && zoom.tx === 0 && zoom.ty === 0}
       title="Fit"
       data-testid="zoom-reset">Fit</button
     >
@@ -603,7 +624,8 @@
             }}
           >
             <circle r="2.8" class="reset-bg" />
-            <path d="M 0.9 1.9 A 2.1 2.1 0 1 0 -1.9 -0.9" class="reset-arrow" />
+            <title>Move back to where it was</title>
+            <path d="M 1.4 1.5 V 0.6 A 1.2 1.2 0 0 0 0.2 -0.6 H -1.6 M -0.4 -1.8 L -1.6 -0.6 L -0.4 0.6" class="reset-arrow" />
           </g>
         {/if}
         <!-- the remove handle, below the turn handle on the same edge -->
@@ -660,6 +682,25 @@
           />
         </g>
       </g>
+      <!-- the turn handle: drag to any angle (it snaps near a quarter turn), click for 90° -->
+      {#if ch.shape !== 'circle' && ch.shape !== 'cylinder'}
+        <g
+          transform={`translate(${ch.x + half.x + 5} ${ch.y - 9}) scale(${1 / zoom.scale})`}
+          class="rotate-handle"
+          role="button"
+          tabindex="0"
+          aria-label="Turn the channel: drag to any angle, click for a quarter turn"
+          data-plane-role="rotate"
+          data-testid={`channel-rotate-${i}`}
+          onpointerdown={(e) => startChannelDrag(e, i, true)}
+          onpointermove={moveChannelDrag}
+          onpointerup={endChannelDrag}
+          onpointercancel={endChannelDrag}
+        >
+          <circle r="2.8" class="rot-bg" />
+          <path d="M -0.9 1.9 A 2.1 2.1 0 1 1 1.9 -0.9" class="rot-arrow" />
+        </g>
+      {/if}
       <!-- the remove handle: take the channel off the board -->
       <g
         transform={`translate(${ch.x + half.x + 5} ${ch.y + 9}) scale(${1 / zoom.scale})`}
@@ -695,7 +736,8 @@
           }}
         >
           <circle r="2.8" class="reset-bg" />
-          <path d="M 0.9 1.9 A 2.1 2.1 0 1 0 -1.9 -0.9" class="reset-arrow" />
+          <title>Move back to where it was</title>
+          <path d="M 1.4 1.5 V 0.6 A 1.2 1.2 0 0 0 0.2 -0.6 H -1.6 M -0.4 -1.8 L -1.6 -0.6 L -0.4 0.6" class="reset-arrow" />
         </g>
       {/if}
     {/each}
@@ -742,6 +784,9 @@
     max-height: 100%;
     user-select: none;
     touch-action: none;
+    /* room for the toolbar that floats over the top, so the fit view is not under it */
+    box-sizing: border-box;
+    padding-top: 3.5rem;
   }
   /* Every stroke keeps one screen width: the plane is drawn in millimetres, so a stroke in
      mm would grow with the pane (0.6 mm was 2.4 px at 1920 and about 5 px on a wider
