@@ -1162,6 +1162,7 @@ mod tests {
             rotation: 0.0,
             corner_radius: None,
             depth_override: Some(12.0),
+            pinned_to: None,
         }];
         let tool = store
             .create_tool("scooped", Some(20.0), &[], &holes)

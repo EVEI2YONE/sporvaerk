@@ -21,6 +21,8 @@ export interface Cut {
   rotation: number;
   corner_radius?: number | null;
   depth_override?: number | null;
+  /** The tool this cut is pinned to: a channel pinned to a placed tool rides its moves. */
+  pinned_to?: number | null;
 }
 
 export interface Tool {

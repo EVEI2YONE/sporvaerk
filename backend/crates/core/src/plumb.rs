@@ -376,6 +376,7 @@ mod tests {
             rotation: 0.0,
             corner_radius: None,
             depth_override: None,
+            pinned_to: None,
         };
         let t = turn_cut(&cut, &turn);
         assert!(

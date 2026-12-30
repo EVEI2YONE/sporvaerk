@@ -1133,6 +1133,7 @@ mod cut_tests {
             rotation: 0.0,
             corner_radius: None,
             depth_override: None,
+            pinned_to: None,
         }
     }
 
@@ -1283,6 +1284,7 @@ mod cut_tests {
                 rotation: 0.0,
                 corner_radius: None,
                 depth_override: None,
+                pinned_to: None,
             }],
         };
         let sp = spec();
@@ -1464,6 +1466,7 @@ mod chamfer_tests {
             rotation: 0.0,
             corner_radius: None,
             depth_override: None,
+            pinned_to: None,
         }];
         let base = build_bin(&spec(0.0), &[p.clone()]).unwrap().volume();
         for chamfer in [0.8, 2.0] {
@@ -1489,6 +1492,7 @@ mod chamfer_tests {
             rotation: 0.0,
             corner_radius: None,
             depth_override: None,
+            pinned_to: None,
         }];
         let base = build_bin(&spec(0.0), &[p.clone()]).unwrap().volume();
         let bevel = base - build_bin(&spec(0.8), &[p.clone()]).unwrap().volume();
@@ -1537,6 +1541,7 @@ mod channel_tests {
             rotation: 0.0,
             corner_radius: None,
             depth_override: None,
+            pinned_to: None,
         }
     }
 

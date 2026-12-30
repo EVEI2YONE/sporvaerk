@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { Placement, Point } from './api';
+import type { Cut, Placement, Point } from './api';
 import { cutInToolFrame, cutOnPlane, placedPoints, placementFrame } from './layout';
 import {
   addPlacement,
   binBody,
+  carryPinnedChannels,
   fingerHoleAt,
   gridFor,
   nudgeChannel,
@@ -262,6 +263,49 @@ describe('binBody', () => {
     expect(body.clearance).toBe(1);
     expect(body.magnets).toBe(true);
     expect(body.placements).toEqual([p(1, 63, 84, 90)]);
+  });
+});
+
+describe('carryPinnedChannels', () => {
+  const from: Placement = { tool_id: 5, x_mm: 42, y_mm: 126, rotation_deg: 0 };
+  const cut: Cut = {
+    x: 42,
+    y: 200,
+    radius: 6,
+    shape: 'stadium',
+    width: 40,
+    height: 12,
+    rotation: 0,
+    corner_radius: null,
+    depth_override: null,
+  };
+
+  it('leaves a free channel where it is', () => {
+    const moved = carryPinnedChannels([cut], 5, from, { ...from, x_mm: 50, y_mm: 136 });
+    expect(moved[0]).toBe(cut);
+  });
+
+  it('shifts a channel pinned to the tool with it', () => {
+    const pinned = { ...cut, pinned_to: 5 };
+    const [c] = carryPinnedChannels([pinned], 5, from, { ...from, x_mm: 50, y_mm: 136 });
+    expect(c.x).toBeCloseTo(50, 6);
+    expect(c.y).toBeCloseTo(210, 6);
+    expect(c.rotation).toBe(0);
+  });
+
+  it('turns a pinned channel about the tool centre and turns its own angle', () => {
+    const pinned = { ...cut, pinned_to: 5 };
+    // 74 mm below the tool centre: a clockwise quarter turn puts it 74 mm to the left
+    const [c] = carryPinnedChannels([pinned], 5, from, { ...from, rotation_deg: 90 });
+    expect(c.x).toBeCloseTo(42 - 74, 6);
+    expect(c.y).toBeCloseTo(126, 6);
+    expect(c.rotation).toBe(90);
+  });
+
+  it('leaves a channel pinned to another tool alone', () => {
+    const pinned = { ...cut, pinned_to: 4 };
+    const [c] = carryPinnedChannels([pinned], 5, from, { ...from, x_mm: 50 });
+    expect(c).toBe(pinned);
   });
 });
 

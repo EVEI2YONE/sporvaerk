@@ -55,6 +55,7 @@
   } from '../lib/layout';
   import {
     binBody,
+    carryPinnedChannels,
     gridFor,
     modeFor,
     sameBoard,
@@ -905,6 +906,7 @@
   async function place(next: Placement, gridHint?: Grid | null) {
     clearRebuildTimers();
     const prev = placements.find((p) => p.tool_id === next.tool_id);
+    if (prev) channels = carryPinnedChannels(channels, next.tool_id, prev, next);
     placements = upsertPlacement(placements, next);
     // a reset carries the grid the element was in, so the restore is exact (no refit)
     if (gridHint) grid = gridHint;
@@ -914,6 +916,8 @@
   /** An arrow nudge moves the board at once; the request lands once the burst settles. */
   function nudge(next: Placement) {
     ctx.dirty = true;
+    const prev = placements.find((p) => p.tool_id === next.tool_id);
+    if (prev) channels = carryPinnedChannels(channels, next.tool_id, prev, next);
     placements = upsertPlacement(placements, next);
     if (nudgeTimer) clearTimeout(nudgeTimer);
     nudgeTimer = setTimeout(() => {
@@ -963,6 +967,8 @@
     if (change.kind === 'noop') return;
     clearRebuildTimers();
     switchActiveTool(change.activeId);
+    // a channel pinned to the tool that leaves is freed, not deleted
+    channels = channels.map((c) => (c.pinned_to === toolId ? { ...c, pinned_to: null } : c));
     if (change.kind === 'discard') {
       if (boardHistory !== null) {
         boardHistory = recordDiscard(boardHistory);
@@ -1144,6 +1150,25 @@
           onchange={(e) => setHoleNumber(i, prefix === 'channel', h, 'depth_override', e.currentTarget.value)}
         />
       </div>
+      {#if prefix === 'channel'}
+        <div class="field">
+          <label for={`channel-pin-${i}`}>Pinned to</label>
+          <select
+            id={`channel-pin-${i}`}
+            class="channel-pin"
+            data-testid="channel-pin"
+            disabled={planeBusy}
+            value={h.pinned_to ?? ''}
+            onchange={(e) =>
+              editHole(i, true, { ...h, pinned_to: Number(e.currentTarget.value) || null })}
+          >
+            <option value="">nothing</option>
+            {#each placements as p (p.tool_id)}
+              <option value={p.tool_id}>{tools.find((t) => t.id === p.tool_id)?.name ?? `tool ${p.tool_id}`}</option>
+            {/each}
+          </select>
+        </div>
+      {/if}
       {#if prefix === 'hole'}
         <details class="adv">
           <summary>Advanced</summary>
