@@ -13,8 +13,8 @@ export const PARAM_HINTS = {
     "Bevel on the pocket's top edge. 0 leaves it sharp; capped at the pocket depth minus 1 mm.",
   clearance:
     'Space added around every tool outline so the tool drops in and lifts out. A larger gap needs a larger grid.',
-  padding:
-    'Material kept between pockets and to the wall. A fit adds it to the grid; the channel keep-out uses it too.',
+  tool_margin:
+    'Space kept clear around every tool. Two tools share it, so a 5 mm margin is a 5 mm gap; nothing may overlap it.',
   margin:
     'Space kept clear between the bin edge and anything cut into it. Pockets, channels and holes stop at this line.',
   lip: 'The rim that lets a bin stack on another.',
@@ -76,14 +76,14 @@ export function dimensionsSummary(
 ): string {
   if (!hasTool) return 'no tool';
   const h = Number.isFinite(heightUnits) ? `${mm(heightUnits)} u` : 'height ?';
-  const m = Number.isFinite(margin) && margin > 0 ? `margin ${mm(margin)} mm · ` : '';
+  const m = Number.isFinite(margin) && margin > 0 ? `outer margin ${mm(margin)} mm · ` : '';
   if (!grid) return `${h} · ${m}grid fits automatically`;
   const w = grid.x * GRID_PITCH_MM;
   const d = grid.y * GRID_PITCH_MM;
   return `${h} · ${m}${grid.x}×${grid.y} · ${mm(w)} × ${mm(d)} mm`;
 }
 
-/** Cutout section summary: depth, clearance, the top chamfer and any padding. */
+/** Cutout section summary: depth, clearance, the top chamfer and any tool margin. */
 export function cutoutSummary(
   depth: number,
   clearance: number,
@@ -93,7 +93,8 @@ export function cutoutSummary(
   const d = Number.isFinite(depth) ? `${mm(depth)} mm deep` : 'depth ?';
   const c = Number.isFinite(clearance) ? `clearance ${mm(clearance)} mm` : 'clearance ?';
   const ch = !Number.isFinite(chamfer) || chamfer <= 0 ? 'no chamfer' : `chamfer ${mm(chamfer)} mm`;
-  const pad = !Number.isFinite(padding) || padding <= 0 ? '' : ` · padding ${mm(padding)} mm`;
+  const pad =
+    !Number.isFinite(padding) || padding <= 0 ? '' : ` · tool margin ${mm(padding)} mm`;
   return `${d} · ${c} · ${ch}${pad}`;
 }
 

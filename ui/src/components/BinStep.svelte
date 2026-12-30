@@ -1363,13 +1363,13 @@
                         oninput={(v) => ((chamfer = v), rebuild())}
                       />
                       <SliderField
-                        id="padding"
-                        label="Padding"
-                        help={PARAM_HINTS.padding}
+                        id="tool-margin"
+                        label="Tool margin"
+                        help={PARAM_HINTS.tool_margin}
                         unit="mm"
                         value={padding}
                         range={PADDING_RANGE}
-                        testid="padding"
+                        testid="tool-margin"
                         oninput={(v) => ((padding = v), rebuild())}
                       />
                     </div>

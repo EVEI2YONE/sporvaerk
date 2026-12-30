@@ -24,7 +24,7 @@ describe('dimensions summary', () => {
 
   it('names the outer margin when the bin has one', () => {
     expect(dimensionsSummary(4, { x: 2, y: 5 }, true, 5)).toBe(
-      '4 u · margin 5 mm · 2×5 · 84 × 210 mm',
+      '4 u · outer margin 5 mm · 2×5 · 84 × 210 mm',
     );
     expect(dimensionsSummary(4, { x: 2, y: 5 }, true, 0)).toBe('4 u · 2×5 · 84 × 210 mm');
   });
@@ -123,15 +123,15 @@ describe('parametric controls', () => {
   });
 });
 
-describe('padding', () => {
+describe('tool margin', () => {
   it('spans 0..10 mm in half-millimetre steps', () => {
     expect(PADDING_RANGE).toEqual({ min: 0, max: 10, step: 0.5 });
   });
 
-  it('reads the padding in the cutout summary only when it is above zero', () => {
+  it('reads the tool margin in the cutout summary only when it is above zero', () => {
     expect(cutoutSummary(20, 1, 0)).toBe('20 mm deep · clearance 1 mm · no chamfer');
     expect(cutoutSummary(20, 1, 0, 2)).toBe(
-      '20 mm deep · clearance 1 mm · no chamfer · padding 2 mm',
+      '20 mm deep · clearance 1 mm · no chamfer · tool margin 2 mm',
     );
   });
 });
@@ -157,7 +157,7 @@ describe('parameter hints', () => {
       'cutout_depth',
       'chamfer',
       'clearance',
-      'padding',
+      'tool_margin',
       'margin',
       'lip',
       'magnets',
