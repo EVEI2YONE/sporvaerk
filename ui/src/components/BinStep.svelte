@@ -510,6 +510,10 @@
       error = 'cutout depth must be a positive number';
       return false;
     }
+    if (!Number.isFinite(opts.cutout_chamfer) || (opts.cutout_chamfer ?? 0) < 0) {
+      error = 'chamfer must be a number, 0 or more';
+      return false;
+    }
     if (!Number.isFinite(opts.clearance) || (opts.clearance ?? 0) < 0) {
       error = 'clearance must be zero or more';
       return false;
