@@ -7,6 +7,7 @@
     value,
     range,
     unit = '',
+    help = '',
     testid,
     oninput,
   }: {
@@ -15,6 +16,7 @@
     value: string;
     range: { min: number; max: number; step: number };
     unit?: string;
+    help?: string;
     testid: string;
     oninput: (value: string) => void;
   } = $props();
@@ -24,7 +26,7 @@
 </script>
 
 <div class="field">
-  <label for={id}>{label}</label>
+  <label for={id} title={help}>{label}</label>
   <div class="control">
     <input
       type="range"
@@ -33,6 +35,7 @@
       step={range.step}
       value={thumb}
       aria-label={`${label} slider`}
+      title={help}
       data-testid={`${testid}-slider`}
       oninput={(e) => oninput(e.currentTarget.value)}
     />
@@ -41,6 +44,7 @@
       class="num"
       {value}
       inputmode="decimal"
+      title={help}
       data-testid={testid}
       oninput={(e) => oninput(e.currentTarget.value)}
     />
@@ -58,7 +62,7 @@
   }
   label {
     margin: 0;
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
     letter-spacing: 0.01em;
     color: var(--muted);
   }
@@ -88,9 +92,9 @@
   input[type='range']::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    width: 14px;
-    height: 14px;
-    margin-top: -5px;
+    width: 16px;
+    height: 16px;
+    margin-top: -6px;
     border-radius: 50%;
     background: var(--accent);
     border: 2px solid var(--panel);
@@ -101,23 +105,24 @@
     background: var(--line-2);
   }
   input[type='range']::-moz-range-thumb {
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
     border-radius: 50%;
     background: var(--accent);
     border: 2px solid var(--panel);
   }
   .num {
     flex: 0 0 auto;
-    width: 4.25rem;
+    width: 4.6rem;
     text-align: right;
     font-variant-numeric: tabular-nums;
-    padding: 0.25rem 0.4rem;
+    font-size: var(--text-sm);
+    padding: 0.3rem 0.45rem;
   }
   .unit {
     flex: 0 0 auto;
-    min-width: 1.2rem;
-    color: var(--dim);
-    font-size: 0.72rem;
+    min-width: 1.3rem;
+    color: var(--muted);
+    font-size: var(--text-xs);
   }
 </style>

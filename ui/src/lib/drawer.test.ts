@@ -5,6 +5,7 @@ import {
   CLEARANCE_RANGE,
   HEIGHT_UNITS_RANGE,
   PADDING_RANGE,
+  PARAM_HINTS,
   activeClearancePreset,
   baseSummary,
   boardSummary,
@@ -138,5 +139,24 @@ describe('padding', () => {
     expect(cutoutSummary(20, 1, 0, 2)).toBe(
       '20 mm deep · clearance 1 mm · no chamfer · padding 2 mm',
     );
+  });
+});
+
+describe('parameter hints', () => {
+  it('gives each parameter one short sentence', () => {
+    expect(Object.keys(PARAM_HINTS)).toEqual([
+      'height_units',
+      'cutout_depth',
+      'chamfer',
+      'clearance',
+      'padding',
+      'lip',
+      'magnets',
+    ]);
+    for (const [key, hint] of Object.entries(PARAM_HINTS)) {
+      expect(hint.length, key).toBeLessThanOrEqual(70);
+      expect(hint.endsWith('.'), key).toBe(true);
+      expect(hint.split('.').length - 1, key).toBe(1);
+    }
   });
 });

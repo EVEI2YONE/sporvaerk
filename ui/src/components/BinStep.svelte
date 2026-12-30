@@ -70,6 +70,7 @@
     CLEARANCE_RANGE,
     HEIGHT_UNITS_RANGE,
     PADDING_RANGE,
+    PARAM_HINTS,
     activeClearancePreset,
     baseSummary,
     boardSummary,
@@ -860,6 +861,7 @@
                     <SliderField
                       id="height-units"
                       label="Height units"
+                      help={PARAM_HINTS.height_units}
                       unit="u"
                       value={heightUnits}
                       range={HEIGHT_UNITS_RANGE}
@@ -889,6 +891,7 @@
                     <SliderField
                       id="cutout-depth"
                       label="Cutout depth"
+                      help={PARAM_HINTS.cutout_depth}
                       unit="mm"
                       value={cutoutDepth}
                       range={depthRange}
@@ -898,6 +901,7 @@
                     <SliderField
                       id="chamfer"
                       label="Top chamfer"
+                      help={PARAM_HINTS.chamfer}
                       unit="mm"
                       value={chamfer}
                       range={CHAMFER_RANGE}
@@ -907,6 +911,7 @@
                     <SliderField
                       id="clearance"
                       label="Clearance"
+                      help={PARAM_HINTS.clearance}
                       unit="mm"
                       value={clearance}
                       range={CLEARANCE_RANGE}
@@ -916,6 +921,7 @@
                     <SliderField
                       id="padding"
                       label="Padding"
+                      help={PARAM_HINTS.padding}
                       unit="mm"
                       value={padding}
                       range={PADDING_RANGE}
@@ -949,7 +955,7 @@
                 </summary>
                 <div class="sec-body">
                   <div class="fields">
-                    <label class="switch">
+                    <label class="switch" title={PARAM_HINTS.lip}>
                       <input
                         type="checkbox"
                         role="switch"
@@ -960,7 +966,7 @@
                       <span class="switch-track" aria-hidden="true"></span>
                       <span class="switch-text">Stacking lip</span>
                     </label>
-                    <label class="switch">
+                    <label class="switch" title={PARAM_HINTS.magnets}>
                       <input
                         type="checkbox"
                         role="switch"
@@ -1033,9 +1039,9 @@
                   </label>
                   </div>
 
-                  <h5>Finger channels</h5>
+                  <h5 title="A finger scoop that spans several pockets">Finger channels</h5>
                   <p class="muted small" data-testid="channels-summary">
-                    {channelsSummary(channels)} — a bin-level scoop spanning several pockets
+                    {channelsSummary(channels)} — a scoop across several pockets
                   </p>
                   {#each channels as ch, i (i)}
                     <div class="hole-row" data-testid="channel-row">
@@ -1129,13 +1135,14 @@
                   </span>
                 </summary>
                 <div class="sec-body">
-                  <h5>Thickness profile</h5>
-                  <label for="stations">Stations — one "u thickness" per line (mm along the axis)</label>
+                  <h5 title="The tool's thickness along its axis, in millimetres">Thickness profile</h5>
+                  <label for="stations">Stations — "u thickness" per line</label>
                   <textarea
                     id="stations"
                     rows="4"
                     bind:value={stationsText}
                     placeholder="0 33&#10;50 13"
+                    title="u runs along the tool's axis in mm; thickness is the tool's depth there"
                     data-testid="stations-input"
                   ></textarea>
                   <label for="step">Depth step (mm)</label>
@@ -1151,7 +1158,7 @@
                   {/if}
 
 
-                  <h5>Finger holes</h5>
+                  <h5 title="Notches cut into the pocket for your fingers">Finger holes</h5>
                   {#if holes.length === 0}
                     <p class="muted small" data-testid="holes-empty">No finger holes yet</p>
                   {/if}
@@ -1343,7 +1350,7 @@
   }
   h4 {
     margin: 0 0 0.4rem;
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--muted);
@@ -1351,7 +1358,7 @@
   }
   h5 {
     margin: 0.2rem 0 0.1rem;
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     color: var(--muted);
     font-weight: 600;
   }
@@ -1359,7 +1366,7 @@
     color: var(--muted);
   }
   .small {
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
   }
   .layout {
     display: grid;
@@ -1393,7 +1400,7 @@
     border-bottom: 1px solid var(--line);
   }
   .drawer-title {
-    font-size: 0.78rem;
+    font-size: var(--text-sm);
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--muted);
@@ -1404,7 +1411,7 @@
     border: none;
     color: var(--muted);
     padding: 0.1rem 0.3rem;
-    font-size: 0.75rem;
+    font-size: var(--text-sm);
   }
   .drawer-toggle:hover {
     color: var(--text);
@@ -1438,8 +1445,8 @@
     justify-content: space-between;
     gap: 0.5rem;
     text-align: left;
-    font-size: 0.82rem;
-    padding: 0.25rem 0.5rem;
+    font-size: var(--text-sm);
+    padding: 0.3rem 0.55rem;
   }
   .tools-group li button.active {
     border-color: var(--accent);
@@ -1461,21 +1468,22 @@
   .sec summary::before {
     content: '▸';
     color: var(--muted);
-    font-size: 0.7rem;
+    font-size: var(--text-xs);
   }
   .sec[open] summary::before {
     content: '▾';
   }
   .sec-name {
+    font-size: var(--text-md);
     font-weight: 600;
     white-space: nowrap;
   }
   .sec-val {
     margin-left: auto;
     color: var(--muted);
-    font-family: ui-monospace, monospace;
+    font-family: inherit;
     font-variant-numeric: tabular-nums;
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
     text-align: right;
   }
   .sec-body {
@@ -1486,6 +1494,9 @@
   }
   .sec-body input {
     width: 100%;
+  }
+  .sec-body label {
+    font-size: var(--text-xs);
   }
   /* The fields of a group share one wrapping row: they fill the drawer's width before
      stacking, each keeping a usable minimum (two per row at 380 px, one at 260 px). */
@@ -1504,7 +1515,7 @@
   .readout {
     margin: 0;
     color: var(--muted);
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
   }
   .chips {
@@ -1515,8 +1526,8 @@
   }
   .chip {
     flex: 1 1 auto;
-    font-size: 0.74rem;
-    padding: 0.2rem 0.5rem;
+    font-size: var(--text-xs);
+    padding: 0.3rem 0.5rem;
     text-align: center;
   }
   .chip.on {
@@ -1530,7 +1541,7 @@
     flex: 1 1 8rem;
     min-height: var(--control-h);
     color: var(--text);
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
     margin: 0;
     cursor: pointer;
   }
@@ -1578,6 +1589,7 @@
   }
   .drawer-body textarea {
     font-family: ui-monospace, monospace;
+    font-size: var(--text-sm);
     resize: vertical;
     width: 100%;
   }
@@ -1604,18 +1616,19 @@
   }
   .hole-row label {
     margin: 0;
-    font-size: 0.7rem;
+    font-size: var(--text-xs);
   }
   .hole-row input,
   .hole-row select {
     width: 100%;
-    padding: 0.25rem 0.4rem;
+    font-size: var(--text-sm);
+    padding: 0.3rem 0.45rem;
   }
   .hole-row > button {
     flex: 0 0 auto;
     align-self: flex-end;
-    font-size: 0.75rem;
-    padding: 0.25rem 0.55rem;
+    font-size: var(--text-xs);
+    padding: 0.3rem 0.55rem;
   }
   .hole-actions {
     display: flex;
@@ -1623,29 +1636,29 @@
     gap: var(--space-2);
   }
   .hole-actions button {
-    font-size: 0.78rem;
-    padding: 0.25rem 0.6rem;
+    font-size: var(--text-xs);
+    padding: 0.3rem 0.6rem;
   }
   .placed-count {
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
     margin: 0.1rem 0;
   }
   .sec-body > button {
     align-self: flex-start;
-    font-size: 0.78rem;
-    padding: 0.25rem 0.6rem;
+    font-size: var(--text-xs);
+    padding: 0.3rem 0.6rem;
   }
   .snap-pick {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    font-size: 0.8rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     margin: 0;
   }
   .snap-pick select {
-    font-size: 0.75rem;
-    padding: 0.2rem 0.35rem;
+    font-size: var(--text-xs);
+    padding: 0.25rem 0.4rem;
     width: auto;
   }
   .sub {
@@ -1656,7 +1669,7 @@
   .sub summary {
     cursor: pointer;
     color: var(--muted);
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     margin-bottom: 0.35rem;
   }
   .sub textarea,
@@ -1672,6 +1685,7 @@
   }
   .drawer-foot button {
     width: 100%;
+    font-size: var(--text-sm);
   }
   .primary:not(:disabled) {
     border-color: var(--accent);
@@ -1680,12 +1694,12 @@
   .error {
     color: var(--danger);
     margin: 0.2rem 0 0;
-    font-size: 0.8rem;
+    font-size: var(--text-xs);
   }
   .depths {
     color: var(--accent);
     font-variant-numeric: tabular-nums;
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
     margin: 0.15rem 0 0;
   }
   .workspace {
@@ -1703,17 +1717,17 @@
   }
   .tool-line {
     margin: 0;
-    font-size: 0.85rem;
+    font-size: var(--text-sm);
   }
   .info {
     color: var(--accent);
     font-variant-numeric: tabular-nums;
     margin: 0;
-    font-size: 0.85rem;
+    font-size: var(--text-sm);
   }
   .ws-head a {
     color: var(--accent);
-    font-size: 0.85rem;
+    font-size: var(--text-sm);
   }
   .split {
     display: grid;

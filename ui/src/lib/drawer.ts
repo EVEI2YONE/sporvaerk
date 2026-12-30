@@ -12,6 +12,17 @@ export const CLEARANCE_PRESETS: readonly { name: string; mm: number }[] = [
   { name: 'Roomy', mm: 3 },
 ];
 
+/** One-line hints for the drawer's parameters, shown as the labels' title text. */
+export const PARAM_HINTS = {
+  height_units: 'Each unit is 7 mm: 4 units make a 28 mm wall.',
+  cutout_depth: "How deep each pocket is cut; the bin's height caps it.",
+  chamfer: "Bevel on the pocket's top edge; 0 leaves it sharp.",
+  clearance: 'Gap around each pocket so a tool drops in and lifts out.',
+  padding: 'Material kept between pockets and to the wall.',
+  lip: 'The lip that lets a bin stack on another.',
+  magnets: 'Magnet pockets in the base.',
+} as const;
+
 /** The chip whose value matches within 0.05 mm, or null for an in-between value. */
 export function activeClearancePreset(mm: number): string | null {
   const hit = CLEARANCE_PRESETS.find((p) => Math.abs(p.mm - mm) <= 0.05);

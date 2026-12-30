@@ -102,7 +102,8 @@ while a photo is still on the workbench.
    chips Snug/Standard/Loose/Roomy under them), **Base** (stacking lip and magnets as switches),
    **Board** (placed tools, `+ <name>`, Fit grid, New bin, Snap) and **Tool** (thickness profile
    and the outline editor). Fields share a wrapping row that fills the drawer before it stacks;
-   the depth slider stops at the ceiling the API reported. Each group closes to a summary of what it decided, so an unused group
+   the depth slider stops at the ceiling the API reported. Labels read at 12 px or more and
+   each parameter carries a one-line hint on hover. Each group closes to a summary of what it decided, so an unused group
    takes one line; the drawer itself collapses to a rail with the ◀ toggle so the panes take
    the width. To the right: the tool meta line, the volume / triangle count / grid /
    watertightness, the STL link, and the 2D layout beside the 3D view. **Generate bin** sits
