@@ -55,6 +55,8 @@ export interface BinInfo {
   placements: string | null;
   /** The wall/lip inset the pockets must stay inside, mm (raw header). */
   inset: string | null;
+  /** The deepest pocket the bin's height allows, mm (raw header). */
+  maxDepth: string | null;
 }
 
 export interface BinResult extends BinInfo {
@@ -162,6 +164,7 @@ function info(res: Response): BinInfo {
     rotations: res.headers.get('x-sporvaerk-rotations'),
     placements: res.headers.get('x-sporvaerk-placements'),
     inset: res.headers.get('x-sporvaerk-inset-mm'),
+    maxDepth: res.headers.get('x-sporvaerk-max-depth-mm'),
   };
 }
 

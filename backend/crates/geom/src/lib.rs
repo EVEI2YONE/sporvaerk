@@ -104,6 +104,13 @@ fn pairwise_disjoint(parts: &[Manifold]) -> bool {
 /// Pockets are in the bin's layout frame (millimetres from the bin's top-left corner), the
 /// same frame the API and the UI use; `Pocket::to_manifold_frame` converts to the centred,
 /// y-up frame the solid is modelled in.
+/// The deepest pocket a bin of `height_units` may take: the wall top less the base floor and
+/// a 2 mm margin. `build_bin` clamps every pocket and cut depth to it, and the API reports it
+/// in `x-sporvaerk-max-depth-mm` so a slider's ceiling is the generator's own number.
+pub fn max_pocket_depth(height_units: f64) -> f64 {
+    height_units * shell::GF_HEIGHT_UNIT - shell::GF_BASE_HEIGHT - 2.0
+}
+
 pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
     let outer_w = spec.grid_x * shell::GF_GRID - 0.5;
     let outer_h = spec.grid_y * shell::GF_GRID - 0.5;
@@ -115,8 +122,7 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
     // cloned per full cell — see shell::base_deck_magnets), so they are not a cutter here.
     let mut cutters: Vec<Manifold> = Vec::new();
 
-    let floor_z = shell::GF_BASE_HEIGHT;
-    let max_depth = wall_top_z - floor_z - 2.0;
+    let max_depth = max_pocket_depth(spec.height_units);
     for p in pockets {
         if let Some(c) = pocket::pocket_cutter(p, spec, wall_top_z, max_depth, outer_w, outer_h) {
             cutters.push(c);

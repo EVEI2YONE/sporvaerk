@@ -18,6 +18,36 @@ export function activeClearancePreset(mm: number): string | null {
   return hit ? hit.name : null;
 }
 
+/** Height units slider: whole Gridfinity units, 1 to the tray generator's 20-unit ceiling. */
+export const HEIGHT_UNITS_RANGE = { min: 1, max: 20, step: 1 } as const;
+
+/** Clearance slider: 0 to 5 mm in 0.05 mm steps (the chips sit at 0.5..3). */
+export const CLEARANCE_RANGE = { min: 0, max: 5, step: 0.05 } as const;
+
+/** Top chamfer slider: 0 to 5 mm in 0.25 mm steps. */
+export const CHAMFER_RANGE = { min: 0, max: 5, step: 0.25 } as const;
+
+/** The pocket depth ceiling the API reported (x-sporvaerk-max-depth-mm), mm, or null. */
+export function parseMaxDepth(raw: string | null | undefined): number | null {
+  if (raw === null || raw === undefined || raw.trim() === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** The cutout depth slider: the API's 5 mm floor up to the ceiling its answer reported.
+ *  Until an answer names the ceiling it spans the default 20 mm depth. */
+export function depthSlider(ceiling: number | null): { min: number; max: number; step: number } {
+  const max = ceiling ?? 20;
+  return { min: Math.min(5, max), max, step: 0.25 };
+}
+
+/** A field's text as the number a range input shows: clamped into the span, else its min. */
+export function sliderValue(text: string | number, span: { min: number; max: number }): number {
+  const n = typeof text === 'number' ? text : Number(text);
+  if (!Number.isFinite(n)) return span.min;
+  return Math.min(span.max, Math.max(span.min, n));
+}
+
 function mm(v: number): string {
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }

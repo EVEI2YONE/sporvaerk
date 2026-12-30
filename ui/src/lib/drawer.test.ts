@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CHAMFER_RANGE,
   CLEARANCE_PRESETS,
+  CLEARANCE_RANGE,
+  HEIGHT_UNITS_RANGE,
   activeClearancePreset,
   baseSummary,
   boardSummary,
   cutoutSummary,
+  depthSlider,
   dimensionsSummary,
+  parseMaxDepth,
+  sliderValue,
   toolSummary,
 } from './drawer';
 
@@ -83,5 +89,40 @@ describe('clearance presets', () => {
     expect(activeClearancePreset(3)).toBe('Roomy');
     expect(activeClearancePreset(1.3)).toBeNull();
     expect(activeClearancePreset(1.06)).toBeNull();
+  });
+});
+
+describe('parametric controls', () => {
+  it('spans height units 1..20 in whole units', () => {
+    expect(HEIGHT_UNITS_RANGE).toEqual({ min: 1, max: 20, step: 1 });
+  });
+
+  it('spans clearance 0..5 mm and top chamfer 0..5 mm', () => {
+    expect(CLEARANCE_RANGE).toEqual({ min: 0, max: 5, step: 0.05 });
+    expect(CHAMFER_RANGE).toEqual({ min: 0, max: 5, step: 0.25 });
+  });
+
+  it('spans the cutout depth from the 5 mm floor to the ceiling the API reported', () => {
+    expect(depthSlider(21.25)).toEqual({ min: 5, max: 21.25, step: 0.25 });
+    expect(depthSlider(7.25)).toEqual({ min: 5, max: 7.25, step: 0.25 });
+  });
+
+  it('falls back to the default 20 mm depth before an answer names the ceiling', () => {
+    expect(depthSlider(null)).toEqual({ min: 5, max: 20, step: 0.25 });
+  });
+
+  it('reads the ceiling header, refusing an empty or broken one', () => {
+    expect(parseMaxDepth('21.2500')).toBe(21.25);
+    expect(parseMaxDepth('')).toBeNull();
+    expect(parseMaxDepth(null)).toBeNull();
+    expect(parseMaxDepth('deep')).toBeNull();
+  });
+
+  it('clamps a typed value into the slider span for the thumb', () => {
+    expect(sliderValue('4', { min: 1, max: 20 })).toBe(4);
+    expect(sliderValue('30', { min: 1, max: 20 })).toBe(20);
+    expect(sliderValue('0', { min: 1, max: 20 })).toBe(1);
+    expect(sliderValue('', { min: 1, max: 20 })).toBe(1);
+    expect(sliderValue('2.5', { min: 0, max: 5 })).toBe(2.5);
   });
 });

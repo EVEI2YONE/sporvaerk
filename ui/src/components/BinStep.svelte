@@ -65,16 +65,22 @@
     type BoardState,
   } from '../lib/binHistory';
   import {
+    CHAMFER_RANGE,
     CLEARANCE_PRESETS,
+    CLEARANCE_RANGE,
+    HEIGHT_UNITS_RANGE,
     activeClearancePreset,
     baseSummary,
     boardSummary,
     cutoutSummary,
+    depthSlider,
     dimensionsSummary,
+    parseMaxDepth,
     toolSummary,
   } from '../lib/drawer';
   import BinViewer from './BinViewer.svelte';
   import LayoutPlane from './LayoutPlane.svelte';
+  import SliderField from './SliderField.svelte';
 
   let {
     tool,
@@ -782,6 +788,8 @@
   }
 
   const clearanceMm = $derived(Number(clearance));
+  /** The cutout depth slider: the API's 5 mm floor to the ceiling its last answer reported. */
+  const depthRange = $derived(depthSlider(parseMaxDepth(binResult?.maxDepth ?? null)));
   const gridSize = $derived(
     grid ? `${grid.x * GRID_PITCH_MM} × ${grid.y * GRID_PITCH_MM} mm` : null,
   );
@@ -841,8 +849,17 @@
                   </span>
                 </summary>
                 <div class="sec-body">
-                  <label for="height-units">Height units</label>
-                  <input id="height-units" bind:value={heightUnits} inputmode="decimal" data-testid="height-units" />
+                  <div class="fields">
+                    <SliderField
+                      id="height-units"
+                      label="Height units"
+                      unit="u"
+                      value={heightUnits}
+                      range={HEIGHT_UNITS_RANGE}
+                      testid="height-units"
+                      oninput={(v) => (heightUnits = v)}
+                    />
+                  </div>
                   <p class="readout" data-testid="grid-readout">
                     {#if grid}
                       {grid.x}×{grid.y} grid · {gridSize}
@@ -861,10 +878,35 @@
                   </span>
                 </summary>
                 <div class="sec-body">
-                  <label for="cutout-depth">Cutout depth (mm)</label>
-                  <input id="cutout-depth" bind:value={cutoutDepth} inputmode="decimal" data-testid="cutout-depth" />
-                  <label for="clearance">Clearance (mm)</label>
-                  <input id="clearance" bind:value={clearance} inputmode="decimal" data-testid="clearance" />
+                  <div class="fields">
+                    <SliderField
+                      id="cutout-depth"
+                      label="Cutout depth"
+                      unit="mm"
+                      value={cutoutDepth}
+                      range={depthRange}
+                      testid="cutout-depth"
+                      oninput={(v) => (cutoutDepth = v)}
+                    />
+                    <SliderField
+                      id="chamfer"
+                      label="Top chamfer"
+                      unit="mm"
+                      value={chamfer}
+                      range={CHAMFER_RANGE}
+                      testid="chamfer"
+                      oninput={(v) => (chamfer = v)}
+                    />
+                    <SliderField
+                      id="clearance"
+                      label="Clearance"
+                      unit="mm"
+                      value={clearance}
+                      range={CLEARANCE_RANGE}
+                      testid="clearance"
+                      oninput={(v) => (clearance = v)}
+                    />
+                  </div>
                   <div class="chips" role="group" aria-label="Clearance presets">
                     {#each CLEARANCE_PRESETS as p (p.name)}
                       <button
@@ -879,8 +921,6 @@
                       </button>
                     {/each}
                   </div>
-                  <label for="chamfer">Top chamfer (mm)</label>
-                  <input id="chamfer" bind:value={chamfer} inputmode="decimal" data-testid="chamfer" />
                 </div>
               </details>
 
@@ -892,8 +932,30 @@
                   </span>
                 </summary>
                 <div class="sec-body">
-                  <label class="check"><input type="checkbox" bind:checked={lip} data-testid="stacking-lip" /> stacking lip</label>
-                  <label class="check"><input type="checkbox" bind:checked={magnets} data-testid="magnets" /> magnets</label>
+                  <div class="fields">
+                    <label class="switch">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        aria-checked={lip}
+                        bind:checked={lip}
+                        data-testid="stacking-lip"
+                      />
+                      <span class="switch-track" aria-hidden="true"></span>
+                      <span class="switch-text">Stacking lip</span>
+                    </label>
+                    <label class="switch">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        aria-checked={magnets}
+                        bind:checked={magnets}
+                        data-testid="magnets"
+                      />
+                      <span class="switch-track" aria-hidden="true"></span>
+                      <span class="switch-text">Magnets</span>
+                    </label>
+                  </div>
                 </div>
               </details>
 
@@ -905,6 +967,7 @@
                   </span>
                 </summary>
                 <div class="sec-body" data-testid="board-bar">
+                  <div class="btn-row">
                   <span class="placed-count muted">
                     {placements.length} {placements.length === 1 ? 'tool' : 'tools'} on the board
                     {#if saveState === 'saving'}
@@ -952,6 +1015,7 @@
                       {/each}
                     </select>
                   </label>
+                  </div>
 
                   <h5>Finger channels</h5>
                   <p class="muted small" data-testid="channels-summary">
@@ -959,47 +1023,57 @@
                   </p>
                   {#each channels as ch, i (i)}
                     <div class="hole-row" data-testid="channel-row">
-                      <select
-                        class="hole-shape"
-                        aria-label="Channel shape"
-                        data-testid="channel-shape-select"
-                        disabled={generating}
-                        value={ch.shape}
-                        onchange={(e) => setChannelShape(i, e.currentTarget.value)}
-                      >
-                        {#each HOLE_SHAPES as s (s)}
-                          <option value={s}>{shapeLabel(s)}</option>
-                        {/each}
-                      </select>
+                      <div class="field shape">
+                        <label for="channel-shape-{i}">Shape</label>
+                        <select
+                          id="channel-shape-{i}"
+                          class="hole-shape"
+                          aria-label="Channel shape"
+                          data-testid="channel-shape-select"
+                          disabled={generating}
+                          value={ch.shape}
+                          onchange={(e) => setChannelShape(i, e.currentTarget.value)}
+                        >
+                          {#each HOLE_SHAPES as s (s)}
+                            <option value={s}>{shapeLabel(s)}</option>
+                          {/each}
+                        </select>
+                      </div>
                       {#if sizedByRadius(ch.shape)}
-                        <span class="hole-shape" data-testid="channel-shape">{ch.shape} r{ch.radius}</span>
+                        <span class="hole-shape readout" data-testid="channel-shape">{ch.shape} r{ch.radius}</span>
                       {:else}
-                        <label for="channel-width-{i}">Width (mm)</label>
-                        <input
-                          id="channel-width-{i}"
-                          value={ch.width ?? ch.radius * 2}
-                          inputmode="decimal"
-                          data-testid="channel-width"
-                          onchange={(e) => setChannelSize(i, 'width', e.currentTarget.value)}
-                        />
-                        <label for="channel-height-{i}">Height (mm)</label>
-                        <input
-                          id="channel-height-{i}"
-                          value={ch.height ?? ch.radius * 2}
-                          inputmode="decimal"
-                          data-testid="channel-height"
-                          onchange={(e) => setChannelSize(i, 'height', e.currentTarget.value)}
-                        />
+                        <div class="field">
+                          <label for="channel-width-{i}">Width (mm)</label>
+                          <input
+                            id="channel-width-{i}"
+                            value={ch.width ?? ch.radius * 2}
+                            inputmode="decimal"
+                            data-testid="channel-width"
+                            onchange={(e) => setChannelSize(i, 'width', e.currentTarget.value)}
+                          />
+                        </div>
+                        <div class="field">
+                          <label for="channel-height-{i}">Height (mm)</label>
+                          <input
+                            id="channel-height-{i}"
+                            value={ch.height ?? ch.radius * 2}
+                            inputmode="decimal"
+                            data-testid="channel-height"
+                            onchange={(e) => setChannelSize(i, 'height', e.currentTarget.value)}
+                          />
+                        </div>
                       {/if}
-                      <label for="channel-depth-{i}">Depth (mm)</label>
-                      <input
-                        id="channel-depth-{i}"
-                        value={ch.depth_override ?? ''}
-                        placeholder="bin"
-                        inputmode="decimal"
-                        data-testid="channel-depth"
-                        onchange={(e) => setChannelDepth(i, e.currentTarget.value)}
-                      />
+                      <div class="field">
+                        <label for="channel-depth-{i}">Depth (mm)</label>
+                        <input
+                          id="channel-depth-{i}"
+                          value={ch.depth_override ?? ''}
+                          placeholder="bin"
+                          inputmode="decimal"
+                          data-testid="channel-depth"
+                          onchange={(e) => setChannelDepth(i, e.currentTarget.value)}
+                        />
+                      </div>
                       <button
                         type="button"
                         class="ghost"
@@ -1067,54 +1141,66 @@
                   {/if}
                   {#each holes as h, i (i)}
                     <div class="hole-row" data-testid="hole-row">
-                      <select
-                        class="hole-shape"
-                        aria-label="Hole shape"
-                        data-testid="hole-shape-select"
-                        disabled={holesBusy}
-                        value={h.shape}
-                        onchange={(e) => setHoleShape(i, e.currentTarget.value)}
-                      >
-                        {#each HOLE_SHAPES as s (s)}
-                          <option value={s}>{shapeLabel(s)}</option>
-                        {/each}
-                      </select>
+                      <div class="field shape">
+                        <label for="hole-shape-{i}">Shape</label>
+                        <select
+                          id="hole-shape-{i}"
+                          class="hole-shape"
+                          aria-label="Hole shape"
+                          data-testid="hole-shape-select"
+                          disabled={holesBusy}
+                          value={h.shape}
+                          onchange={(e) => setHoleShape(i, e.currentTarget.value)}
+                        >
+                          {#each HOLE_SHAPES as s (s)}
+                            <option value={s}>{shapeLabel(s)}</option>
+                          {/each}
+                        </select>
+                      </div>
                       {#if sizedByRadius(h.shape)}
-                        <label for="hole-radius-{i}">Radius (mm)</label>
-                        <input
-                          id="hole-radius-{i}"
-                          value={h.radius}
-                          inputmode="decimal"
-                          data-testid="hole-radius"
-                          onchange={(e) => setHoleRadius(i, e.currentTarget.value)}
-                        />
+                        <div class="field">
+                          <label for="hole-radius-{i}">Radius (mm)</label>
+                          <input
+                            id="hole-radius-{i}"
+                            value={h.radius}
+                            inputmode="decimal"
+                            data-testid="hole-radius"
+                            onchange={(e) => setHoleRadius(i, e.currentTarget.value)}
+                          />
+                        </div>
                       {:else}
-                        <label for="hole-width-{i}">Width (mm)</label>
-                        <input
-                          id="hole-width-{i}"
-                          value={cutWidth(h)}
-                          inputmode="decimal"
-                          data-testid="hole-width"
-                          onchange={(e) => setHoleSide(i, 'width', e.currentTarget.value)}
-                        />
-                        <label for="hole-height-{i}">Height (mm)</label>
-                        <input
-                          id="hole-height-{i}"
-                          value={cutHeight(h)}
-                          inputmode="decimal"
-                          data-testid="hole-height"
-                          onchange={(e) => setHoleSide(i, 'height', e.currentTarget.value)}
-                        />
+                        <div class="field">
+                          <label for="hole-width-{i}">Width (mm)</label>
+                          <input
+                            id="hole-width-{i}"
+                            value={cutWidth(h)}
+                            inputmode="decimal"
+                            data-testid="hole-width"
+                            onchange={(e) => setHoleSide(i, 'width', e.currentTarget.value)}
+                          />
+                        </div>
+                        <div class="field">
+                          <label for="hole-height-{i}">Height (mm)</label>
+                          <input
+                            id="hole-height-{i}"
+                            value={cutHeight(h)}
+                            inputmode="decimal"
+                            data-testid="hole-height"
+                            onchange={(e) => setHoleSide(i, 'height', e.currentTarget.value)}
+                          />
+                        </div>
                       {/if}
-                      <label for="hole-depth-{i}">Depth (mm)</label>
-                      <input
-                        id="hole-depth-{i}"
-                        value={h.depth_override ?? ''}
-                        placeholder="pocket"
-                        inputmode="decimal"
-                        data-testid="hole-depth"
-                        onchange={(e) => setHoleDepth(i, e.currentTarget.value)}
-                      />
+                      <div class="field">
+                        <label for="hole-depth-{i}">Depth (mm)</label>
+                        <input
+                          id="hole-depth-{i}"
+                          value={h.depth_override ?? ''}
+                          placeholder="pocket"
+                          inputmode="decimal"
+                          data-testid="hole-depth"
+                          onchange={(e) => setHoleDepth(i, e.currentTarget.value)}
+                        />
+                      </div>
                       <button
                         type="button"
                         class="ghost"
@@ -1261,8 +1347,8 @@
   }
   .layout {
     display: grid;
-    grid-template-columns: 300px minmax(0, 1fr);
-    gap: 0.75rem;
+    grid-template-columns: clamp(260px, 24vw, 380px) minmax(0, 1fr);
+    gap: var(--space-4);
     align-items: stretch;
     min-height: calc(100vh - 120px);
   }
@@ -1286,8 +1372,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.25rem;
-    padding: 0.5rem 0.6rem;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-4);
     border-bottom: 1px solid var(--line);
   }
   .drawer-title {
@@ -1316,8 +1402,8 @@
   .drawer-body {
     display: flex;
     flex-direction: column;
-    gap: 0.15rem;
-    padding: 0.4rem 0.65rem 0.75rem;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-4) var(--space-5);
     overflow-y: auto;
     flex: 1;
     min-height: 0;
@@ -1344,12 +1430,12 @@
   }
   .sec {
     border-top: 1px solid var(--line);
-    padding: 0.45rem 0 0.2rem;
+    padding: var(--space-3) 0 var(--space-2);
   }
   .sec summary {
     display: flex;
     align-items: baseline;
-    gap: 0.4rem;
+    gap: var(--space-2);
     cursor: pointer;
     list-style: none;
   }
@@ -1379,46 +1465,150 @@
   .sec-body {
     display: flex;
     flex-direction: column;
-    gap: 0.3rem;
-    padding-top: 0.45rem;
+    gap: var(--space-2);
+    padding-top: var(--space-3);
   }
   .sec-body input {
     width: 100%;
   }
+  /* The fields of a group share one wrapping row: they fill the drawer's width before
+     stacking, each keeping a usable minimum (two per row at 380 px, one at 260 px). */
+  .fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-3) var(--space-4);
+  }
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
   .readout {
-    margin: 0.1rem 0 0.2rem;
+    margin: 0;
     color: var(--muted);
     font-size: 0.78rem;
     font-variant-numeric: tabular-nums;
   }
   .chips {
     display: flex;
-    gap: 0.3rem;
+    gap: var(--space-2);
     flex-wrap: wrap;
-    margin: 0.05rem 0 0.35rem;
+    margin: 0;
   }
   .chip {
+    flex: 1 1 auto;
     font-size: 0.74rem;
-    padding: 0.15rem 0.5rem;
+    padding: 0.2rem 0.5rem;
+    text-align: center;
   }
   .chip.on {
     border-color: var(--accent);
     color: var(--accent);
   }
-  .check {
-    display: flex;
+  .switch {
+    display: inline-flex;
     align-items: center;
-    gap: 0.35rem;
+    gap: var(--space-2);
+    flex: 1 1 8rem;
+    min-height: var(--control-h);
     color: var(--text);
+    font-size: 0.82rem;
     margin: 0;
+    cursor: pointer;
   }
-  .check input {
-    width: auto;
+  .switch input {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+  }
+  .switch-track {
+    position: relative;
+    flex: 0 0 auto;
+    width: 2.4rem;
+    height: 1.3rem;
+    border-radius: 999px;
+    background: var(--line-2);
+    transition: background 0.15s ease;
+  }
+  .switch-track::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: calc(1.3rem - 4px);
+    height: calc(1.3rem - 4px);
+    border-radius: 50%;
+    background: var(--muted);
+    transition:
+      transform 0.15s ease,
+      background 0.15s ease;
+  }
+  .switch input:checked + .switch-track {
+    background: var(--accent-muted);
+  }
+  .switch input:checked + .switch-track::after {
+    transform: translateX(1.1rem);
+    background: var(--accent);
+  }
+  .switch input:focus-visible + .switch-track {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .switch-text {
+    white-space: nowrap;
   }
   .drawer-body textarea {
     font-family: ui-monospace, monospace;
     resize: vertical;
     width: 100%;
+  }
+  /* A hole or channel row: one compact wrapping card of labelled fields. */
+  .hole-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--glass);
+  }
+  .hole-row .field {
+    flex: 1 1 4.5rem;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+  .hole-row .field.shape {
+    flex: 1 1 6.5rem;
+  }
+  .hole-row label {
+    margin: 0;
+    font-size: 0.7rem;
+  }
+  .hole-row input,
+  .hole-row select {
+    width: 100%;
+    padding: 0.25rem 0.4rem;
+  }
+  .hole-row > button {
+    flex: 0 0 auto;
+    align-self: flex-end;
+    font-size: 0.75rem;
+    padding: 0.25rem 0.55rem;
+  }
+  .hole-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .hole-actions button {
+    font-size: 0.78rem;
+    padding: 0.25rem 0.6rem;
   }
   .placed-count {
     font-size: 0.78rem;
@@ -1432,14 +1622,14 @@
   .snap-pick {
     display: flex;
     align-items: center;
-    gap: 0.35rem;
+    gap: var(--space-2);
     font-size: 0.8rem;
     color: var(--muted);
-    margin: 0.1rem 0 0;
+    margin: 0;
   }
   .snap-pick select {
     font-size: 0.75rem;
-    padding: 0.15rem 0.3rem;
+    padding: 0.2rem 0.35rem;
     width: auto;
   }
   .sub {
@@ -1459,10 +1649,10 @@
   }
   .drawer-foot {
     border-top: 1px solid var(--line);
-    padding: 0.6rem 0.65rem;
+    padding: var(--space-3) var(--space-4);
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: var(--space-2);
   }
   .drawer-foot button {
     width: 100%;

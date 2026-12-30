@@ -97,10 +97,12 @@ while a photo is still on the workbench.
    with the defaults and opens the bin view on the result.
 4. **Bin & 3D** — the bin view opens on the new tool with its bin already built. On the left
    a collapsible **Bin settings** drawer holds the parameters: the **Tools** list, then the
-   groups **Dimensions** (height units, grid readout), **Cutout** (depth, clearance with the
-   Snug/Standard/Loose/Roomy chips, top chamfer), **Base** (stacking lip, magnets), **Board**
-   (placed tools, `+ <name>`, Fit grid, New bin, Snap) and **Tool** (thickness profile and the
-   outline editor). Each group closes to a summary of what it decided, so an unused group
+   groups **Dimensions** (height units as a slider beside its field, grid readout), **Cutout**
+   (depth, top chamfer and clearance as sliders beside their fields, the clearance chips
+   Snug/Standard/Loose/Roomy under them), **Base** (stacking lip and magnets as switches),
+   **Board** (placed tools, `+ <name>`, Fit grid, New bin, Snap) and **Tool** (thickness profile
+   and the outline editor). Fields share a wrapping row that fills the drawer before it stacks;
+   the depth slider stops at the ceiling the API reported. Each group closes to a summary of what it decided, so an unused group
    takes one line; the drawer itself collapses to a rail with the ◀ toggle so the panes take
    the width. To the right: the tool meta line, the volume / triangle count / grid /
    watertightness, the STL link, and the 2D layout beside the 3D view. **Generate bin** sits

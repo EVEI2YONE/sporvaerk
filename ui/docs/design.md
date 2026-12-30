@@ -18,6 +18,7 @@ App.svelte              the shell: header (brand, ← Back, Home · Trace · Bin
   TraceStep.svelte       the trace workbench: canvas over the photo/result, inspector sections Scale/Trace/Outline
   BinStep.svelte         the bin view: collapsible Bin settings drawer (Tools/Dimensions/Cutout/
                          Base/Board/Tool groups) beside the 2D layout plane and the 3D view
+  SliderField.svelte     one numeric parameter: a range slider beside its typed field and unit
   LayoutPlane.svelte     the 2D plane: grid, placed pockets, drag and quarter-turn handles
   BinViewer.svelte       the 3D view of a generated STL (Threlte + three's STLLoader); its
                          edge overlay comes from lib/viewer.ts
@@ -35,7 +36,8 @@ lib/editorTools.ts      the point editor dock: groups, icons, labels, key badges
 lib/trace.ts, outline.ts, stations.ts, home.ts   the remaining pure helpers
 lib/viewer.ts           the 3D edge overlay: edgeOverlay(geometry, mode), recolorOverlay,
                         disposeOverlay, palette
-lib/drawer.ts           the drawer sections' summaries, clearance presets, the active chip
+lib/drawer.ts           the drawer sections' summaries, clearance presets, the active chip, the
+                        slider spans and the depth ceiling parsed from x-sporvaerk-max-depth-mm
 ```
 
 The API base is the page origin. In production axum serves both the static assets and

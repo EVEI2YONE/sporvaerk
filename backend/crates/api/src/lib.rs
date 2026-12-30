@@ -550,6 +550,10 @@ async fn bin_for_tool(
             format!("{}x{}", spec.grid_x, spec.grid_y),
         ),
         ("x-sporvaerk-inset-mm", format!("{:.4}", inset)),
+        (
+            "x-sporvaerk-max-depth-mm",
+            format!("{:.4}", sporvaerk_geom::max_pocket_depth(spec.height_units)),
+        ),
     ];
     for (k, v) in headers {
         if let Ok(name) = axum::http::HeaderName::from_bytes(k.as_bytes())
@@ -821,6 +825,10 @@ async fn nest_bin(
             format!("{}x{}", layout.grid_x, layout.grid_y),
         ),
         ("x-sporvaerk-rotations", rotations.join(",")),
+        (
+            "x-sporvaerk-max-depth-mm",
+            format!("{:.4}", sporvaerk_geom::max_pocket_depth(body.height_units)),
+        ),
     ];
     for (k, v) in headers {
         if let Ok(name) = axum::http::HeaderName::from_bytes(k.as_bytes())
@@ -1057,6 +1065,10 @@ async fn layout_bin(
         ("x-sporvaerk-rotations", rotations.join(",")),
         ("x-sporvaerk-placements", placed.join(",")),
         ("x-sporvaerk-inset-mm", format!("{:.4}", inset)),
+        (
+            "x-sporvaerk-max-depth-mm",
+            format!("{:.4}", sporvaerk_geom::max_pocket_depth(spec.height_units)),
+        ),
     ];
     for (k, v) in headers {
         if let Ok(name) = axum::http::HeaderName::from_bytes(k.as_bytes())
@@ -1242,6 +1254,13 @@ async fn generate_bin(Json(body): Json<GenerateBin>) -> Result<Response, ApiErro
         ("x-sporvaerk-volume-mm3", format!("{:.4}", bin.volume())),
         ("x-sporvaerk-triangles", bin.num_tri().to_string()),
         ("x-sporvaerk-watertight", watertight.to_string()),
+        (
+            "x-sporvaerk-max-depth-mm",
+            format!(
+                "{:.4}",
+                sporvaerk_geom::max_pocket_depth(body.spec.height_units)
+            ),
+        ),
     ];
     let mut res = stl.into_response();
     for (k, v) in headers {
@@ -2386,6 +2405,61 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn a_bin_answer_reports_the_pocket_depth_ceiling() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        // the deepest pocket the bin's height allows: height_units * 7 - 4.75 - 2
+        for (height, want) in [(4.0, "21.2500"), (2.0, "7.2500")] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::post("/api/bins/layout")
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "grid_x": 2.0, "grid_y": 1.0, "height_units": height,
+                                "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}]
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            assert_eq!(
+                res.headers()
+                    .get("x-sporvaerk-max-depth-mm")
+                    .expect("x-sporvaerk-max-depth-mm")
+                    .to_str()
+                    .unwrap(),
+                want,
+                "layout height_units {height}"
+            );
+        }
+        // and the single-tool route reports the same ceiling
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post(format!("/api/tools/{a}/bin?height_units=2"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-max-depth-mm")
+                .expect("x-sporvaerk-max-depth-mm")
+                .to_str()
+                .unwrap(),
+            "7.2500",
+            "bin_for_tool height_units=2"
+        );
     }
 
     #[tokio::test]
