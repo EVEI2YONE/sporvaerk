@@ -114,8 +114,8 @@
     onsymmetry: (on: boolean) => void;
     /** Save a hand-edited ring (the frame TracedOutline.points uses); true on success. */
     onoutline: (points: Point[]) => Promise<boolean>;
-    /** Hand the picked outline on to the bin view. */
-    oncontinue: () => void;
+    /** Hand the picked outline on to the bin view, with the name and thickness typed. */
+    oncontinue: (name: string, thicknessMm: number | null) => void;
   } = $props();
 
   type Mode = 'sheet' | 'reference';
@@ -138,7 +138,10 @@
   let corners = $state<Point[]>([]);
   let refStart = $state<Point | null>(null);
   let refEnd = $state<Point | null>(null);
-  let refLength = $state('100');
+  let refLength = $state('');
+  /** What the saved tool is called and how thick it is; both may be left empty. */
+  let toolName = $state('');
+  let thickness = $state<number | null>(null);
 
   // One editor, two views: the uploaded photo with its scale handles, or the rectified result
   // with the mask overlaid. Each keeps its own zoom and pan so switching back loses nothing.
@@ -240,6 +243,11 @@
     clearEdit();
   });
 
+  /** A new scale, trace or smoothing redraws the ring: ask before that drops hand edits. */
+  function mayRedraw(): boolean {
+    return !canUndoEdit || confirm('Redraw the outline? Your point edits will be lost.');
+  }
+
   async function commitSmooth(value: number) {
     if (!traced || sliderBusy) return;
     sliderBusy = true;
@@ -256,8 +264,13 @@
   }
 
   function onSliderChange(event: Event) {
-    const value = Number((event.currentTarget as HTMLInputElement).value);
-    void commitSmooth(value);
+    const input = event.currentTarget as HTMLInputElement;
+    if (!mayRedraw()) {
+      sliderLevel = traced?.level ?? 0.5;
+      input.value = String(sliderLevel);
+      return;
+    }
+    void commitSmooth(Number(input.value));
   }
 
   // No paper found and nothing scaled yet: the step starts on the caliper.
@@ -512,7 +525,7 @@
   }
 
   function applySheet() {
-    if (corners.length !== 4) return;
+    if (corners.length !== 4 || !mayRedraw()) return;
     const ordered = orderCorners(corners);
     corners = ordered;
     view = 'photo';
@@ -523,7 +536,7 @@
   function applyReference() {
     if (!refStart || !refEnd) return;
     const mm = Number(refLength);
-    if (!Number.isFinite(mm) || mm <= 0) return;
+    if (!Number.isFinite(mm) || mm <= 0 || !mayRedraw()) return;
     view = 'photo';
     onreference([refStart.x, refStart.y], [refEnd.x, refEnd.y], mm);
   }
@@ -916,7 +929,7 @@
     } else if (inflight) {
       await inflight;
     }
-    oncontinue();
+    oncontinue(toolName.trim(), thickness && thickness > 0 ? thickness : null);
   }
 
 </script>
@@ -1216,7 +1229,7 @@
                 <p class="small" role="status" data-testid="no-paper">No paper found. Mark a length you know.</p>
               {/if}
               <label for="ref-length">Measured length (mm)</label>
-              <input id="ref-length" bind:value={refLength} inputmode="decimal" data-testid="ref-length" />
+              <input id="ref-length" bind:value={refLength} inputmode="decimal" placeholder="e.g. 150" data-testid="ref-length" />
               <p class="muted small">Drag the two handles onto the ends of the part you measured with a caliper.</p>
               <p class="span" data-testid="ref-span">
                 {#if refSpan !== null}
@@ -1225,7 +1238,7 @@
                   no span yet
                 {/if}
               </p>
-              <button class="primary" onclick={applyReference} disabled={busy || tracing || !refStart || !refEnd} data-testid="apply-reference">
+              <button class="primary" onclick={applyReference} disabled={busy || tracing || !refStart || !refEnd || !(Number(refLength) > 0)} data-testid="apply-reference">
                 {tracing ? 'Scaling & tracing…' : 'Apply caliper scale'}
               </button>
             {/if}
@@ -1249,20 +1262,23 @@
             </span>
           </summary>
           <div class="sec-body">
-            <label for="model">Trace model</label>
-            <select id="model" value={model} onchange={(e) => onmodel(e.currentTarget.value)} data-testid="model-select">
-              {#each MODELS as m (m.id)}
-                <option value={m.id}>{m.label}</option>
-              {/each}
-            </select>
             <button
               class="primary"
-              onclick={() => ontrace(model)}
+              onclick={() => mayRedraw() && ontrace(model)}
               disabled={busy || tracing || !scaled}
               data-testid="run-trace"
             >
               {tracing ? 'Tracing…' : traced ? 'Trace again' : 'Trace the tool'}
             </button>
+            <details>
+              <summary class="muted small">Advanced</summary>
+              <label for="model">Trace model</label>
+              <select id="model" value={model} onchange={(e) => onmodel(e.currentTarget.value)} data-testid="model-select">
+                {#each MODELS as m (m.id)}
+                  <option value={m.id}>{m.label}</option>
+                {/each}
+              </select>
+            </details>
             {#if !scaled}
               <p class="muted small">Confirm the paper corners (or the caliper measure) — that starts the trace.</p>
             {/if}
@@ -1314,7 +1330,10 @@
                   type="checkbox"
                   checked={symmetrize}
                   disabled={smoothing}
-                  onchange={(e) => onsymmetry(e.currentTarget.checked)}
+                  onchange={(e) => {
+                    if (mayRedraw()) onsymmetry(e.currentTarget.checked);
+                    else e.currentTarget.checked = symmetrize;
+                  }}
                   data-testid="symmetrize"
                 /> enforce symmetry
                 {#if symmetrize && chosenSymmetry}
@@ -1369,6 +1388,21 @@
         </details>
 
         {#if pickedOutline && row}
+          <div class="save-as">
+            <label for="tool-name">Name</label>
+            <input id="tool-name" bind:value={toolName} placeholder="tool 1, 2, …" data-testid="tool-name" />
+            <label for="tool-thickness">Thickness (mm)</label>
+            <input
+              id="tool-thickness"
+              type="number"
+              min="0.1"
+              step="0.1"
+              bind:value={thickness}
+              placeholder="optional"
+              data-testid="tool-thickness"
+            />
+          </div>
+          <p class="muted small">A thickness sets the pocket depth, and it can't be changed later.</p>
           <div class="action-row" data-testid="outline-actions">
             <button class="cta-primary" onclick={generateNow} disabled={editBusy} data-testid="to-bin">
               {editBusy ? 'Working…' : 'Generate bin →'}
@@ -1389,6 +1423,16 @@
   }
   .muted {
     color: var(--muted);
+  }
+  .save-as {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.4rem 0.6rem;
+    align-items: center;
+    margin-top: 0.75rem;
+  }
+  .save-as label {
+    margin: 0;
   }
   .smoothing {
     display: flex;

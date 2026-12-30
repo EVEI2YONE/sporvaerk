@@ -38,7 +38,57 @@ MUST ask once inline.
 - **WHEN** the user presses Delete forever on one trashed tool and accepts the question
 - **THEN** that tool is purged and the others stay in the trash
 
+### Requirement: Generate bin stores the ring and opens its bin in one click
+
+While an outline is traced and picked, the inspector MUST offer one primary control, **Generate
+bin →**, which flushes any pending edit, stores the traced ring under the typed name (the next
+free `tool N` when empty) with the typed thickness (none when empty), builds its bin with the
+backend defaults and opens the bin view on the result. With no outline picked the control MUST
+NOT be offered.
+
+#### Scenario: The picked outline goes on to the bin in one click
+
+- **WHEN** a trace has answered and the user presses Generate bin
+- **THEN** the tool is stored as `tool N`, its bin is requested with the backend defaults, and
+  the bin view opens showing the bin the API answered
+
+#### Scenario: A name and thickness are kept
+
+- **WHEN** the user types `spanner` and `12` and presses Generate bin
+- **THEN** the stored tool is named `spanner` and is 12 mm thick
+
+#### Scenario: Nothing picked offers no hand-off
+
+- **WHEN** no outline is picked yet
+- **THEN** the Generate bin control is not in the document
+
+#### Scenario: A pending edit is stored before the bin is built
+
+- **WHEN** a point was dragged less than 400 ms before the user presses Generate bin
+- **THEN** the edited ring is posted before the tool is created, and the tool's outline is the
+  edited ring point for point
+
 ## ADDED Requirements
+
+### Requirement: Redrawing an edited outline asks first
+
+With hand edits on the ring, a new scale, a new trace, a smoothing change or a symmetry change
+MUST ask before it runs, and MUST leave the ring and the control as they were when declined.
+
+#### Scenario: Declining keeps the edits
+
+- **WHEN** the user drags a point, moves the smoothing slider and declines the question
+- **THEN** no `/smooth` request is made and the slider shows the ring's level
+
+### Requirement: The measured length starts empty
+
+The caliper measure's length field MUST start empty, and Apply MUST stay disabled until it
+holds a number above 0.
+
+#### Scenario: No scale from a number nobody typed
+
+- **WHEN** the caliper measure is shown for the first time
+- **THEN** the length field is empty and Apply caliper scale is disabled
 
 ### Requirement: The library lists tools newest first and lists the stored bins
 

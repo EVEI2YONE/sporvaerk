@@ -380,13 +380,13 @@
     }
   }
 
-  /** The workbench's one primary button: store the traced ring as "tool N", build its bin and
-   *  open the bin view on the result. No name form, no create step. */
-  async function generateFromTrace() {
+  /** The workbench's one primary button: store the traced ring as a tool, build its bin and
+   *  open the bin view on the result. A name and a thickness are optional; no create step. */
+  async function generateFromTrace(name: string, thicknessMm: number | null) {
     if (!traced || picked === null) return;
     const outline = traced.outlines[picked];
     if (!outline) return;
-    await createFromOutline(nextToolName(tools), null, outline);
+    await createFromOutline(name || nextToolName(tools), thicknessMm, outline);
   }
 
   async function createFromOutline(name: string, thicknessMm: number | null, outline: TracedOutline) {

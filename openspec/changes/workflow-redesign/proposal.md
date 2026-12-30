@@ -14,8 +14,11 @@ Advanced.
   makes a bin, tray or foam sheet, Undo after trashing, and a question before anything is
   deleted forever.
 
-Later stages (photo to outline, bin editor, tool page, foam and tray, settings) add their own
-lines and spec deltas here.
+- Stage 3: the measured length starts empty, the trace model sits under Advanced, a name and a
+  thickness can be typed before Generate bin, and redrawing an edited outline asks first.
+
+Later stages (bin editor, tool page, foam and tray, settings) add their own lines and spec
+deltas here.
 
 ## Non-goals
 
