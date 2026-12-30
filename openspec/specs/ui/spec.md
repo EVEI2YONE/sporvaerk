@@ -1163,7 +1163,8 @@ group is closed.
 #### Scenario: The open groups are the parameters that are always relevant
 
 - **WHEN** a tool's bin view opens
-- **THEN** Dimensions, Cutout and Base are open and Board and Tool are closed
+- **THEN** Dimensions, Cutout, Base, Board and Tool are open, so the channel rows and the
+  finger-hole rows with their remove buttons are in view
 
 #### Scenario: The drawer carries the tool's other parameters
 
@@ -1409,10 +1410,10 @@ concavity the notch MUST sit at the middle of the long edge.
 
 ### Requirement: A channel is drawn on the plane and can be dragged
 
-The layout plane MUST draw every channel as its footprint with a grip at its centre, drag it
-clamped to the interior keep-out (the API's rule), snap it on drop with the clamp last, post
-the board so the bin is rebuilt, and nudge the focused channel 0.5 mm (2 mm with Shift) on
-the arrow keys.
+The layout plane MUST draw every channel as its footprint with a grip at its centre and a red
+remove handle beside it that takes the channel off the board, drag it clamped to the interior
+keep-out (the API's rule), snap it on drop with the clamp last, post the board so the bin is
+rebuilt, and nudge the focused channel 0.5 mm (2 mm with Shift) on the arrow keys.
 
 #### Scenario: A channel appears on the plane
 
@@ -1435,6 +1436,11 @@ the arrow keys.
 
 - **WHEN** a channel is focused and an arrow key is pressed
 - **THEN** its centre moves 0.5 mm (2 mm with Shift), clamped, and the bin is rebuilt
+
+#### Scenario: A channel is removed from the plane
+
+- **WHEN** the user presses the red remove handle beside a channel
+- **THEN** that channel is taken off the board and the bin is rebuilt without it
 
 ### Requirement: The drawer's parameters are sliders and switches that fill its width
 
