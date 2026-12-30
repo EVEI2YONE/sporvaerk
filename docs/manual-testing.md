@@ -171,7 +171,10 @@ view** on the right.
   outline to move it; the placement is clamped inside the keep-out. **Drag** the turn handle
   to turn the tool to any angle: it snaps to 0/90/180/270 degrees within 2 degrees of one
   (Shift keeps the raw angle) and shows the angle in degrees while the drag runs; a click
-  turns it 90 degrees. Press the red X to take it off the board.
+  turns it 90 degrees. Press the red X to take it off the board. **Scroll** over the plane to
+  zoom about the cursor (50% to 2000%, the trace step's range) and **drag the floor** to pan;
+  the − / % / + / Fit bar in the plane's corner steps the zoom about the centre, and a new
+  grid returns to fit. Handles keep their size on screen at any zoom.
 - The board bar reads **N tools on the board** and lists a `+ <name>` control for every stored
   tool not yet placed, plus **Fit grid**. **Snap** (Off / 1 mm / 5 mm) rounds a dropped tool's
   centre to that step before the keep-out clamp. With a placed tool focused (click it), the

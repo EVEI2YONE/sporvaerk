@@ -11,12 +11,23 @@
     outlineCentre,
     placedPoints,
     planeCursor,
+    planeViewBox,
     snapTurn,
     turnPlacement,
     type Grid,
     type PlaneTarget,
   } from '../lib/layout';
   import { ringPath } from '../lib/trace';
+  import {
+    IDENTITY,
+    MAX_ZOOM,
+    MIN_ZOOM,
+    ZOOM_STEP,
+    panBy,
+    zoomAbout,
+    zoomTo,
+    type ZoomState,
+  } from '../lib/zoom';
   import {
     nudgeChannel,
     nudgePlacement,
@@ -67,9 +78,23 @@
 
   const { width, height } = $derived(gridMm(grid));
   const inner = $derived(interiorBounds(grid, insetMm));
-  // The viewBox is the bin in millimetres plus a small margin so handles are reachable.
+  // The viewBox is the bin in millimetres plus a small margin so handles are reachable; the
+  // zoom shows part of that box (see `planeViewBox`).
   const pad = 8;
-  const viewBox = $derived(`${-pad} ${-pad} ${width + pad * 2} ${height + pad * 2}`);
+  const box = $derived({ x: -pad, y: -pad, w: width + pad * 2, h: height + pad * 2 });
+  /** The plane's zoom: the wheel zooms about the cursor, a drag on the floor pans, the buttons
+   *  step about the centre. The trace editor's ZoomState, in millimetres over the base box:
+   *  1 is the fit view. */
+  let zoom = $state<ZoomState>({ ...IDENTITY });
+  let panning = $state(false);
+  let planeEl: HTMLDivElement | null = null;
+  const viewBox = $derived(planeViewBox(zoom, box));
+  const zoomPercent = $derived(Math.round(zoom.scale * 100));
+  // A new grid is a new bin: back to the fit view.
+  $effect(() => {
+    void box;
+    zoom = { ...IDENTITY };
+  });
 
   const vLines = $derived(Array.from({ length: Math.floor(grid.x) + 1 }, (_, i) => i * GRID_PITCH_MM));
   const hLines = $derived(Array.from({ length: Math.floor(grid.y) + 1 }, (_, i) => i * GRID_PITCH_MM));
@@ -101,7 +126,9 @@
   const nudgedAt: Record<string, number> = {};
   // A drag wins over the target, and a generating bin promises nothing (busy -> default).
   const cursor = $derived(
-    planeCursor(hover, dragging !== null || dragChannel !== null || rotating !== null, busy),
+    panning
+      ? 'grabbing'
+      : planeCursor(hover, dragging !== null || dragChannel !== null || rotating !== null, busy),
   );
 
   function hoverAt(e: PointerEvent) {
@@ -134,7 +161,7 @@
     }),
   );
 
-  function toMm(e: PointerEvent): Point {
+  function toMm(e: { clientX: number; clientY: number }): Point {
     if (!svg) return { x: 0, y: 0 };
     const pt = svg.createSVGPoint();
     pt.x = e.clientX;
@@ -217,6 +244,59 @@
     if (!preview || preview.rotation_deg === p.rotation_deg) return;
     lastTools = rememberMove(lastTools, p.tool_id, { p, grid });
     onplace(preview);
+  }
+
+  /** Wheel zoom, added non-passively so the page does not scroll under the cursor. */
+  $effect(() => {
+    const el = planeEl;
+    if (!el) return;
+    const onwheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const pt = toMm(event);
+      // 1.15 per notch, the trace editor's factor; exponential so out undoes in.
+      const factor = Math.exp(-event.deltaY * 0.0016);
+      zoom = zoomAbout(zoom, factor, pt.x - box.x, pt.y - box.y, box.w, box.h);
+    };
+    el.addEventListener('wheel', onwheel, { passive: false });
+    return () => el.removeEventListener('wheel', onwheel);
+  });
+
+  /** A press on the floor — not on a pocket, channel or handle — drags the view. */
+  function startPan(e: PointerEvent) {
+    if (e.button !== 0) return;
+    if ((e.target as Element | null)?.closest('[data-plane-role]')) return;
+    e.preventDefault();
+    const from = zoom;
+    const start = toMm(e);
+    const target = e.currentTarget as Element;
+    panning = true;
+    target.setPointerCapture?.(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      const now = toMm(ev);
+      zoom = panBy(from, now.x - start.x, now.y - start.y, box.w, box.h);
+    };
+    const up = (ev: PointerEvent) => {
+      panning = false;
+      target.releasePointerCapture?.(ev.pointerId);
+      svg?.removeEventListener('pointermove', move);
+      svg?.removeEventListener('pointerup', up);
+      svg?.removeEventListener('pointercancel', up);
+    };
+    svg?.addEventListener('pointermove', move);
+    svg?.addEventListener('pointerup', up);
+    svg?.addEventListener('pointercancel', up);
+  }
+
+  function zoomIn() {
+    zoom = zoomTo(zoom, zoom.scale * ZOOM_STEP, box.w, box.h);
+  }
+
+  function zoomOut() {
+    zoom = zoomTo(zoom, zoom.scale / ZOOM_STEP, box.w, box.h);
+  }
+
+  function resetZoom() {
+    zoom = { ...IDENTITY };
   }
 
   function moveDrag(e: PointerEvent) {
@@ -385,7 +465,31 @@
   }
 </script>
 
-<div class="plane" data-testid="layout-plane">
+<div class="plane" data-testid="layout-plane" bind:this={planeEl}>
+  <div class="zoom" data-testid="plane-zoom">
+    <button
+      type="button"
+      onclick={zoomOut}
+      disabled={zoom.scale <= MIN_ZOOM}
+      title="Zoom out"
+      data-testid="zoom-out">−</button
+    >
+    <span class="zoom-level" data-testid="zoom-level">{zoomPercent}%</span>
+    <button
+      type="button"
+      onclick={zoomIn}
+      disabled={zoom.scale >= MAX_ZOOM}
+      title="Zoom in"
+      data-testid="zoom-in">+</button
+    >
+    <button
+      type="button"
+      onclick={resetZoom}
+      disabled={zoom.scale === 1}
+      title="Fit"
+      data-testid="zoom-reset">Fit</button
+    >
+  </div>
   <svg
     bind:this={svg}
     {viewBox}
@@ -394,6 +498,7 @@
     aria-label="Bin layout"
     data-testid="layout-svg"
     style="cursor: {cursor}"
+    onpointerdown={startPan}
     onpointermove={hoverAt}
     onpointerleave={() => (hover = null)}
   >
@@ -436,10 +541,10 @@
           />
         {/if}
         <!-- the grip: the whole pocket is the handle, this marks its centre -->
-        <circle cx={it.c.x} cy={it.c.y} r="1.6" class="grip" pointer-events="none" />
+        <circle cx={it.c.x} cy={it.c.y} r={1.6 / zoom.scale} class="grip" pointer-events="none" />
         <!-- the turn handle: drag to any angle (it snaps near a quarter turn), click for 90° -->
         <g
-          transform={`translate(${it.rot.x} ${it.rot.y})`}
+          transform={`translate(${it.rot.x} ${it.rot.y}) scale(${1 / zoom.scale})`}
           class="rotate-handle"
           role="button"
           tabindex="0"
@@ -457,8 +562,8 @@
         {#if rotating && rotating.toolId === it.p.tool_id}
           <text
             class="rot-readout"
-            x={it.rot.x}
-            y={it.rot.y - 5}
+            transform={`translate(${it.rot.x} ${it.rot.y}) scale(${1 / zoom.scale})`}
+            y={-5}
             text-anchor="middle"
             data-testid={`turn-readout-${it.p.tool_id}`}
           >
@@ -468,7 +573,7 @@
         {#if lastTools[it.p.tool_id]}
           <!-- the reset handle: back to where the tool was before its last move -->
           <g
-            transform={`translate(${it.reset.x} ${it.reset.y})`}
+            transform={`translate(${it.reset.x} ${it.reset.y}) scale(${1 / zoom.scale})`}
             class="reset-handle"
             role="button"
             tabindex="0"
@@ -486,7 +591,7 @@
         {/if}
         <!-- the remove handle, below the turn handle on the same edge -->
         <g
-          transform={`translate(${it.rem.x} ${it.rem.y})`}
+          transform={`translate(${it.rem.x} ${it.rem.y}) scale(${1 / zoom.scale})`}
           class="remove-handle"
           role="button"
           tabindex="0"
@@ -532,7 +637,7 @@
         <circle
           cx="0"
           cy="0"
-          r="1.6"
+          r={1.6 / zoom.scale}
           class="grip"
           pointer-events="none"
           data-testid={`channel-grip-${i}`}
@@ -541,7 +646,7 @@
       {#if lastChannels[i]}
         <!-- the reset handle: back to where the channel was before its last move -->
         <g
-          transform={`translate(${ch.x + half.x + 5} ${ch.y})`}
+          transform={`translate(${ch.x + half.x + 5} ${ch.y}) scale(${1 / zoom.scale})`}
           class="reset-handle"
           role="button"
           tabindex="0"
@@ -574,6 +679,26 @@
     display: flex;
     align-items: center;
     justify-content: center;
+  }
+  .zoom {
+    position: absolute;
+    right: 0.6rem;
+    bottom: 0.6rem;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.2rem 0.35rem;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius);
+    background: var(--panel);
+  }
+  .zoom-level {
+    min-width: 3.2rem;
+    text-align: center;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.85rem;
   }
   svg {
     width: 100%;

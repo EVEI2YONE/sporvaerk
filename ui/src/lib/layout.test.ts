@@ -12,12 +12,14 @@ import {
   parseGrid,
   placedPoints,
   planeCursor,
+  planeViewBox,
   snapTurn,
   turnPlacement,
   channelHalfExtent,
   type Placement,
 } from './layout';
 import { channelAtBinCentre } from './layoutState';
+import { IDENTITY, panBy, zoomAbout } from './zoom';
 
 const rect = (w: number, h: number) => [
   { x: -w / 2, y: -h / 2 },
@@ -145,6 +147,31 @@ describe('turns and drags', () => {
     const t = halfExtent(rect(40, 20), 30);
     expect(t.x).toBeCloseTo(22.32, 2);
     expect(t.y).toBeCloseTo(18.66, 2);
+  });
+});
+
+describe('planeViewBox', () => {
+  const box = { x: -8, y: -8, w: 100, h: 226 };
+
+  it('is the base box at fit', () => {
+    expect(planeViewBox(IDENTITY, box)).toBe('-8 -8 100 226');
+  });
+
+  it('zooms about a point and keeps it at the same place in the view', () => {
+    // 2x about the millimetre point (42, 105): wrap point (50, 113)
+    const v = zoomAbout(IDENTITY, 2, 42 - box.x, 105 - box.y, box.w, box.h);
+    const [x, y, w, h] = planeViewBox(v, box).split(' ').map(Number);
+    expect(w).toBe(50);
+    expect(h).toBe(113);
+    expect((42 - x) / w).toBeCloseTo((42 - box.x) / box.w, 6);
+    expect((105 - y) / h).toBeCloseTo((105 - box.y) / box.h, 6);
+  });
+
+  it('clamps the pan to the base box', () => {
+    const v = panBy({ scale: 2, tx: 0, ty: 0 }, 1000, 1000, box.w, box.h);
+    const [x, y] = planeViewBox(v, box).split(' ').map(Number);
+    expect(x).toBeCloseTo(box.x, 6);
+    expect(y).toBeCloseTo(box.y, 6);
   });
 });
 

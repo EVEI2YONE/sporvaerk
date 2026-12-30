@@ -3,6 +3,7 @@
 // lives here — the backend owns those; this only says where the plane draws things.
 
 import type { Cut, Placement, Point } from './api';
+import type { ZoomState } from './zoom';
 
 export type { Placement };
 
@@ -208,6 +209,23 @@ export function parsePlacements(header: string | null | undefined): Placement[] 
 
 function round(v: number): number {
   return Math.round(v * 100) / 100;
+}
+
+/** The plane's base box in millimetres: the bin plus the margin its handles need. */
+export interface PlaneBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The SVG viewBox of a zoomed plane: the part of the base box the zoom shows. The plane's
+ *  zoom is the trace editor's ZoomState measured in millimetres over the base box — 1 is the
+ *  fit view, and `tx`/`ty` slide the content inside it. */
+export function planeViewBox(v: ZoomState, box: PlaneBox): string {
+  const x = box.x - v.tx / v.scale;
+  const y = box.y - v.ty / v.scale;
+  return `${x} ${y} ${box.w / v.scale} ${box.h / v.scale}`;
 }
 
 /** The element a pointer is over on the layout plane, as the press would hit it. */
