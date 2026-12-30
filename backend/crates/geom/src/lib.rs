@@ -174,6 +174,7 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
     // top-edge chamfers: a tapered bevel around every pocket and finger hole. The bevel's
     // floor is the pocket's own depth, or its shallowest band when it is profiled.
     if spec.cutout_chamfer > 0.0 {
+        let first_bevel = cutters.len();
         for p in pockets {
             let floor_depth = match pocket::profile_bands(p, spec, max_depth, outer_w, outer_h) {
                 Some(bands) => bands
@@ -210,22 +211,20 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
                 cutters.push(c);
             }
         }
-        // a channel's top edge is bevelled like the finger holes around it, and its bevel
-        // stops at the bin interior too
-        if !spec.channels.is_empty() {
-            let clip = pocket::interior_rect(spec);
-            if let Some(c) = cuts::make_cut_chamfers(
-                &spec.channels,
-                None,
-                spec.cutout_depth,
-                spec.cutout_chamfer,
-                max_depth,
-                wall_top_z,
-                &|pt| layout_to_solid(pt, outer_w, outer_h),
-            ) && let Some(clipped) = chamfer::clip_to_interior(c, &clip, wall_top_z, max_depth)
-            {
-                cutters.push(clipped);
-            }
+        // a channel's top edge is bevelled like the finger holes around it
+        cutters.extend(cuts::make_cut_chamfers(
+            &spec.channels,
+            None,
+            spec.cutout_depth,
+            spec.cutout_chamfer,
+            max_depth,
+            wall_top_z,
+            &|pt| layout_to_solid(pt, outer_w, outer_h),
+        ));
+        // no bevel leaves the bin interior, so none breaches the margin or the wall
+        let clip = pocket::interior_rect(spec);
+        for c in cutters.split_off(first_bevel) {
+            cutters.extend(chamfer::clip_to_interior(c, &clip, wall_top_z, max_depth));
         }
     }
 
@@ -446,6 +445,19 @@ mod tests {
             "flat pocket cut",
         );
         assert!(bin.is_watertight());
+    }
+
+    #[test]
+    fn a_chamfer_beside_the_wall_is_clipped_to_the_interior() {
+        // a pocket filling the whole interior has no room for a bevel on any side
+        let pocket = [rect_pocket(42.0, 21.0, 100.0, 60.0)];
+        let flat = build_bin(&spec_2x1(), &pocket).unwrap();
+        let spec = BinSpec {
+            cutout_chamfer: 4.0,
+            ..spec_2x1()
+        };
+        let bevelled = build_bin(&spec, &pocket).unwrap();
+        assert_close(bevelled.volume(), flat.volume(), 1e-6, "clipped bevel");
     }
 
     #[test]
