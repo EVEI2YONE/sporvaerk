@@ -573,6 +573,7 @@ async fn bin_for_tool(
         margin_mm,
         ..BinSpec::default()
     };
+    check_height(spec.height_units)?;
 
     // auto-size from the outline's bounding box
     let clearance = opts.clearance.unwrap_or(1.0);
@@ -806,6 +807,17 @@ fn interior_header(spec: &BinSpec) -> String {
     format!("{min_x:.4}:{min_y:.4}:{max_x:.4}:{max_y:.4}")
 }
 
+/// Refuse a bin too low to take the shallowest pocket the depth rule cuts.
+fn check_height(height_units: f64) -> Result<(), ApiError> {
+    let min = sporvaerk_core::MIN_POCKET_DEPTH_MM;
+    if sporvaerk_geom::max_pocket_depth(height_units) >= min {
+        return Ok(());
+    }
+    Err(ApiError::Conflict(format!(
+        "height_units {height_units} leaves no room for a {min} mm pocket"
+    )))
+}
+
 /// Refuse an outer margin that is negative or not finite: the margin is space kept clear at
 /// the wall, so it cannot be a debt.
 fn check_margin(margin_mm: f64) -> Result<(), ApiError> {
@@ -871,6 +883,7 @@ async fn nest_bin(
 
     let clearance = body.clearance.unwrap_or(1.0);
     let cutout_depth = body.cutout_depth.unwrap_or(20.0);
+    check_height(body.height_units)?;
     check_padding(body.padding)?;
     check_margin(body.margin_mm)?;
     // the inset rule: the wall/lip rule, or the outer margin when that is larger
@@ -1049,9 +1062,7 @@ async fn layout_bin(
     State(state): State<AppState>,
     Json(body): Json<LayoutRequest>,
 ) -> Result<Response, ApiError> {
-    if body.height_units <= 0.0 {
-        return Err(ApiError::Conflict("height_units must be positive".into()));
-    }
+    check_height(body.height_units)?;
     check_padding(body.padding)?;
     if body.placements.is_empty() {
         return Err(ApiError::Conflict("placements must not be empty".into()));
@@ -1336,6 +1347,7 @@ fn bin_draft(body: &BinBody) -> Result<BinDraft, ApiError> {
             "grid_x, grid_y and height_units must be positive".into(),
         ));
     }
+    check_height(body.height_units)?;
     refuse_whole_grid(grid_x, grid_y)?;
     if !sporvaerk_core::grid_fits(grid_x, grid_y) {
         return Err(ApiError::Conflict(format!(
@@ -1452,6 +1464,7 @@ async fn generate_bin(Json(body): Json<GenerateBin>) -> Result<Response, ApiErro
             "grid_x, grid_y and height_units must be positive".into(),
         ));
     }
+    check_height(body.spec.height_units)?;
     refuse_whole_grid(body.spec.grid_x, body.spec.grid_y)?;
     let bin =
         build_bin(&body.spec, &body.pockets).map_err(|e| ApiError::Internal(e.to_string()))?;
@@ -2360,6 +2373,13 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.headers().get("x-sporvaerk-grid").unwrap(), "2x1");
+    }
+
+    #[tokio::test]
+    async fn a_bin_too_low_for_the_shallowest_pocket_is_refused() {
+        let body = serde_json::json!({ "grid_x": 1.0, "grid_y": 1.0, "height_units": 1.0 });
+        let (status, _) = send(&app(), "POST", "/api/bins/generate", Some(body)).await;
+        assert_eq!(status, StatusCode::CONFLICT);
     }
 
     #[tokio::test]

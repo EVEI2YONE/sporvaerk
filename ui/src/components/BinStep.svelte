@@ -502,8 +502,8 @@
   }
 
   function validateOptions(opts: BinOptions): boolean {
-    if (!Number.isFinite(opts.height_units) || (opts.height_units ?? 0) <= 0) {
-      error = 'height units must be a positive number';
+    if (!Number.isFinite(opts.height_units) || (opts.height_units ?? 0) < HEIGHT_UNITS_RANGE.min) {
+      error = `height units must be ${HEIGHT_UNITS_RANGE.min} or more`;
       return false;
     }
     if (!Number.isFinite(opts.cutout_depth) || (opts.cutout_depth ?? 0) <= 0) {

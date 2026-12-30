@@ -22,8 +22,8 @@ export const PARAM_HINTS = {
   turn: 'Turns the tool outline about its centre. Positive turns clockwise on screen.',
 } as const;
 
-/** Height units slider: whole Gridfinity units, 1 to the tray generator's 20-unit ceiling. */
-export const HEIGHT_UNITS_RANGE = { min: 1, max: 20, step: 1 } as const;
+/** Height units slider: whole Gridfinity units, 2 (the lowest with a pocket) to the tray generator's 20-unit ceiling. */
+export const HEIGHT_UNITS_RANGE = { min: 2, max: 20, step: 1 } as const;
 
 /** Clearance slider: 0 to 5 mm in 0.05 mm steps (the chips sit at 0.5..3). */
 export const CLEARANCE_RANGE = { min: 0, max: 5, step: 0.05 } as const;

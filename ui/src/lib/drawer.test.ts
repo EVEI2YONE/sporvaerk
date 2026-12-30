@@ -89,8 +89,8 @@ describe('tool summary', () => {
 });
 
 describe('parametric controls', () => {
-  it('spans height units 1..20 in whole units', () => {
-    expect(HEIGHT_UNITS_RANGE).toEqual({ min: 1, max: 20, step: 1 });
+  it('spans height units 2..20 in whole units', () => {
+    expect(HEIGHT_UNITS_RANGE).toEqual({ min: 2, max: 20, step: 1 });
   });
 
   it('spans clearance 0..5 mm and top chamfer 0..5 mm', () => {
