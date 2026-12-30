@@ -584,7 +584,8 @@ async fn bin_for_tool(
             max_x - min_x,
             max_y - min_y,
             inset,
-            opts.padding.unwrap_or(0.0),
+            // the pocket is the outline grown by the clearance, so the fit counts it too
+            opts.padding.unwrap_or(0.0) + clearance,
         );
         if !grid_fits(gx, gy) {
             return Err(ApiError::Conflict(format!(
@@ -2343,6 +2344,22 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::CREATED);
         created["id"].as_i64().unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_one_tool_fit_leaves_room_for_the_clearance() {
+        // 31 mm fits one cell bare; its 33 mm pocket does not fit the 31.5 mm interior
+        let app = app();
+        let id = create_outlined(&app, "a", 31.0, 20.0).await;
+        let res = app
+            .oneshot(
+                Request::post(format!("/api/tools/{id}/bin"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.headers().get("x-sporvaerk-grid").unwrap(), "2x1");
     }
 
     #[tokio::test]
