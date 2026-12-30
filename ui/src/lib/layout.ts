@@ -298,6 +298,18 @@ export function planeViewBox(v: ZoomState, box: PlaneBox): string {
   return `${x} ${y} ${box.w / v.scale} ${box.h / v.scale}`;
 }
 
+/** Where a point of the plane (mm) sits in the unzoomed box: the anchor `zoomAbout` takes. */
+export function planeAnchor(v: ZoomState, box: PlaneBox, p: Point): Point {
+  return { x: (p.x - box.x) * v.scale + v.tx, y: (p.y - box.y) * v.scale + v.ty };
+}
+
+/** Pan by a pointer drag in screen pixels, unbounded, so the plane stays under the pointer.
+ *  `pxPerMm` is the screen matrix's scale at the current zoom. */
+export function panPlane(v: ZoomState, dx: number, dy: number, pxPerMm: number): ZoomState {
+  const k = v.scale / pxPerMm;
+  return { scale: v.scale, tx: v.tx + dx * k, ty: v.ty + dy * k };
+}
+
 /** The element a pointer is over on the layout plane, as the press would hit it. */
 export type PlaneTarget = 'pocket' | 'rotate' | 'remove' | 'reset' | 'channel' | null;
 

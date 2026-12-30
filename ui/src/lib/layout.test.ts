@@ -107,6 +107,8 @@ import {
   polygonArea,
   placedPoints,
   planeCursor,
+  planeAnchor,
+  panPlane,
   planeViewBox,
   snapTurn,
   turnPlacement,
@@ -242,6 +244,25 @@ describe('turns and drags', () => {
     const t = halfExtent(rect(40, 20), 30);
     expect(t.x).toBeCloseTo(22.32, 2);
     expect(t.y).toBeCloseTo(18.66, 2);
+  });
+});
+
+describe('plane zoom and pan', () => {
+  const box = { x: -8, y: -8, w: 100, h: 226 };
+
+  it('keeps the point under the cursor still when already zoomed', () => {
+    const from = { scale: 3, tx: -40, ty: -90 };
+    const p = { x: 30, y: 40 };
+    const a = planeAnchor(from, box, p);
+    const after = zoomAbout(from, 2, a.x, a.y, box.w, box.h, false);
+    expect(planeAnchor(after, box, p)).toEqual(a);
+  });
+
+  it('pans one screen pixel per pointer pixel, past the edges too', () => {
+    // 2 px per unzoomed mm at scale 4 is 8 px per mm on screen
+    const v = panPlane({ scale: 4, tx: 0, ty: 0 }, 80, 80, 8);
+    const [x, y] = planeViewBox(v, box).split(' ').map(Number);
+    expect([x, y]).toEqual([box.x - 10, box.y - 10]);
   });
 });
 

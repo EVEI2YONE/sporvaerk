@@ -10,7 +10,9 @@
     interiorBounds,
     normaliseDegrees,
     outlineCentre,
+    panPlane,
     placedPoints,
+    planeAnchor,
     planeCursor,
     planeViewBox,
     snapTurn,
@@ -26,7 +28,6 @@
     MAX_ZOOM,
     MIN_ZOOM,
     ZOOM_STEP,
-    panBy,
     zoomAbout,
     zoomTo,
     type ZoomState,
@@ -276,7 +277,8 @@
       const pt = toMm(event);
       // 1.15 per notch, the trace editor's factor; exponential so out undoes in.
       const factor = Math.exp(-event.deltaY * 0.0016);
-      zoom = zoomAbout(zoom, factor, pt.x - box.x, pt.y - box.y, box.w, box.h);
+      const at = planeAnchor(zoom, box, pt);
+      zoom = zoomAbout(zoom, factor, at.x, at.y, box.w, box.h, false);
     };
     el.addEventListener('wheel', onwheel, { passive: false });
     return () => el.removeEventListener('wheel', onwheel);
@@ -288,13 +290,13 @@
     if ((e.target as Element | null)?.closest('[data-plane-role]')) return;
     e.preventDefault();
     const from = zoom;
-    const start = toMm(e);
+    const pxPerMm = svg?.getScreenCTM()?.a;
+    if (!pxPerMm) return;
     const target = e.currentTarget as Element;
     panning = true;
     target.setPointerCapture?.(e.pointerId);
     const move = (ev: PointerEvent) => {
-      const now = toMm(ev);
-      zoom = panBy(from, now.x - start.x, now.y - start.y, box.w, box.h);
+      zoom = panPlane(from, ev.clientX - e.clientX, ev.clientY - e.clientY, pxPerMm);
     };
     const up = (ev: PointerEvent) => {
       panning = false;
@@ -309,11 +311,11 @@
   }
 
   function zoomIn() {
-    zoom = zoomTo(zoom, zoom.scale * ZOOM_STEP, box.w, box.h);
+    zoom = zoomTo(zoom, zoom.scale * ZOOM_STEP, box.w, box.h, false);
   }
 
   function zoomOut() {
-    zoom = zoomTo(zoom, zoom.scale / ZOOM_STEP, box.w, box.h);
+    zoom = zoomTo(zoom, zoom.scale / ZOOM_STEP, box.w, box.h, false);
   }
 
   function resetZoom() {
@@ -519,7 +521,7 @@
     <button
       type="button"
       onclick={resetZoom}
-      disabled={zoom.scale === 1}
+      disabled={zoom.scale === 1 && zoom.tx === 0 && zoom.ty === 0}
       title="Fit"
       data-testid="zoom-reset">Fit</button
     >
@@ -782,6 +784,9 @@
     max-height: 100%;
     user-select: none;
     touch-action: none;
+    /* room for the toolbar that floats over the top, so the fit view is not under it */
+    box-sizing: border-box;
+    padding-top: 3.5rem;
   }
   /* Every stroke keeps one screen width: the plane is drawn in millimetres, so a stroke in
      mm would grow with the pane (0.6 mm was 2.4 px at 1920 and about 5 px on a wider

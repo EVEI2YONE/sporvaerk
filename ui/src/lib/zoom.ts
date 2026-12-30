@@ -49,7 +49,7 @@ export function clampPan(v: ZoomState, width: number, height: number): ZoomState
 
 /**
  * Multiply the zoom by `factor` about a point in wrap CSS pixels (the cursor), so the image
- * point under that point stays where it is.
+ * point under that point stays where it is. `bounded` keeps the content covering the wrap.
  */
 export function zoomAbout(
   v: ZoomState,
@@ -58,12 +58,14 @@ export function zoomAbout(
   cy: number,
   width: number,
   height: number,
+  bounded = true,
 ): ZoomState {
   const scale = clampZoom(v.scale * factor);
   // the point under the cursor, in unscaled wrap pixels
   const px = (cx - v.tx) / v.scale;
   const py = (cy - v.ty) / v.scale;
-  return clampPan({ scale, tx: cx - scale * px, ty: cy - scale * py }, width, height);
+  const next = { scale, tx: cx - scale * px, ty: cy - scale * py };
+  return bounded ? clampPan(next, width, height) : next;
 }
 
 /** Zoom to an absolute scale about the wrap's centre (used by the +/- buttons and tests). */
@@ -72,9 +74,10 @@ export function zoomTo(
   scale: number,
   width: number,
   height: number,
+  bounded = true,
 ): ZoomState {
   const target = clampZoom(scale);
-  return zoomAbout(v, target / v.scale, width / 2, height / 2, width, height);
+  return zoomAbout(v, target / v.scale, width / 2, height / 2, width, height, bounded);
 }
 
 /** Move the view by a pointer delta in wrap CSS pixels, clamped to the content. */

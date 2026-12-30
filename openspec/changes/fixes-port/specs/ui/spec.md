@@ -23,6 +23,40 @@ Each numeric parameter MUST be a slider beside its typed field, carrying `data-t
 - **WHEN** the user clicks the magnets switch
 - **THEN** it is unchecked (`role="switch"`) and the Base summary reads `stacking lip · no magnets`
 
+### Requirement: The 2D plane zooms and pans
+
+The 2D layout plane MUST zoom with the wheel about the cursor (50% to 2000%, the trace
+editor's range) and with −/+/Fit buttons stepping about the centre, showing the percentage; a
+drag on the floor MUST pan one screen pixel per pointer pixel. Neither zoom nor pan is bounded
+by the bin, and the fit view MUST sit clear of the toolbar. A pocket, channel or handle MUST still be hit
+where it is drawn at any zoom, and handles MUST keep their on-screen size. A new grid MUST
+return to the fit view.
+
+#### Scenario: The wheel zooms about the cursor
+
+- **WHEN** the user scrolls over the plane
+- **THEN** the view zooms about the cursor and the readout shows the percentage
+
+#### Scenario: The floor drags the view
+
+- **WHEN** the user drags the floor
+- **THEN** the content follows the pointer, past the bin too, and the cursor shows grabbing
+
+#### Scenario: The buttons step the zoom
+
+- **WHEN** the user presses +, − or Fit
+- **THEN** the view steps about the centre and Fit returns to 100%
+
+#### Scenario: A pocket is still hit at a zoom
+
+- **WHEN** a pocket is dragged at 200%
+- **THEN** the placement follows the pointer in millimetres
+
+#### Scenario: A new grid returns to fit
+
+- **WHEN** the bin's grid changes
+- **THEN** the zoom returns to 100%
+
 ## ADDED Requirements
 
 ### Requirement: The scale step says when no paper is found
