@@ -90,6 +90,7 @@
   import BinViewer from './BinViewer.svelte';
   import HelpTip from './HelpTip.svelte';
   import LayoutPlane from './LayoutPlane.svelte';
+  import ToolThumb from './ToolThumb.svelte';
   import SliderField from './SliderField.svelte';
 
   let {
@@ -925,7 +926,10 @@
                         onclick={() => onselect?.(t.id)}
                         data-testid="tool-row"
                       >
-                        <span>{t.name}</span>
+                        <span class="tool-thumb" data-testid="tool-thumb">
+                          <ToolThumb points={t.outline} strokePx={1.1} />
+                        </span>
+                        <span class="tool-name">{t.name}</span>
                         <span class="muted">{t.thickness_mm === null ? '—' : `${t.thickness_mm} mm`}</span>
                       </button>
                     </li>
@@ -1532,11 +1536,23 @@
   .tools-group li button {
     width: 100%;
     display: flex;
+    align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
     text-align: left;
     font-size: var(--text-sm);
     padding: 0.3rem 0.55rem;
+  }
+  /* The tool's own trace beside its name: a small square the outline fits inside. */
+  .tool-thumb {
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    display: block;
+  }
+  .tool-name {
+    flex: 1 1 auto;
+    min-width: 0;
   }
   .tools-group li button.active {
     border-color: var(--accent);

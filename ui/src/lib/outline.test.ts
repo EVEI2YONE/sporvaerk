@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Point } from './api';
-import { formatBinInfo, outlineBox, parseOutline } from './outline';
+import { formatBinInfo, outlineBox, outlineViewBox, parseOutline } from './outline';
 
 describe('parseOutline', () => {
   it('reads JSON objects with x and y', () => {
@@ -51,6 +51,33 @@ describe('outlineBox', () => {
     ];
     expect(outlineBox(pts)).toEqual({ width: 40, height: 20 });
     expect(outlineBox([])).toEqual({ width: 0, height: 0 });
+  });
+});
+
+describe('outlineViewBox', () => {
+  it('is the outline bounding box plus a 10 % pad of its longer side', () => {
+    const rect = [
+      { x: -20, y: -10 },
+      { x: 20, y: -10 },
+      { x: 20, y: 10 },
+      { x: -20, y: 10 },
+    ];
+    expect(outlineViewBox(rect)).toEqual({ x: -24, y: -14, w: 48, h: 28 });
+  });
+
+  it('is null for an outline with no points', () => {
+    expect(outlineViewBox([])).toBeNull();
+  });
+
+  it('keeps a degenerate outline a drawable box', () => {
+    const b = outlineViewBox([
+      { x: 3, y: 4 },
+      { x: 3, y: 4 },
+      { x: 3, y: 4 },
+    ]);
+    expect(b).not.toBeNull();
+    expect(b!.w).toBeGreaterThan(0);
+    expect(b!.h).toBeGreaterThan(0);
   });
 });
 
