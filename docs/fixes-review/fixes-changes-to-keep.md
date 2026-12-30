@@ -27,9 +27,9 @@ Git can apply these four together with no clashes. That does not prove they work
 ## 2. Keep, but write again on the new code
 
 ### Fit and size (in order of importance)
-1. **Count the fit clearance when sizing a bin.** A 31 mm wide tool gets a pocket cut 0.75 mm
-   short on each side (worked out from the code, not run). Fix both ways of sizing a bin; `fixes`
-   fixed only one. (`1eb2e37`)
+1. **Count the fit clearance when sizing a bin for one tool.** A 31 mm wide tool gets a pocket
+   cut 0.75 mm short on each side (worked out from the code, not run). Sizing a board of placed
+   tools already counts it; an earlier version of this note said otherwise. (`1eb2e37`)
 2. **Refuse bins too low to hold a tool.** The height slider allows 1 unit, which leaves a pocket
    0.25 mm deep. Start it at 2. (`fca5a5d`)
 3. **Refuse impossible sizes.** Very large grids, odd magnet, notch or channel sizes and negative
