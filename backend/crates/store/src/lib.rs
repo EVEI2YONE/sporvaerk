@@ -141,6 +141,9 @@ pub struct BinDraft {
     /// Bin-level finger channels (a scoop that spans several pockets), a JSON Cut array.
     #[serde(default)]
     pub channels: Vec<Cut>,
+    /// Text labels on the bin's top face, a JSON Label array.
+    #[serde(default)]
+    pub labels: Vec<serde_json::Value>,
 }
 
 /// A stored bin: the draft's fields flat, plus the row's id and creation time.
@@ -166,6 +169,9 @@ pub struct Bin {
     /// Bin-level finger channels, a JSON Cut array.
     #[serde(default)]
     pub channels: Vec<Cut>,
+    /// Text labels on the bin's top face, a JSON Label array.
+    #[serde(default)]
+    pub labels: Vec<serde_json::Value>,
     pub created_at: String,
 }
 
@@ -285,6 +291,10 @@ const MIGRATIONS: &[&str] = &[
     // 13 -> 14: a stored bin keeps its outer margin (space kept clear at the wall, mm).
     "
     ALTER TABLE bins ADD COLUMN margin_mm REAL NOT NULL DEFAULT 5;
+    ",
+    // 15 -> 16: a stored bin keeps its text labels (a JSON array of Label objects).
+    "
+    ALTER TABLE bins ADD COLUMN labels TEXT;
     ",
 ];
 
@@ -826,6 +836,10 @@ impl Store {
             .get::<_, Option<String>>(11)?
             .and_then(|j| serde_json::from_str(&j).ok())
             .unwrap_or_default();
+        let labels: Vec<serde_json::Value> = row
+            .get::<_, Option<String>>(15)?
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default();
         Ok(Bin {
             id: row.get(0)?,
             name: row.get(1)?,
@@ -839,6 +853,7 @@ impl Store {
             cutout_chamfer: row.get(9)?,
             placements,
             channels,
+            labels,
             created_at: row.get(12)?,
             padding: row.get(13)?,
             margin_mm: row.get(14)?,
@@ -847,16 +862,17 @@ impl Store {
 
     const BIN_COLUMNS: &'static str = "id, name, grid_x, grid_y, height_units, magnets, \
         stacking_lip, cutout_depth, clearance, cutout_chamfer, placements, channels, created_at, \
-        padding, margin_mm";
+        padding, margin_mm, labels";
 
     /// Store a new bin from its draft; its placements keep the order given.
     pub fn create_bin(&mut self, draft: &BinDraft) -> Result<Bin, StoreError> {
         let placements = serde_json::to_string(&draft.placements).unwrap_or_else(|_| "[]".into());
         let channels = serde_json::to_string(&draft.channels).unwrap_or_else(|_| "[]".into());
+        let labels = serde_json::to_string(&draft.labels).unwrap_or_else(|_| "[]".into());
         self.conn.execute(
             "INSERT INTO bins (name, grid_x, grid_y, height_units, magnets, stacking_lip, \
-             cutout_depth, clearance, cutout_chamfer, placements, channels, padding, margin_mm) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+             cutout_depth, clearance, cutout_chamfer, placements, channels, padding, margin_mm, \
+             labels) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             rusqlite::params![
                 draft.name,
                 draft.grid_x,
@@ -870,7 +886,8 @@ impl Store {
                 placements,
                 channels,
                 draft.padding,
-                draft.margin_mm
+                draft.margin_mm,
+                labels
             ],
         )?;
         let id = self.conn.last_insert_rowid();
@@ -910,11 +927,12 @@ impl Store {
     pub fn replace_bin(&mut self, id: i64, draft: &BinDraft) -> Result<Bin, StoreError> {
         let placements = serde_json::to_string(&draft.placements).unwrap_or_else(|_| "[]".into());
         let channels = serde_json::to_string(&draft.channels).unwrap_or_else(|_| "[]".into());
+        let labels = serde_json::to_string(&draft.labels).unwrap_or_else(|_| "[]".into());
         let n = self.conn.execute(
             "UPDATE bins SET name = ?1, grid_x = ?2, grid_y = ?3, height_units = ?4, \
              magnets = ?5, stacking_lip = ?6, cutout_depth = ?7, clearance = ?8, \
              cutout_chamfer = ?9, placements = ?10, channels = ?11, padding = ?12, \
-             margin_mm = ?13 WHERE id = ?14",
+             margin_mm = ?13, labels = ?14 WHERE id = ?15",
             rusqlite::params![
                 draft.name,
                 draft.grid_x,
@@ -929,6 +947,7 @@ impl Store {
                 channels,
                 draft.padding,
                 draft.margin_mm,
+                labels,
                 id
             ],
         )?;
@@ -1343,7 +1362,8 @@ mod tests {
                      ALTER TABLE traces DROP COLUMN aligned_deg; \
                      ALTER TABLE bins DROP COLUMN channels; \
                      ALTER TABLE bins DROP COLUMN padding; \
-                     ALTER TABLE bins DROP COLUMN margin_mm; PRAGMA user_version = 9;",
+                     ALTER TABLE bins DROP COLUMN margin_mm; \
+                     ALTER TABLE bins DROP COLUMN labels; PRAGMA user_version = 9;",
                 )
                 .unwrap();
         }
@@ -1528,6 +1548,7 @@ mod tests {
             margin_mm: 5.0,
             placements,
             channels: Vec::new(),
+            labels: Vec::new(),
         }
     }
 

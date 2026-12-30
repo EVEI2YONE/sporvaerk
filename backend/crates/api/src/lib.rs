@@ -1460,6 +1460,9 @@ pub struct BinBody {
     /// the wall keep-out before it is cut.
     #[serde(default)]
     pub channels: Vec<sporvaerk_core::Cut>,
+    /// Text labels on the bin's top face, raised or engraved.
+    #[serde(default)]
+    pub labels: Vec<sporvaerk_geom::spec::Label>,
     #[serde(default)]
     pub placements: Vec<Placement>,
 }
@@ -1518,6 +1521,11 @@ fn bin_draft(body: &BinBody) -> Result<BinDraft, ApiError> {
         margin_mm: body.margin_mm,
         placements,
         channels: body.channels.clone(),
+        labels: body
+            .labels
+            .iter()
+            .map(|l| serde_json::to_value(l).unwrap_or_default())
+            .collect(),
     })
 }
 
