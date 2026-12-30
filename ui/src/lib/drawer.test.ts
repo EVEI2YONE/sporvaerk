@@ -130,6 +130,7 @@ describe('parameter hints', () => {
       'padding',
       'lip',
       'magnets',
+      'turn',
     ]);
     for (const [key, hint] of Object.entries(PARAM_HINTS)) {
       expect(hint.length, key).toBeLessThanOrEqual(120);

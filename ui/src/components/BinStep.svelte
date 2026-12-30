@@ -8,6 +8,8 @@
     setFingerHoles,
     setOutline,
     setThicknessProfile,
+    straightenTool,
+    turnTool,
     updateBin,
     type BinOptions,
     type BinResult,
@@ -19,6 +21,7 @@
   import { matchBinShortcut } from '../lib/binShortcuts';
   import { formatBinInfo, outlineBox, parseOutline } from '../lib/outline';
   import { formatDepths, parseStations } from '../lib/stations';
+  import { alignedNote } from '../lib/summary';
   import { notchFromOutline } from '../lib/holes';
   import {
     HOLE_SHAPES,
@@ -70,6 +73,7 @@
     HEIGHT_UNITS_RANGE,
     PADDING_RANGE,
     PARAM_HINTS,
+    TURN_RANGE,
     baseSummary,
     boardSummary,
     cutoutSummary,
@@ -105,6 +109,11 @@
 
   let outlineText = $state('');
   let outlineError = $state<string | null>(null);
+  /** The outline's turn: degrees clockwise, posted to the tool, and the API's last word. */
+  let turnDeg = $state('0');
+  let turnBusy = $state(false);
+  let turnNote = $state<string | null>(null);
+  let turnError = $state<string | null>(null);
   let error = $state<string | null>(null);
   let binResult = $state<BinResult | null>(null);
   let generating = $state(false);
@@ -419,6 +428,9 @@
     if (id === shownId) return;
     shownId = id;
     outlineText = tool && tool.outline.length > 0 ? JSON.stringify(tool.outline) : '';
+    turnDeg = '0';
+    turnNote = null;
+    turnError = null;
     stationsText = tool ? tool.stations.map((s) => `${s.u} ${s.thickness_mm}`).join('\n') : '';
     depths = null;
     profileError = null;
@@ -523,6 +535,48 @@
       outlineError = e instanceof Error ? e.message : String(e);
     } finally {
       generating = false;
+    }
+  }
+
+  /** Turn the stored outline by the field's degrees and rebuild the bin around it. */
+  async function turnOutline() {
+    if (!tool) return;
+    const deg = Number(turnDeg);
+    if (!Number.isFinite(deg)) {
+      turnError = 'the turn must be a number of degrees';
+      return;
+    }
+    turnBusy = true;
+    try {
+      const updated = await turnTool(tool.id, deg);
+      onupdated(updated);
+      outlineText = updated.outline.length > 0 ? JSON.stringify(updated.outline) : '';
+      turnDeg = '0';
+      turnNote = null;
+      turnError = null;
+      await request('keep');
+    } catch (e) {
+      turnError = e instanceof Error ? e.message : String(e);
+    } finally {
+      turnBusy = false;
+    }
+  }
+
+  /** Straighten the stored outline: the API turns its long axis plumb and says by how much. */
+  async function straightenOutline() {
+    if (!tool) return;
+    turnBusy = true;
+    try {
+      const res = await straightenTool(tool.id);
+      onupdated(res.tool);
+      outlineText = res.tool.outline.length > 0 ? JSON.stringify(res.tool.outline) : '';
+      turnNote = alignedNote(res.turned_deg);
+      turnError = null;
+      await request('keep');
+    } catch (e) {
+      turnError = e instanceof Error ? e.message : String(e);
+    } finally {
+      turnBusy = false;
     }
   }
 
@@ -1151,6 +1205,44 @@
                   </span>
                 </summary>
                 <div class="sec-body">
+                  <h5 title="Turn or straighten the tool's outline">Outline</h5>
+                  <div class="fields">
+                    <SliderField
+                      id="turn"
+                      label="Turn"
+                      help={PARAM_HINTS.turn}
+                      unit="°"
+                      value={turnDeg}
+                      range={TURN_RANGE}
+                      testid="turn"
+                      oninput={(v) => (turnDeg = v)}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onclick={turnOutline}
+                    disabled={turnBusy || generating}
+                    data-testid="apply-turn"
+                    title="Turn the tool's outline by the degrees above"
+                  >
+                    {turnBusy ? 'Turning…' : 'Turn'}
+                  </button>
+                  <button
+                    type="button"
+                    onclick={straightenOutline}
+                    disabled={turnBusy || generating}
+                    data-testid="straighten"
+                    title="Turn the outline so its long axis is straight"
+                  >
+                    Straighten
+                  </button>
+                  {#if turnNote}
+                    <p class="muted small" data-testid="turn-note">{turnNote}</p>
+                  {/if}
+                  {#if turnError}
+                    <p class="error" role="alert" data-testid="turn-error">{turnError}</p>
+                  {/if}
+
                   <h5 title="The tool's thickness along its axis, in millimetres">Thickness profile</h5>
                   <label for="stations">Stations — "u thickness" per line</label>
                   <textarea

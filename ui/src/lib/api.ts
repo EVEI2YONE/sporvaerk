@@ -242,6 +242,22 @@ export function setOutline(id: number, outline: Point[]): Promise<Tool> {
   });
 }
 
+/** Turn a tool's outline about its centre: `deg` clockwise on screen. */
+export function turnTool(id: number, deg: number): Promise<Tool> {
+  return request<Tool>(`/api/tools/${id}/turn`, {
+    method: 'POST',
+    body: JSON.stringify({ deg }),
+  });
+}
+
+/** Straighten a tool's outline: the API turns its long axis plumb and says by how much. */
+export function straightenTool(id: number): Promise<{ tool: Tool; turned_deg: number }> {
+  return request<{ tool: Tool; turned_deg: number }>(`/api/tools/${id}/straighten`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
 /** Replace a tool's finger holes: an empty list clears them. */
 export function setFingerHoles(toolId: number, holes: Cut[]): Promise<Tool> {
   return request<Tool>(`/api/tools/${toolId}/finger-holes`, {

@@ -107,6 +107,120 @@ pub fn rotate_point(p: Point, deg: f64) -> Point {
     }
 }
 
+/// A rotation of the outline's frame: turn about `centre`, then shift so the turned ring's
+/// bounding box is centred on the origin again — the frame a stored outline lives in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FrameTurn {
+    /// The point the rotation turns about (the ring's bounding-box centre).
+    pub centre: Point,
+    /// The angle turned, degrees in the y-down frame (positive turns clockwise on screen).
+    pub deg: f64,
+    /// The shift that puts the turned ring's bounding box back on the origin.
+    pub shift: Point,
+}
+
+impl FrameTurn {
+    /// Where a point of the frame lands after the turn.
+    pub fn apply(&self, p: Point) -> Point {
+        let r = rotate_point(
+            Point {
+                x: p.x - self.centre.x,
+                y: p.y - self.centre.y,
+            },
+            self.deg,
+        );
+        Point {
+            x: r.x + self.centre.x + self.shift.x,
+            y: r.y + self.centre.y + self.shift.y,
+        }
+    }
+}
+
+/// The centre of a ring's axis-aligned bounding box; the origin for an empty ring.
+fn box_centre(ring: &[Point]) -> Point {
+    if ring.is_empty() {
+        return Point { x: 0.0, y: 0.0 };
+    }
+    let (mut min_x, mut max_x) = (f64::INFINITY, f64::NEG_INFINITY);
+    let (mut min_y, mut max_y) = (f64::INFINITY, f64::NEG_INFINITY);
+    for p in ring {
+        min_x = min_x.min(p.x);
+        max_x = max_x.max(p.x);
+        min_y = min_y.min(p.y);
+        max_y = max_y.max(p.y);
+    }
+    Point {
+        x: (min_x + max_x) / 2.0,
+        y: (min_y + max_y) / 2.0,
+    }
+}
+
+/// The frame turn that rotates a ring by `deg` degrees about its bounding-box centre.
+pub fn frame_turn(ring: &[Point], deg: f64) -> FrameTurn {
+    let centre = box_centre(ring);
+    let turned: Vec<Point> = ring
+        .iter()
+        .map(|p| {
+            let r = rotate_point(
+                Point {
+                    x: p.x - centre.x,
+                    y: p.y - centre.y,
+                },
+                deg,
+            );
+            Point {
+                x: r.x + centre.x,
+                y: r.y + centre.y,
+            }
+        })
+        .collect();
+    let after = box_centre(&turned);
+    FrameTurn {
+        centre,
+        deg,
+        shift: Point {
+            x: -after.x,
+            y: -after.y,
+        },
+    }
+}
+
+/// The frame turn that straightens a ring: its long axis onto the nearer of horizontal and
+/// vertical. `None` when there is nothing to do — already plumb, or no long axis at all.
+pub fn straighten_turn(ring: &[Point], holes: &[Vec<Point>]) -> Option<FrameTurn> {
+    let deg = plumb_rotation(ring, holes);
+    if deg == 0.0 {
+        return None;
+    }
+    Some(frame_turn(ring, deg))
+}
+
+/// Turn a ring and its hole rings by a frame turn.
+pub fn turn_ring(
+    ring: &[Point],
+    holes: &[Vec<Point>],
+    turn: &FrameTurn,
+) -> (Vec<Point>, Vec<Vec<Point>>) {
+    let r = ring.iter().map(|p| turn.apply(*p)).collect();
+    let h = holes
+        .iter()
+        .map(|hole| hole.iter().map(|p| turn.apply(*p)).collect())
+        .collect();
+    (r, h)
+}
+
+/// Turn a finger hole with its outline: the centre turns and the hole's own rotation adds
+/// the angle, so a slot stays square to the tool it lifts.
+pub fn turn_cut(cut: &crate::Cut, turn: &FrameTurn) -> crate::Cut {
+    let p = turn.apply(Point { x: cut.x, y: cut.y });
+    crate::Cut {
+        x: p.x,
+        y: p.y,
+        rotation: cut.rotation + turn.deg,
+        ..cut.clone()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,5 +304,86 @@ mod tests {
             again.abs() < 0.01,
             "after the correction the ring is plumb: got {again}"
         );
+    }
+
+    fn spans(ring: &[Point]) -> (f64, f64) {
+        let xs: Vec<f64> = ring.iter().map(|p| p.x).collect();
+        let ys: Vec<f64> = ring.iter().map(|p| p.y).collect();
+        let w = xs.iter().cloned().fold(f64::MIN, f64::max)
+            - xs.iter().cloned().fold(f64::MAX, f64::min);
+        let h = ys.iter().cloned().fold(f64::MIN, f64::max)
+            - ys.iter().cloned().fold(f64::MAX, f64::min);
+        (w, h)
+    }
+
+    #[test]
+    fn a_quarter_turn_swaps_a_bars_sides() {
+        let bar = rect(100.0, 20.0, 0.0);
+        let turn = frame_turn(&bar, 90.0);
+        let (turned, _) = turn_ring(&bar, &[], &turn);
+        let (w, h) = spans(&turned);
+        assert!(
+            (w - 20.0).abs() < 1e-9 && (h - 100.0).abs() < 1e-9,
+            "{w} x {h}"
+        );
+    }
+
+    #[test]
+    fn a_turn_keeps_the_ring_centred_on_its_box() {
+        let bar = rect(100.0, 20.0, 20.0);
+        let turn = frame_turn(&bar, 7.0);
+        let (turned, _) = turn_ring(&bar, &[], &turn);
+        let c = box_centre(&turned);
+        assert!(
+            c.x.abs() < 1e-9 && c.y.abs() < 1e-9,
+            "box centre {},{}",
+            c.x,
+            c.y
+        );
+    }
+
+    #[test]
+    fn straightening_turns_a_tilted_ring_onto_the_axis() {
+        let tilted = rect(100.0, 20.0, 20.0);
+        let turn = straighten_turn(&tilted, &[]).expect("a bar has a long axis");
+        assert!((turn.deg + 20.0).abs() < 0.01, "turned {}", turn.deg);
+        let (ring, _) = turn_ring(&tilted, &[], &turn);
+        let again = plumb_rotation(&ring, &[]);
+        assert!(again.abs() < 0.01, "plumb after the turn: {again}");
+    }
+
+    #[test]
+    fn a_square_has_nothing_to_straighten() {
+        assert!(straighten_turn(&rect(40.0, 40.0, 12.0), &[]).is_none());
+    }
+
+    #[test]
+    fn a_plumb_ring_has_nothing_to_straighten() {
+        assert!(straighten_turn(&rect(100.0, 20.0, 0.0), &[]).is_none());
+    }
+
+    #[test]
+    fn a_turned_hole_rides_with_its_outline() {
+        let bar = rect(100.0, 20.0, 0.0);
+        let turn = frame_turn(&bar, 90.0);
+        let cut = crate::Cut {
+            x: 10.0,
+            y: 0.0,
+            radius: 4.0,
+            shape: crate::CutShape::Circle,
+            width: None,
+            height: None,
+            rotation: 0.0,
+            corner_radius: None,
+            depth_override: None,
+        };
+        let t = turn_cut(&cut, &turn);
+        assert!(
+            t.x.abs() < 1e-9 && (t.y - 10.0).abs() < 1e-9,
+            "at {},{}",
+            t.x,
+            t.y
+        );
+        assert!((t.rotation - 90.0).abs() < 1e-9, "rotation {}", t.rotation);
     }
 }

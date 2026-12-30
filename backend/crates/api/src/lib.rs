@@ -427,6 +427,94 @@ async fn set_finger_holes(
     Ok(Json(store.get_tool(id)?))
 }
 
+/// The body of `POST /api/tools/{id}/turn`: the angle to turn the tool's outline by, in
+/// degrees clockwise on screen (the y-down frame the outline lives in).
+#[derive(Deserialize)]
+pub struct TurnTool {
+    pub deg: f64,
+}
+
+/// Turn a tool's stored outline, and its finger holes with it, about the outline's centre.
+/// The ring is re-centred on its own bounding box, the frame a stored outline lives in.
+async fn turn_tool(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(body): Json<TurnTool>,
+) -> Result<Json<sporvaerk_store::Tool>, ApiError> {
+    if !body.deg.is_finite() {
+        return Err(ApiError::Conflict(
+            "the turn angle must be a finite number of degrees".into(),
+        ));
+    }
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
+    let tool = store.get_tool(id)?;
+    if tool.outline.len() < 3 {
+        return Err(ApiError::Conflict(
+            "this tool has no outline to turn".into(),
+        ));
+    }
+    let turn = sporvaerk_core::plumb::frame_turn(&tool.outline, body.deg);
+    apply_turn(&mut store, &tool, &turn)?;
+    Ok(Json(store.get_tool(id)?))
+}
+
+/// The answer to a straighten: the tool as stored and the angle it was turned by (0.0 when
+/// its long axis was already plumb, or it had none).
+#[derive(Serialize)]
+pub struct Straightened {
+    pub tool: sporvaerk_store::Tool,
+    pub turned_deg: f64,
+}
+
+/// Straighten a tool's stored outline: the same plumb correction the trace applies at trace
+/// time, for a tool stored before it or edited after. A round outline answers 0.0.
+async fn straighten_tool(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Straightened>, ApiError> {
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
+    let tool = store.get_tool(id)?;
+    if tool.outline.len() < 3 {
+        return Err(ApiError::Conflict(
+            "this tool has no outline to straighten".into(),
+        ));
+    }
+    let Some(turn) = sporvaerk_core::plumb::straighten_turn(&tool.outline, &[]) else {
+        return Ok(Json(Straightened {
+            tool,
+            turned_deg: 0.0,
+        }));
+    };
+    apply_turn(&mut store, &tool, &turn)?;
+    Ok(Json(Straightened {
+        tool: store.get_tool(id)?,
+        turned_deg: turn.deg,
+    }))
+}
+
+/// Apply a frame turn to a stored tool: its outline and its finger holes turn together.
+fn apply_turn(
+    store: &mut sporvaerk_store::Store,
+    tool: &sporvaerk_store::Tool,
+    turn: &sporvaerk_core::plumb::FrameTurn,
+) -> Result<(), ApiError> {
+    let ring: Vec<sporvaerk_core::Point> = tool.outline.iter().map(|p| turn.apply(*p)).collect();
+    let cuts: Vec<sporvaerk_core::Cut> = tool
+        .finger_holes
+        .iter()
+        .map(|c| sporvaerk_core::plumb::turn_cut(c, turn))
+        .collect();
+    store.set_outline(tool.id, &ring)?;
+    store.set_finger_holes(tool.id, &cuts)?;
+    Ok(())
+}
+
 /// The body of `POST /api/tools/{id}/name`: the new name, trimmed before storing.
 #[derive(Deserialize)]
 pub struct SetName {
@@ -1315,6 +1403,8 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/tools/{id}/thickness-profile", post(set_profile))
         .route("/api/tools/{id}/outline", post(set_outline))
         .route("/api/tools/{id}/finger-holes", post(set_finger_holes))
+        .route("/api/tools/{id}/turn", post(turn_tool))
+        .route("/api/tools/{id}/straighten", post(straighten_tool))
         .route("/api/bins/generate", post(generate_bin))
         .route("/api/tools/{id}/bin", post(bin_for_tool))
         .route("/api/bins/nest", post(nest_bin))
@@ -4419,6 +4509,146 @@ mod tests {
                 .map(|(x, y)| serde_json::json!({ "x": x, "y": y }))
                 .collect::<Vec<_>>()
         )
+    }
+
+    #[tokio::test]
+    async fn a_tilted_tool_outline_straightens_and_turns() {
+        let app = app();
+        let id = make_tool(&app, "bar", 100.0, 20.0).await;
+        // a 100 x 20 bar laid down 20 degrees off the horizontal
+        let tilted: Vec<serde_json::Value> = rect_outline(100.0, 20.0)
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                let r = sporvaerk_core::plumb::rotate_point(
+                    sporvaerk_core::Point {
+                        x: p["x"].as_f64().unwrap(),
+                        y: p["y"].as_f64().unwrap(),
+                    },
+                    20.0,
+                );
+                serde_json::json!({ "x": r.x, "y": r.y })
+            })
+            .collect();
+        let (status, _) = post_json(
+            &app,
+            &format!("/api/tools/{id}/outline"),
+            serde_json::json!({ "outline": tilted }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+
+        // straighten: the API turns it back by about 20 degrees and the ring is plumb
+        let (status, bytes) = post_json(
+            &app,
+            &format!("/api/tools/{id}/straighten"),
+            serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let turned = v["turned_deg"].as_f64().unwrap();
+        assert!((turned + 20.0).abs() < 0.05, "turned {turned}");
+        let ring: Vec<sporvaerk_core::Point> =
+            serde_json::from_value(v["tool"]["outline"].clone()).unwrap();
+        let again = sporvaerk_core::plumb::plumb_rotation(&ring, &[]);
+        assert!(again.abs() < 0.05, "plumb after straightening: {again}");
+
+        // straightening a plumb outline does nothing and says so
+        let (status, bytes) = post_json(
+            &app,
+            &format!("/api/tools/{id}/straighten"),
+            serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["turned_deg"].as_f64().unwrap(), 0.0);
+
+        // turn by 90 degrees: the 100 x 20 bar becomes 20 x 100, centred on its box
+        let (status, bytes) = post_json(
+            &app,
+            &format!("/api/tools/{id}/turn"),
+            serde_json::json!({ "deg": 90.0 }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let tool: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let ring: Vec<sporvaerk_core::Point> =
+            serde_json::from_value(tool["outline"].clone()).unwrap();
+        let xs: Vec<f64> = ring.iter().map(|p| p.x).collect();
+        let ys: Vec<f64> = ring.iter().map(|p| p.y).collect();
+        let w = xs.iter().cloned().fold(f64::MIN, f64::max)
+            - xs.iter().cloned().fold(f64::MAX, f64::min);
+        let h = ys.iter().cloned().fold(f64::MIN, f64::max)
+            - ys.iter().cloned().fold(f64::MAX, f64::min);
+        assert!(
+            (w - 20.0).abs() < 1e-6 && (h - 100.0).abs() < 1e-6,
+            "{w} x {h}"
+        );
+        let cx = (xs.iter().cloned().fold(f64::MIN, f64::max)
+            + xs.iter().cloned().fold(f64::MAX, f64::min))
+            / 2.0;
+        assert!(
+            cx.abs() < 1e-6,
+            "the turned ring is centred on its box: {cx}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_tool_turn_carries_its_finger_holes() {
+        let app = app();
+        let id = make_tool(&app, "bar", 100.0, 20.0).await;
+        let (status, _) = post_json(
+            &app,
+            &format!("/api/tools/{id}/finger-holes"),
+            serde_json::json!({ "finger_holes": [{ "x": 10.0, "y": 0.0, "radius": 4.0 }] }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, bytes) = post_json(
+            &app,
+            &format!("/api/tools/{id}/turn"),
+            serde_json::json!({ "deg": 90.0 }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let tool: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let hole = &tool["finger_holes"][0];
+        assert!(hole["x"].as_f64().unwrap().abs() < 1e-9, "x {}", hole["x"]);
+        assert!(
+            (hole["y"].as_f64().unwrap() - 10.0).abs() < 1e-9,
+            "y {}",
+            hole["y"]
+        );
+    }
+
+    #[tokio::test]
+    async fn turning_a_bare_tool_is_a_conflict() {
+        let app = app();
+        let (_, created) = send(
+            &app,
+            "POST",
+            "/api/tools",
+            Some(serde_json::json!({ "name": "bare" })),
+        )
+        .await;
+        let id = created["id"].as_i64().unwrap();
+        let (status, _) = post_json(
+            &app,
+            &format!("/api/tools/{id}/turn"),
+            serde_json::json!({ "deg": 5.0 }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        let (status, _) = post_json(
+            &app,
+            &format!("/api/tools/{id}/straighten"),
+            serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
     }
 
     async fn post_json(
