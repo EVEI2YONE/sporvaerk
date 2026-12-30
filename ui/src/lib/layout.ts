@@ -77,8 +77,9 @@ export function normaliseDegrees(deg: number): number {
   return ((deg % 360) + 360) % 360;
 }
 
-/** The snap window in degrees: within this of a quarter turn a dragged turn lands on it. */
-export const TURN_SNAP_DEG = 7;
+/** The snap window in degrees: within this of a quarter turn a dragged turn lands on it. Two
+ *  degrees, so a small turn (3, 4, 5 degrees) is reachable without Shift. */
+export const TURN_SNAP_DEG = 2;
 
 /** Snap a turn to the nearest quarter turn (0, 90, 180, 270) when it is within `toleranceDeg`
  *  of it; outside the window the angle is kept. Always normalised into [0, 360). */

@@ -169,7 +169,7 @@ view** on the right.
   inset leaves, and one pocket outline per placed tool. Each tool carries a centre grip, a
   round **turn** handle and a red **remove** handle on its own right edge. **Drag** an
   outline to move it; the placement is clamped inside the keep-out. **Drag** the turn handle
-  to turn the tool to any angle: it snaps to 0/90/180/270 degrees within 7 degrees of one
+  to turn the tool to any angle: it snaps to 0/90/180/270 degrees within 2 degrees of one
   (Shift keeps the raw angle) and shows the angle in degrees while the drag runs; a click
   turns it 90 degrees. Press the red X to take it off the board.
 - The board bar reads **N tools on the board** and lists a `+ <name>` control for every stored

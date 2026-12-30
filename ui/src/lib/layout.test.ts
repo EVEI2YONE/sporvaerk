@@ -149,9 +149,11 @@ describe('turns and drags', () => {
 });
 
 describe('snapTurn', () => {
-  it('snaps a turn to the nearest quarter turn inside the 7-degree window', () => {
+  it('snaps a turn to the nearest quarter turn inside the 2-degree window', () => {
     expect(snapTurn(88)).toBe(90);
+    expect(snapTurn(89)).toBe(90);
     expect(snapTurn(82)).toBe(82);
+    expect(snapTurn(3)).toBe(3);
     expect(snapTurn(1.7)).toBe(0);
     expect(snapTurn(358)).toBe(0);
     expect(snapTurn(182)).toBe(180);
@@ -159,6 +161,7 @@ describe('snapTurn', () => {
   });
 
   it('keeps an angle outside the window and normalises it', () => {
+    expect(snapTurn(4)).toBe(4);
     expect(snapTurn(11.3)).toBe(11.3);
     expect(snapTurn(45)).toBe(45);
     expect(snapTurn(-90)).toBe(270);
