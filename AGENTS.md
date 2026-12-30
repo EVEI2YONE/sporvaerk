@@ -27,6 +27,12 @@ reports 0 executed proves nothing about a changed tree. `statix`, `deadnix` and 
 pre-commit hooks, not part of `nix fmt`'s verdict — the hooks run on commit and again as
 `checks.pre-commit`.
 
+**Run the server from the packaged binary, not a cargo build.** `nix build .#default` bakes
+`SPORVAERK_MODELS_DEFAULT` and `ORT_DYLIB_PATH` into the binary; a plain `cargo build --release`
+has neither, so `POST /api/traces/{id}/trace` answers 503 `no models directory: set
+SPORVAERK_MODELS to the directory of .onnx files` unless `SPORVAERK_MODELS` names the models
+directory (`nix build .#models`).
+
 ## Layout
 
 | Path | Holds |
