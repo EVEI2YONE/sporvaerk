@@ -231,7 +231,8 @@ or foam sheet of exactly those tools.
 ### Requirement: The app offers a light theme
 
 Every view's header MUST carry one theme toggle. The app MUST start dark, and MUST keep the
-user's choice across reloads.
+user's choice across reloads. In the dark theme no part of the page's own surfaces is white: the
+foam sheet preview is drawn inverted, without changing the downloaded files.
 
 #### Scenario: The choice survives a reload
 

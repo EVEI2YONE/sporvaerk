@@ -22,4 +22,5 @@
 | foam, tray, stations | headless WebKit, 12 checks (stations saved, previews, stale files dropped, cells, phone width) | all pass |
 | server settings, final run | headless WebKit, all stage checks again (56) and the ui-build string checks | all pass |
 | finger holes | headless WebKit: drag, undo, redo, turned tool, plane matches the top view | pass |
+| dark theme | headless WebKit, six screens scanned for large light surfaces | only the foam preview was, now inverted |
 | gate | `nix flake check`, `openspec validate` | not run: no nix here |

@@ -177,11 +177,16 @@
     cursor: pointer;
     color: var(--muted);
   }
-  /* The sheet is drawn in black lines for cutting, so it sits on white in both themes. */
+  /* The sheet is drawn in black lines for cutting: on white, and inverted in the dark theme.
+     The downloaded files are unchanged. */
   .preview {
     max-width: 100%;
     max-height: 24rem;
     background: #fff;
+    filter: invert(0.9) hue-rotate(180deg);
+  }
+  :global([data-theme='light']) .preview {
+    filter: none;
   }
   input[type='number'] {
     padding: 0.4rem;
