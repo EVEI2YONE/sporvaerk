@@ -1,6 +1,9 @@
 // The shell: header, routes, settings, the "what is real" note and global keys.
 
 const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
+/** The screens visited here, so Back never leaves the page when it is embedded. */
+const trail = [location.hash];
+const goBack = () => (trail.length > 1 ? window.history.back() : go('#/library'));
 const prefs = { theme: 'dark', tags: false, seen: false, ...(() => { try { return JSON.parse(localStorage.getItem('sporvaerk-prototype-prefs')); } catch { return null; } })() };
 function savePrefs(change) {
   Object.assign(prefs, change);
@@ -65,7 +68,7 @@ function render() {
       id === 'new' && draft ? 'Resume photo' : label)));
   document.getElementById('app').replaceChildren(
     el('header', { class: 'top' },
-      page !== 'library' && button('← Back', () => (window.history.length > 1 ? window.history.back() : go('#/library')), { class: 'ghost', w: 'W002', k: 'back' }),
+      page !== 'library' && button('← Back', goBack, { class: 'ghost', w: 'W002', k: 'back' }),
       el('a', { class: 'brand', href: '#/library', 'data-w': 'W001' }, el('span', { class: 'mark' }, '◈'), 'sporvaerk'),
       nav('main-nav'),
       el('span', { class: 'grow' }),
@@ -82,6 +85,8 @@ function render() {
 }
 
 window.addEventListener('hashchange', () => {
+  if (trail.at(-2) === location.hash) trail.pop();
+  else trail.push(location.hash);
   Object.assign(ui, { point: null, points: false, hole: 0, turn: 0, edit: 'edit' });
   lui.sel = null;
   document.querySelectorAll('dialog').forEach((n) => n.remove());

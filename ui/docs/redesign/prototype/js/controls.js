@@ -109,10 +109,18 @@ function dialog(title, body, actions = []) {
 const confirmThen = (title, message, label, run) =>
   dialog(title, el('p', {}, message), [{ label: 'Cancel' }, { label, class: 'danger', run }]);
 
+let saving = Promise.resolve();
+/** Save a file. A hosted copy of the page has to ask its host, one file at a time. */
 function download(name, content, type) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  el('a', { href: url, download: name }).click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  saving = saving.then(async () => {
+    const host = await window.claude?.use?.('downloads').catch(() => null);
+    if (host)
+      return host.save({ filename: name, data: content }).catch((e) =>
+        toast(e.code === 'rejected_extension' ? `This view cannot save ${name}. Open the prototype file itself for it.` : `${name} was not saved.`));
+    const url = URL.createObjectURL(new Blob([content], { type }));
+    el('a', { href: url, download: name }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
 }
 
 /** A small outline drawing for cards and lists. */
