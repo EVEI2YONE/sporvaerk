@@ -110,7 +110,8 @@ while a photo is still on the workbench.
    own tools sit in a pill centred at the top of the 2D pane — Select (V), Channel (C), Snap (G),
    Recenter and the `?` key list — while the drawer's Board group keeps the channel rows, Clear
    channels, Fit grid, New bin and Undo/Redo. Every channel also carries a red remove handle on
-   the plane, below its reset handle, that takes it off the board; the Board group's channel
+   the plane, below its reset handle, that takes it off the board — hovering a remove handle
+   highlights the element it would remove, along with the handle itself; the Board group's channel
    rows and Clear channels, and the Tool group's finger-hole rows and Clear holes, are open
    with the bin view. The plane's strokes keep one screen width, whatever
    the pane size: the keep-out, floor and grid lines 1 px, and a placed tool's pocket and a

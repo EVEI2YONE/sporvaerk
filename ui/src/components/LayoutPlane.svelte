@@ -122,6 +122,9 @@
   let channelPreview = $state<Cut | null>(null);
   /** The element the pointer is over, read from the same markup a press hits. */
   let hover = $state<PlaneTarget>(null);
+  /** What a hovered remove handle would take off the board: that element is highlighted so the
+   *  press's target is unmistakable. */
+  let doomed = $state<{ kind: 'tool' | 'channel'; id: number } | null>(null);
   /** Where each element was before its last move, so a reset can put it back. */
   let lastTools = $state<Prev<{ p: Placement; grid: Grid }>>({});
   let lastChannels = $state<Prev<Cut>>({});
@@ -529,7 +532,9 @@
         {#if it.pts.length >= 3}
           <path
             d={ringPath(it.pts)}
-            class={dragging?.toolId === it.p.tool_id ? 'pocket dragging' : 'pocket'}
+            class={`pocket${dragging?.toolId === it.p.tool_id ? ' dragging' : ''}${
+              doomed?.kind === 'tool' && doomed.id === it.p.tool_id ? ' doomed' : ''
+            }`}
             role="button"
             tabindex="0"
             aria-label={`Move the placed tool at ${it.p.x_mm.toFixed(1)}, ${it.p.y_mm.toFixed(1)} mm`}
@@ -601,6 +606,8 @@
           aria-label="Remove the placed tool"
           data-plane-role="remove"
           data-testid={`remove-${it.p.tool_id}`}
+          onpointerenter={() => (doomed = { kind: 'tool', id: it.p.tool_id })}
+          onpointerleave={() => (doomed = null)}
           onpointerdown={(e) => {
             e.preventDefault();
             if (!busy) onremove?.(it.p.tool_id);
@@ -625,7 +632,9 @@
           width={half.x * 2}
           height={half.y * 2}
           rx={ch.shape === 'circle' || ch.shape === 'cylinder' ? half.x : 0}
-          class={dragChannel?.index === i ? 'channel-rect dragging' : 'channel-rect'}
+          class={`channel-rect${dragChannel?.index === i ? ' dragging' : ''}${
+            doomed?.kind === 'channel' && doomed.id === i ? ' doomed' : ''
+          }`}
           role="button"
           tabindex="0"
           aria-label={`Move the channel at ${ch.x.toFixed(1)}, ${ch.y.toFixed(1)} mm`}
@@ -655,6 +664,8 @@
         aria-label="Remove the channel"
         data-plane-role="remove"
         data-testid={`channel-remove-${i}`}
+        onpointerenter={() => (doomed = { kind: 'channel', id: i })}
+        onpointerleave={() => (doomed = null)}
         onpointerdown={(e) => {
           e.preventDefault();
           if (!busy) onremovechannel?.(i);
@@ -772,6 +783,14 @@
   }
   .pocket.dragging {
     fill: rgba(59, 158, 206, 0.3);
+  }
+  /* The element a hovered remove handle would take off the board: the same danger colour the
+     handle turns, so the press's target is unmistakable. */
+  .pocket.doomed,
+  .channel-rect.doomed {
+    fill: rgba(255, 138, 128, 0.24);
+    stroke: var(--danger);
+    stroke-dasharray: none;
   }
   /* The browser's default focus ring on an SVG control is drawn in user units — 3 mm here,
      about 12 px — as a thick dark box around the element's bounding box. The plane marks
