@@ -1823,6 +1823,7 @@ wholly outside draws nothing.
 Every row of the drawer's Tools group MUST draw the tool's outline as a small trace beside
 its name (the `ToolThumb` the home view uses, fitted to the outline's bounding box with a
 10 % pad and stroked at 1.1 px on screen), and MUST still name the tool and its thickness.
+The Board group's add buttons MUST draw the same trace before the tool's name.
 
 #### Scenario: A tool's row shows its trace
 
@@ -1834,3 +1835,8 @@ its name (the `ToolThumb` the home view uses, fitted to the outline's bounding b
 
 - **WHEN** a tool has no outline points
 - **THEN** the row shows `no outline` in the thumbnail's place and still names the tool
+
+#### Scenario: A board add button shows its trace
+
+- **WHEN** the Board group offers an unplaced tool
+- **THEN** its add button draws the outline in a 20 px square before `+ <name>` at a 1 px stroke
