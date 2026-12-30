@@ -195,7 +195,7 @@ function round(v: number): number {
 }
 
 /** The element a pointer is over on the layout plane, as the press would hit it. */
-export type PlaneTarget = 'pocket' | 'rotate' | 'remove' | 'channel' | null;
+export type PlaneTarget = 'pocket' | 'rotate' | 'remove' | 'reset' | 'channel' | null;
 
 /** The cursor that names what a press here would do: grab over a pocket, pointer over its
  *  handles, grabbing while a drag runs, default off them or while the bin generates. */
@@ -207,7 +207,7 @@ export function planeCursor(
   if (dragging) return 'grabbing';
   if (busy) return 'default';
   if (target === 'pocket' || target === 'channel') return 'grab';
-  if (target === 'rotate' || target === 'remove') return 'pointer';
+  if (target === 'rotate' || target === 'remove' || target === 'reset') return 'pointer';
   return 'default';
 }
 

@@ -610,11 +610,13 @@
   }
 
   /** A drag keeps the grid; a turn can need a wider one, so it fits (see modeFor). */
-  async function place(next: Placement) {
+  async function place(next: Placement, gridHint?: Grid | null) {
     flushNudge();
     const prev = placements.find((p) => p.tool_id === next.tool_id);
     placements = upsertPlacement(placements, next);
-    await request(prev ? modeFor(prev, next) : 'keep');
+    // a reset carries the grid the element was in, so the restore is exact (no refit)
+    if (gridHint) grid = gridHint;
+    await request(gridHint ? 'keep' : prev ? modeFor(prev, next) : 'keep');
   }
 
   /** An arrow nudge moves the board at once; the request lands once the burst settles. */

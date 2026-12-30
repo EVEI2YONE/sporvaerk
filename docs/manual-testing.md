@@ -104,7 +104,9 @@ while a photo is still on the workbench.
    and the outline editor). Fields share a wrapping row that fills the drawer before it stacks;
    the depth slider stops at the ceiling the API reported. Labels read at 12 px or more and
    each parameter carries a `?` tip on hover or focus. The drawer and the two panes fit one
-   screen: the 2D plane scales the bin to its pane instead of sizing the pane to the bin. Each group closes to a summary of what it decided, so an unused group
+   screen: the 2D plane scales the bin to its pane instead of sizing the pane to the bin. A
+   channel is drawn above the pockets, so a press on an overlap moves the channel; a moved tool
+   or channel shows a reset handle that puts it back where it was before that move. Each group closes to a summary of what it decided, so an unused group
    takes one line; the drawer itself collapses to a rail with the ◀ toggle so the panes take
    the width. To the right: the tool meta line, the volume / triangle count / grid /
    watertightness, the STL link, and the 2D layout beside the 3D view. **Generate bin** sits

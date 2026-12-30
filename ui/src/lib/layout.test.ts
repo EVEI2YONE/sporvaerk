@@ -124,6 +124,7 @@ describe('planeCursor', () => {
     expect(planeCursor('pocket', false, false)).toBe('grab');
     expect(planeCursor('rotate', false, false)).toBe('pointer');
     expect(planeCursor('remove', false, false)).toBe('pointer');
+    expect(planeCursor('reset', false, false)).toBe('pointer');
     expect(planeCursor(null, false, false)).toBe('default');
   });
 

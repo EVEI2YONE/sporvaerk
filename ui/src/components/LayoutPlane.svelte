@@ -20,6 +20,7 @@
     snapAndClamp,
     snapAndClampChannel,
   } from '../lib/layoutState';
+  import { forget, prune, rememberMove, rememberNudge, type Prev } from '../lib/reset';
 
   /**
    * The 2D layout plane: the bin's grid drawn to scale, every placed tool as its own pocket
@@ -52,7 +53,8 @@
     /** Snap a dropped pocket to this step in mm; 0 leaves it where it was released. */
     snapStep?: number;
     busy?: boolean;
-    onplace: (placement: Placement) => void;
+    /** A new placement; the grid it belonged to travels with a reset so the restore is exact. */
+    onplace: (placement: Placement, grid?: Grid | null) => void;
     /** An arrow-key nudge: the parent coalesces a burst into one request. */
     onnudge?: (placement: Placement) => void;
     onremove?: (toolId: number) => void;
@@ -78,6 +80,11 @@
   let channelPreview = $state<Cut | null>(null);
   /** The element the pointer is over, read from the same markup a press hits. */
   let hover = $state<PlaneTarget>(null);
+  /** Where each element was before its last move, so a reset can put it back. */
+  let lastTools = $state<Prev<{ p: Placement; grid: Grid }>>({});
+  let lastChannels = $state<Prev<Cut>>({});
+  /** When each element was last nudged, so a burst of nudges remembers one start position. */
+  const nudgedAt: Record<string, number> = {};
   // A drag wins over the target, and a generating bin promises nothing (busy -> default).
   const cursor = $derived(
     planeCursor(hover, dragging !== null || dragChannel !== null, busy),
@@ -87,7 +94,11 @@
     const el = e.target as Element | null;
     const role = el?.closest('[data-plane-role]')?.getAttribute('data-plane-role');
     hover =
-      role === 'pocket' || role === 'rotate' || role === 'remove' || role === 'channel'
+      role === 'pocket' ||
+      role === 'rotate' ||
+      role === 'remove' ||
+      role === 'reset' ||
+      role === 'channel'
         ? role
         : null;
   }
@@ -101,7 +112,7 @@
     shown.map((p) => {
       const pts = placedPoints(tools.get(p.tool_id) ?? [], p);
       const a = anchors(pts);
-      return { p, pts, c: a.c, rot: a.rot, rem: a.rem };
+      return { p, pts, c: a.c, rot: a.rot, reset: a.reset, rem: a.rem };
     }),
   );
 
@@ -162,6 +173,7 @@
       snapStep,
     );
     if (final.x_mm !== d.startPlacement.x_mm || final.y_mm !== d.startPlacement.y_mm) {
+      lastTools = rememberMove(lastTools, d.toolId, { p: d.startPlacement, grid });
       onplace(final);
     }
   }
@@ -207,7 +219,10 @@
     if (!released) return;
     const final = snapAndClampChannel(released, grid, insetMm, snapStep);
     const next = channels.map((c, i) => (i === d.index ? final : c));
-    if (final.x !== d.startCut.x || final.y !== d.startCut.y) onchannel?.(next);
+    if (final.x !== d.startCut.x || final.y !== d.startCut.y) {
+      lastChannels = rememberMove(lastChannels, d.index, d.startCut);
+      onchannel?.(next);
+    }
   }
 
   /** Arrows nudge the focused channel 0.5 mm (2 mm with Shift), clamped. */
@@ -217,6 +232,7 @@
     const next = nudgeChannel(cut, e.key, e.shiftKey, grid, insetMm);
     if (next.x === cut.x && next.y === cut.y) return;
     e.preventDefault();
+    lastChannels = rememberNudge(lastChannels, index, cut, sinceNudge(`c${index}`));
     onchannel?.(channels.map((c, i) => (i === index ? next : c)));
   }
 
@@ -233,15 +249,50 @@
     );
     if (next === placement) return;
     e.preventDefault();
+    lastTools = rememberNudge(
+      lastTools,
+      placement.tool_id,
+      { p: placement, grid },
+      sinceNudge(`t${placement.tool_id}`),
+    );
     (onnudge ?? onplace)(next);
   }
+
+  /** Milliseconds since this element was last nudged, or null when it was not nudged. */
+  function sinceNudge(key: string): number | null {
+    const at = nudgedAt[key];
+    nudgedAt[key] = Date.now();
+    return at === undefined ? null : Date.now() - at;
+  }
+
+  /** Put a placed tool back where it was before its last move. */
+  function resetTool(toolId: number) {
+    const prev = lastTools[toolId];
+    if (!prev) return;
+    lastTools = forget(lastTools, toolId);
+    onplace(prev.p, prev.grid);
+  }
+
+  /** Put a channel back where it was before its last move. */
+  function resetChannel(index: number) {
+    const prev = lastChannels[index];
+    if (!prev) return;
+    lastChannels = forget(lastChannels, index);
+    onchannel?.(channels.map((c, i) => (i === index ? prev : c)));
+  }
+
+  // An element that left the board has nothing to go back to.
+  $effect(() => {
+    lastTools = prune(lastTools, placements.map((p) => p.tool_id));
+    lastChannels = prune(lastChannels, channels.map((_, i) => i));
+  });
 
   /** The handles hug the tool's own bounding box, both on its right edge, a quarter and
    *  three quarters down. A tall outline's circumradius sits far outside it, so the handles
    *  would drift onto a neighbouring tool. */
-  function anchors(pts: Point[]): { c: Point; rot: Point; rem: Point } {
+  function anchors(pts: Point[]): { c: Point; rot: Point; reset: Point; rem: Point } {
     const c = outlineCentre(pts);
-    if (pts.length === 0) return { c, rot: c, rem: c };
+    if (pts.length === 0) return { c, rot: c, reset: c, rem: c };
     const minY = Math.min(...pts.map((q) => q.y));
     const maxY = Math.max(...pts.map((q) => q.y));
     const maxX = Math.max(...pts.map((q) => q.x));
@@ -249,6 +300,7 @@
     return {
       c,
       rot: { x: maxX + 5, y: minY + h * 0.25 },
+      reset: { x: maxX + 5, y: minY + h * 0.5 },
       rem: { x: maxX + 5, y: minY + h * 0.75 },
     };
   }
@@ -285,41 +337,6 @@
       data-testid="keepout"
     />
 
-    {#each shownChannels as { ch, half }, i (i)}
-      <g
-        class="channel"
-        data-testid={`channel-${i}`}
-        transform={`translate(${ch.x} ${ch.y}) rotate(${ch.rotation ?? 0})`}
-      >
-        <rect
-          x={-half.x}
-          y={-half.y}
-          width={half.x * 2}
-          height={half.y * 2}
-          rx={ch.shape === 'circle' || ch.shape === 'cylinder' ? half.x : 0}
-          class={dragChannel?.index === i ? 'channel-rect dragging' : 'channel-rect'}
-          role="button"
-          tabindex="0"
-          aria-label={`Move the channel at ${ch.x.toFixed(1)}, ${ch.y.toFixed(1)} mm`}
-          aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
-          data-plane-role="channel"
-          onpointerdown={(e) => startChannelDrag(e, i)}
-          onpointermove={moveChannelDrag}
-          onpointerup={endChannelDrag}
-          onpointercancel={endChannelDrag}
-          onkeydown={(e) => nudgeChannelKey(e, i)}
-        />
-        <circle
-          cx="0"
-          cy="0"
-          r="1.6"
-          class="grip"
-          pointer-events="none"
-          data-testid={`channel-grip-${i}`}
-        />
-      </g>
-    {/each}
-
     {#each items as it (it.p.tool_id)}
       <g class="placed" data-testid={`placed-${it.p.tool_id}`}>
         {#if it.pts.length >= 3}
@@ -353,15 +370,34 @@
           onpointerdown={(e) => {
             e.preventDefault();
             if (!busy) {
-              onplace(
-                turnPlacement(it.p, 90, grid, tools.get(it.p.tool_id) ?? [], insetMm),
-              );
+              const turned = turnPlacement(it.p, 90, grid, tools.get(it.p.tool_id) ?? [], insetMm);
+              lastTools = rememberMove(lastTools, it.p.tool_id, { p: it.p, grid });
+              onplace(turned);
             }
           }}
         >
           <circle r="2.8" class="rot-bg" />
           <path d="M -0.9 1.9 A 2.1 2.1 0 1 1 1.9 -0.9" class="rot-arrow" />
         </g>
+        {#if lastTools[it.p.tool_id]}
+          <!-- the reset handle: back to where the tool was before its last move -->
+          <g
+            transform={`translate(${it.reset.x} ${it.reset.y})`}
+            class="reset-handle"
+            role="button"
+            tabindex="0"
+            aria-label="Reset the placed tool to where it was before the last move"
+            data-plane-role="reset"
+            data-testid={`reset-${it.p.tool_id}`}
+            onpointerdown={(e) => {
+              e.preventDefault();
+              if (!busy) resetTool(it.p.tool_id);
+            }}
+          >
+            <circle r="2.8" class="reset-bg" />
+            <path d="M 0.9 1.9 A 2.1 2.1 0 1 0 -1.9 -0.9" class="reset-arrow" />
+          </g>
+        {/if}
         <!-- the remove handle, below the turn handle on the same edge -->
         <g
           transform={`translate(${it.rem.x} ${it.rem.y})`}
@@ -380,6 +416,61 @@
           <path d="M -1.2 -1.2 L 1.2 1.2 M 1.2 -1.2 L -1.2 1.2" class="rem-x" />
         </g>
       </g>
+    {/each}
+
+    <!-- the channels sit above the pockets, so a press on an overlap grabs the channel -->
+    {#each shownChannels as { ch, half }, i (i)}
+      <g
+        class="channel"
+        data-testid={`channel-${i}`}
+        transform={`translate(${ch.x} ${ch.y}) rotate(${ch.rotation ?? 0})`}
+      >
+        <rect
+          x={-half.x}
+          y={-half.y}
+          width={half.x * 2}
+          height={half.y * 2}
+          rx={ch.shape === 'circle' || ch.shape === 'cylinder' ? half.x : 0}
+          class={dragChannel?.index === i ? 'channel-rect dragging' : 'channel-rect'}
+          role="button"
+          tabindex="0"
+          aria-label={`Move the channel at ${ch.x.toFixed(1)}, ${ch.y.toFixed(1)} mm`}
+          aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+          data-plane-role="channel"
+          onpointerdown={(e) => startChannelDrag(e, i)}
+          onpointermove={moveChannelDrag}
+          onpointerup={endChannelDrag}
+          onpointercancel={endChannelDrag}
+          onkeydown={(e) => nudgeChannelKey(e, i)}
+        />
+        <circle
+          cx="0"
+          cy="0"
+          r="1.6"
+          class="grip"
+          pointer-events="none"
+          data-testid={`channel-grip-${i}`}
+        />
+      </g>
+      {#if lastChannels[i]}
+        <!-- the reset handle: back to where the channel was before its last move -->
+        <g
+          transform={`translate(${ch.x + half.x + 5} ${ch.y})`}
+          class="reset-handle"
+          role="button"
+          tabindex="0"
+          aria-label="Reset the channel to where it was before the last move"
+          data-plane-role="reset"
+          data-testid={`channel-reset-${i}`}
+          onpointerdown={(e) => {
+            e.preventDefault();
+            if (!busy) resetChannel(i);
+          }}
+        >
+          <circle r="2.8" class="reset-bg" />
+          <path d="M 0.9 1.9 A 2.1 2.1 0 1 0 -1.9 -0.9" class="reset-arrow" />
+        </g>
+      {/if}
     {/each}
   </svg>
 </div>
@@ -471,6 +562,23 @@
     fill: var(--danger);
   }
   .remove-handle:hover .rem-x {
+    stroke: var(--panel);
+  }
+  .reset-bg {
+    fill: var(--panel);
+    stroke: var(--muted);
+    stroke-width: 0.5;
+  }
+  .reset-arrow {
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 0.6;
+    stroke-linecap: round;
+  }
+  .reset-handle:hover .reset-bg {
+    fill: var(--muted);
+  }
+  .reset-handle:hover .reset-arrow {
     stroke: var(--panel);
   }
 </style>
