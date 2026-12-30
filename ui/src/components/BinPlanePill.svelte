@@ -7,14 +7,15 @@
   import PillField from './PillField.svelte';
 
   /** The pill at the top of the 2D plane: the plane's own tools — Select (the plane's one
-   *  mode), Channel, Snap, Recenter and the keyboard list. */
+   *  mode), Finger hole, Snap, Recenter and the keyboard list. */
   let {
     snapStep = $bindable(),
     helpOpen = false,
     busy = false,
     canAdd = true,
     canRecenter = true,
-    onchannel,
+    addOpen = false,
+    onadd,
     onrecenter,
     ontogglehelp,
   }: {
@@ -23,7 +24,8 @@
     busy?: boolean;
     canAdd?: boolean;
     canRecenter?: boolean;
-    onchannel: () => void;
+    addOpen?: boolean;
+    onadd: () => void;
     onrecenter: () => void;
     ontogglehelp: () => void;
   } = $props();
@@ -36,17 +38,18 @@
     chord={['V']}
     pressed={true}
     testid="pill-select"
-    title="Select and move placed tools and channels (V)"
+    title="Select and move placed tools and finger holes (V)"
     onclick={() => {}}
   />
   <PillButton
-    label="Channel"
+    label="Finger hole"
     icon="channel"
     chord={['C']}
     testid="pill-channel"
     disabled={busy || !canAdd}
-    title="Add a finger channel scoop at the bin's centre (C)"
-    onclick={onchannel}
+    title="Choose a finger hole shape at the bin centre (C)"
+    expanded={addOpen}
+    onclick={onadd}
   />
   <PillField label="Snap" for="pill-snap" chord={['G']} testid="pill-snap-field">
     <select

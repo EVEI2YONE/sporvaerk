@@ -13,6 +13,7 @@
     type BinResult,
     type Cut,
     type Placement,
+    type Point,
     type SavedBin,
     type Tool,
   } from '../lib/api';
@@ -30,7 +31,6 @@
   import { matchBinShortcut } from '../lib/binShortcuts';
   import { formatBinInfo, outlineBox } from '../lib/outline';
   import { alignedNote } from '../lib/summary';
-  import { notchFromOutline } from '../lib/holes';
   import {
     HOLE_SHAPES,
     cutCornerRadius,
@@ -39,11 +39,13 @@
     cutWithShape,
     shapeLabel,
     sizedByRadius,
+    type HoleShape,
   } from '../lib/holeShape';
   import {
     GRID_PITCH_MM,
     clampChannelCentre,
     clampPlacement,
+    gridCentre,
     parseGrid,
     parseInset,
     parseInterior,
@@ -52,11 +54,6 @@
   } from '../lib/layout';
   import {
     binBody,
-    channelAtBinCentre,
-    channelWithDepth,
-    channelWithShape,
-    channelWithSize,
-    channelsSummary,
     gridFor,
     modeFor,
     sameBoard,
@@ -155,6 +152,42 @@
   let lastSnap = $state(1);
   /** Whether the plane's ? key list is open. */
   let pillHelp = $state(false);
+  let loaded = $state(false);
+  let holesBusy = $state(false);
+  let plane = $state<{ addFingerHole: (at: Point, shape: HoleShape) => void }>();
+  let addMenu = $state<{ at: Point; screen?: Point } | null>(null);
+  let addMenuEl = $state<HTMLDivElement>();
+  const planeBusy = $derived(!loaded || generating || holesBusy || historyBusy || turnBusy);
+
+  $effect(() => {
+    if (planeBusy || !plane) addMenu = null;
+  });
+  $effect(() => {
+    if (addMenu) addMenuEl?.querySelector('button')?.focus();
+  });
+
+  function toggleAddMenu() {
+    if (!plane || !grid || planeBusy) return;
+    addMenu = addMenu && !addMenu.screen ? null : { at: gridCentre(grid) };
+  }
+
+  function openAddMenu(at: Point, event: MouseEvent) {
+    addMenu = { at, screen: { x: event.clientX, y: event.clientY } };
+  }
+
+  function dismissAddMenu(event: PointerEvent) {
+    const target = event.target as Element | null;
+    if (addMenu && !target?.closest('[data-testid="finger-hole-menu"], [data-testid="pill-channel"]')) {
+      addMenu = null;
+    }
+  }
+
+  function chooseHole(shape: HoleShape) {
+    if (!addMenu) return;
+    const { at } = addMenu;
+    addMenu = null;
+    plane?.addFingerHole(at, shape);
+  }
   /** An arrow-key burst coalesces into one request (trailing debounce). */
   let nudgeTimer = $state.raw<ReturnType<typeof setTimeout> | null>(null);
   /** A drag or typing in a setting coalesces into one rebuild (trailing debounce). */
@@ -169,7 +202,6 @@
 
   let binName = $state('');
   let saveState = $state<'idle' | 'saving' | 'saved' | 'failed'>('idle');
-  let loaded = $state(false);
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   let inflightBuild: Promise<boolean> | null = null;
   let ctx: BoardCtx = { savedBinId: null, lastSaved: null, dirty: false, live: true };
@@ -203,7 +235,7 @@
   let magnets = $state(true);
   let lip = $state(true);
 
-  /** The finger-hole fields under Advanced; x and y are from the outline's centre. */
+  /** Position and shape fields in the cut's stored frame. */
   const HOLE_PLACE = [
     ['x', 'Across (mm)'],
     ['y', 'Along (mm)'],
@@ -212,7 +244,6 @@
   ] as const;
 
   // The tool's finger holes (the Tool group's list): a change posts the whole list.
-  let holesBusy = $state(false);
   let holesError = $state<string | null>(null);
   const holes = $derived(tool?.finger_holes ?? []);
 
@@ -351,7 +382,7 @@
 
   /** Undo one board change. */
   async function undoBoardNow() {
-    if (!boardHistory || historyBusy) return;
+    if (!boardHistory || planeBusy) return;
     const h = undoBoard(boardHistory);
     if (!h) return;
     historyBusy = true;
@@ -365,7 +396,7 @@
 
   /** Redo one board change. */
   async function redoBoardNow() {
-    if (!boardHistory || historyBusy) return;
+    if (!boardHistory || planeBusy) return;
     const h = redoBoard(boardHistory);
     if (!h) return;
     historyBusy = true;
@@ -672,18 +703,22 @@
     return () => window.removeEventListener('keydown', onkey);
   });
 
-  // The plane's keys: V (select), C (channel), G (snap) and ? (the key list). A text field
+  // The plane's keys: V (select), C (finger hole), G (snap) and ? (the key list). A text field
   // keeps its letters; Ctrl+Z and friends are the board history's.
   $effect(() => {
     const onkey = (event: KeyboardEvent) => {
       const el = event.target as HTMLElement | null;
       const tag = el?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || el?.isContentEditable) return;
+      if (event.key === 'Escape' && addMenu) {
+        addMenu = null;
+        return;
+      }
       const hit = matchBinShortcut(event);
       if (!hit) return;
       event.preventDefault();
       if (hit === 'channel') {
-        if (loaded && !generating && grid) void addChannel();
+        toggleAddMenu();
       } else if (hit === 'snap') {
         toggleSnap();
       } else if (hit === 'shortcuts') {
@@ -738,7 +773,7 @@
 
   /** Turn the stored outline by the field's degrees and rebuild the bin around it. */
   async function turnOutline() {
-    if (!loaded || !tool) return;
+    if (planeBusy || !tool) return;
     const targetId = tool.id;
     const myCtx = ctx;
     const deg = Number(turnDeg);
@@ -750,6 +785,8 @@
     try {
       const updated = await turnTool(targetId, deg);
       onupdated(updated);
+      // Earlier snapshots hold tool holes in the previous outline frame.
+      resetHistory();
       if (destroyed || !myCtx.live) return;
       if (tool?.id === targetId) {
         turnDeg = '0';
@@ -758,7 +795,7 @@
       }
       if (isToolInBin(placements, targetId)) await request('keep');
     } catch (e) {
-      if (!destroyed && myCtx.live && tool?.id === targetId) {
+      if (!destroyed && myCtx.live) {
         turnError = e instanceof Error ? e.message : String(e);
       }
     } finally {
@@ -768,13 +805,14 @@
 
   /** Straighten the stored outline: the API turns its long axis plumb and says by how much. */
   async function straightenOutline() {
-    if (!loaded || !tool) return;
+    if (planeBusy || !tool) return;
     const targetId = tool.id;
     const myCtx = ctx;
     turnBusy = true;
     try {
       const res = await straightenTool(targetId);
       onupdated(res.tool);
+      if (res.turned_deg !== 0) resetHistory();
       if (destroyed || !myCtx.live) return;
       if (tool?.id === targetId) {
         turnNote = alignedNote(res.turned_deg);
@@ -782,7 +820,7 @@
       }
       if (isToolInBin(placements, targetId)) await request('keep');
     } catch (e) {
-      if (!destroyed && myCtx.live && tool?.id === targetId) {
+      if (!destroyed && myCtx.live) {
         turnError = e instanceof Error ? e.message : String(e);
       }
     } finally {
@@ -792,7 +830,7 @@
 
   /** Post the tool's finger holes, then rebuild the board so the bin shows the notch. */
   async function saveHoles(next: Cut[], toolId = tool?.id) {
-    if (!loaded || toolId === undefined) return;
+    if (planeBusy || toolId === undefined) return;
     const targetId = toolId;
     const myCtx = ctx;
     holesBusy = true;
@@ -803,7 +841,7 @@
       if (destroyed || !myCtx.live) return;
       if (isToolInBin(placements, targetId)) await request('keep');
     } catch (e) {
-      if (!destroyed && myCtx.live && tool?.id === targetId) {
+      if (!destroyed && myCtx.live) {
         holesError = e instanceof Error ? e.message : String(e);
       }
     } finally {
@@ -811,74 +849,33 @@
     }
   }
 
-  /** Add the pinch notch at the tool's long edge (a hole at the centre cuts nothing). */
-  async function addNotch() {
-    if (!tool) return;
-    const cut = notchFromOutline(tool.outline);
-    if (!cut) {
-      holesError = 'the tool needs an outline before a notch can be placed';
+  function saveHoleList(next: Cut[], onBin: boolean) {
+    if (planeBusy) return;
+    holesError = null;
+    if (onBin) void moveChannel(next);
+    else void saveHoles(next);
+  }
+
+  function editHole(i: number, onBin: boolean, next: Cut) {
+    const list = onBin ? channels : holes;
+    saveHoleList(list.map((cut, k) => k === i ? next : cut), onBin);
+  }
+
+  function setHoleNumber(
+    i: number,
+    onBin: boolean,
+    cut: Cut,
+    key: keyof Omit<Cut, 'shape'>,
+    value: string,
+  ) {
+    const optional = key === 'depth_override';
+    const positive = optional || key === 'radius' || key === 'width' || key === 'height';
+    const v = value.trim() === '' ? null : Number(value);
+    if ((v === null && !optional) || (v !== null && (!Number.isFinite(v) || (positive && v <= 0)))) {
+      holesError = positive ? 'Enter a positive number.' : 'Enter a number.';
       return;
     }
-    await saveHoles([...holes, cut]);
-  }
-
-  /** Change one hole's radius, keeping its placement and shape. */
-  async function setHoleRadius(i: number, value: string) {
-    const r = Number(value);
-    if (!Number.isFinite(r) || r <= 0) {
-      holesError = 'radius must be a positive number';
-      return;
-    }
-    const next = holes.map((h, k) => (k === i ? { ...h, radius: r } : h));
-    await saveHoles(next);
-  }
-
-  /** A hole's position, angle or corner radius. */
-  async function setHoleNumber(i: number, key: 'x' | 'y' | 'rotation' | 'corner_radius', value: string) {
-    const v = Number(value);
-    if (value.trim() === '' || !Number.isFinite(v)) {
-      holesError = 'that field takes a number';
-      return;
-    }
-    await saveHoles(holes.map((h, k) => (k === i ? { ...h, [key]: v } : h)));
-  }
-
-  /** Remove one hole. */
-  async function removeHole(i: number) {
-    await saveHoles(holes.filter((_, k) => k !== i));
-  }
-
-  /** Change one side (width or height) of a size-by-extent hole. */
-  async function setHoleSide(i: number, side: 'width' | 'height', value: string) {
-    const v = Number(value);
-    if (!Number.isFinite(v) || v <= 0) {
-      holesError = 'that side must be a positive number';
-      return;
-    }
-    const next = holes.map((h, k) => (k === i ? { ...h, [side]: v } : h));
-    await saveHoles(next);
-  }
-
-  /** Change one hole's shape, keeping the footprint and depth the shape family allows. */
-  async function setHoleShape(i: number, shape: string) {
-    const next = holes.map((h, k) => (k === i ? cutWithShape(h, shape as Cut['shape']) : h));
-    await saveHoles(next);
-  }
-
-  /** Change (or clear, with an empty string) one hole's depth override. */
-  async function setHoleDepth(i: number, value: string) {
-    const text = value.trim();
-    let depth: number | null = null;
-    if (text !== '') {
-      const d = Number(text);
-      if (!Number.isFinite(d) || d <= 0) {
-        holesError = 'depth must be a positive number';
-        return;
-      }
-      depth = d;
-    }
-    const next = holes.map((h, k) => (k === i ? { ...h, depth_override: depth } : h));
-    await saveHoles(next);
+    editHole(i, onBin, { ...cut, [key]: v });
   }
 
   /** A drag keeps the grid; a turn can need a wider one, so it fits (see modeFor). */
@@ -988,13 +985,6 @@
     await request('fit');
   }
 
-  /** Add a channel scoop at the bin's centre and rebuild the board. */
-  async function addChannel() {
-    const cut = channelAtBinCentre(grid);
-    if (!cut) return;
-    channels = [...channels, cut];
-    await request('keep');
-  }
 
   /** G: snap off, or back to the step it last held. */
   function toggleSnap() {
@@ -1044,50 +1034,9 @@
     setMargin(margin);
   }
 
-  /** Remove one channel and rebuild the board. */
-  async function removeChannel(i: number) {
-    channels = channels.filter((_, k) => k !== i);
-    await request('keep');
-  }
-
-  /** A channel moved on the plane: take the new list and rebuild the board. */
+  /** Persist the next list of bin-level finger holes. */
   async function moveChannel(next: Cut[]) {
     channels = next;
-    await request('keep');
-  }
-
-  /** Clear every channel and rebuild the board. */
-  async function clearChannels() {
-    channels = [];
-    await request('keep');
-  }
-
-  /** Change one channel's shape, keeping its centre and depth. */
-  async function setChannelShape(i: number, shape: string) {
-    channels = channels.map((ch, k) =>
-      k === i ? channelWithShape(ch, shape as Cut['shape']) : ch,
-    );
-    await request('keep');
-  }
-
-  /** Change one channel's width or height. */
-  async function setChannelSize(i: number, side: 'width' | 'height', value: string) {
-    const v = Number(value);
-    if (!Number.isFinite(v) || v <= 0) return;
-    channels = channels.map((ch, k) => (k === i ? channelWithSize(ch, side, v) : ch));
-    await request('keep');
-  }
-
-  /** Change (or clear, with an empty string) one channel's depth override. */
-  async function setChannelDepth(i: number, value: string) {
-    const text = value.trim();
-    let depth: number | null = null;
-    if (text !== '') {
-      const d = Number(text);
-      if (!Number.isFinite(d) || d <= 0) return;
-      depth = d;
-    }
-    channels = channels.map((ch, k) => (k === i ? channelWithDepth(ch, depth) : ch));
     await request('keep');
   }
 
@@ -1101,6 +1050,123 @@
     grid ? `${grid.x * GRID_PITCH_MM} × ${grid.y * GRID_PITCH_MM} mm` : null,
   );
 </script>
+
+{#snippet holeRows(list: Cut[], prefix: 'channel' | 'hole')}
+  {#if list.length === 0}
+    <p class="muted small">No finger holes yet</p>
+  {/if}
+  {#each list as h, i (i)}
+    <div class="hole-row" data-testid={`${prefix}-row`}>
+      <div class="field shape">
+        <label for={`${prefix}-shape-${i}`}>Shape</label>
+        <select
+          id={`${prefix}-shape-${i}`}
+          class="hole-shape"
+          aria-label="Hole shape"
+          data-testid={`${prefix}-shape-select`}
+          disabled={planeBusy}
+          value={h.shape}
+          onchange={(e) => editHole(i, prefix === 'channel', cutWithShape(h, e.currentTarget.value))}
+        >
+          {#each HOLE_SHAPES as s (s)}
+            <option value={s}>{shapeLabel(s)}</option>
+          {/each}
+        </select>
+      </div>
+      {#if sizedByRadius(h.shape)}
+        <div class="field">
+          <label for={`${prefix}-radius-${i}`}>Radius (mm)</label>
+          <input
+            id={`${prefix}-radius-${i}`}
+            value={h.radius}
+            inputmode="decimal"
+            disabled={planeBusy}
+            data-testid={`${prefix}-radius`}
+            onchange={(e) => setHoleNumber(i, prefix === 'channel', h, 'radius', e.currentTarget.value)}
+          />
+        </div>
+      {:else}
+        <div class="field">
+          <label for={`${prefix}-width-${i}`}>Width (mm)</label>
+          <input
+            id={`${prefix}-width-${i}`}
+            value={cutWidth(h)}
+            inputmode="decimal"
+            disabled={planeBusy}
+            data-testid={`${prefix}-width`}
+            onchange={(e) => setHoleNumber(i, prefix === 'channel', h, 'width', e.currentTarget.value)}
+          />
+        </div>
+        <div class="field">
+          <label for={`${prefix}-height-${i}`}>Height (mm)</label>
+          <input
+            id={`${prefix}-height-${i}`}
+            value={cutHeight(h)}
+            inputmode="decimal"
+            disabled={planeBusy}
+            data-testid={`${prefix}-height`}
+            onchange={(e) => setHoleNumber(i, prefix === 'channel', h, 'height', e.currentTarget.value)}
+          />
+        </div>
+      {/if}
+      <div class="field">
+        <label for={`${prefix}-depth-${i}`}>Depth (mm)</label>
+        <input
+          id={`${prefix}-depth-${i}`}
+          value={h.depth_override ?? ''}
+          placeholder={prefix === 'channel' ? 'bin' : 'pocket'}
+          inputmode="decimal"
+          disabled={planeBusy}
+          data-testid={`${prefix}-depth`}
+          onchange={(e) => setHoleNumber(i, prefix === 'channel', h, 'depth_override', e.currentTarget.value)}
+        />
+      </div>
+      {#if prefix === 'hole'}
+        <details class="adv">
+          <summary>Advanced</summary>
+          <div class="fields">
+            {#each HOLE_PLACE as [key, label] (key)}
+              {#if key !== 'corner_radius' || h.shape === 'rounded_square'}
+                <div class="field">
+                  <label for={`hole-${key}-${i}`}>{label}</label>
+                  <input
+                    id={`hole-${key}-${i}`}
+                    value={key === 'corner_radius' ? cutCornerRadius(h) : h[key]}
+                    inputmode="decimal"
+                    data-testid={`hole-${key}`}
+                    disabled={planeBusy}
+                    onchange={(e) => setHoleNumber(i, false, h, key, e.currentTarget.value)}
+                  />
+                </div>
+              {/if}
+            {/each}
+          </div>
+        </details>
+      {/if}
+      <button
+        type="button"
+        class="ghost"
+        disabled={planeBusy}
+        data-testid={`${prefix}-remove`}
+        title="Remove this finger hole"
+        onclick={() => saveHoleList(list.filter((_, k) => k !== i), prefix === 'channel')}
+      >Remove</button>
+    </div>
+  {/each}
+  {#if list.length > 0}
+    <div class="hole-actions">
+      <button
+        type="button"
+        class="ghost"
+        disabled={planeBusy}
+        data-testid={prefix === 'channel' ? 'clear-channels' : 'clear-holes'}
+        onclick={() => saveHoleList([], prefix === 'channel')}
+      >Clear holes</button>
+    </div>
+  {/if}
+{/snippet}
+
+<svelte:window onpointerdown={dismissAddMenu} />
 
 <section class="binview">
   {#if !tool}
@@ -1356,7 +1422,7 @@
                     type="button"
                     class="ghost"
                     onclick={undoBoardNow}
-                    disabled={!canUndoHistory || generating || historyBusy}
+                    disabled={!canUndoHistory || planeBusy}
                     data-testid="bin-undo"
                     title="Undo the last board change (Ctrl+Z)"
                   >Undo</button>
@@ -1364,7 +1430,7 @@
                     type="button"
                     class="ghost"
                     onclick={redoBoardNow}
-                    disabled={!canRedoHistory || generating || historyBusy}
+                    disabled={!canRedoHistory || planeBusy}
                     data-testid="bin-redo"
                     title="Redo the last undone change (Ctrl+Shift+Z)"
                   >Redo</button>
@@ -1387,84 +1453,8 @@
                     </div>
                   {/if}
 
-                  <h5 title="A finger scoop that spans several pockets">Finger channels</h5>
-                  <p class="muted small" data-testid="channels-summary">
-                    {channelsSummary(channels)} — a scoop across several pockets
-                  </p>
-                  {#each channels as ch, i (i)}
-                    <div class="hole-row" data-testid="channel-row">
-                      <div class="field shape">
-                        <label for="channel-shape-{i}">Shape</label>
-                        <select
-                          id="channel-shape-{i}"
-                          class="hole-shape"
-                          aria-label="Channel shape"
-                          data-testid="channel-shape-select"
-                          disabled={generating}
-                          value={ch.shape}
-                          onchange={(e) => setChannelShape(i, e.currentTarget.value)}
-                        >
-                          {#each HOLE_SHAPES as s (s)}
-                            <option value={s}>{shapeLabel(s)}</option>
-                          {/each}
-                        </select>
-                      </div>
-                      {#if sizedByRadius(ch.shape)}
-                        <span class="hole-shape readout" data-testid="channel-shape">{ch.shape} r{ch.radius}</span>
-                      {:else}
-                        <div class="field">
-                          <label for="channel-width-{i}">Width (mm)</label>
-                          <input
-                            id="channel-width-{i}"
-                            value={ch.width ?? ch.radius * 2}
-                            inputmode="decimal"
-                            data-testid="channel-width"
-                            onchange={(e) => setChannelSize(i, 'width', e.currentTarget.value)}
-                          />
-                        </div>
-                        <div class="field">
-                          <label for="channel-height-{i}">Height (mm)</label>
-                          <input
-                            id="channel-height-{i}"
-                            value={ch.height ?? ch.radius * 2}
-                            inputmode="decimal"
-                            data-testid="channel-height"
-                            onchange={(e) => setChannelSize(i, 'height', e.currentTarget.value)}
-                          />
-                        </div>
-                      {/if}
-                      <div class="field">
-                        <label for="channel-depth-{i}">Depth (mm)</label>
-                        <input
-                          id="channel-depth-{i}"
-                          value={ch.depth_override ?? ''}
-                          placeholder="bin"
-                          inputmode="decimal"
-                          data-testid="channel-depth"
-                          onchange={(e) => setChannelDepth(i, e.currentTarget.value)}
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        class="ghost"
-                        disabled={generating}
-                        data-testid="channel-remove"
-                        title="Remove this channel"
-                        onclick={() => removeChannel(i)}
-                      >Remove</button>
-                    </div>
-                  {/each}
-                  <div class="hole-actions">
-                    {#if channels.length > 0}
-                      <button
-                        type="button"
-                        class="ghost"
-                        disabled={generating}
-                        data-testid="clear-channels"
-                        onclick={() => clearChannels()}
-                      >Clear channels</button>
-                    {/if}
-                  </div>
+                  <h5>Finger holes on the bin</h5>
+                  {@render holeRows(channels, 'channel')}
                 </div>
               </details>
 
@@ -1476,123 +1466,8 @@
                   </span>
                 </summary>
                 <div class="sec-body">
-                  <h5 title="Notches cut into the pocket for your fingers">Finger holes</h5>
-                  {#if holes.length === 0}
-                    <p class="muted small" data-testid="holes-empty">No finger holes yet</p>
-                  {/if}
-                  {#each holes as h, i (i)}
-                    <div class="hole-row" data-testid="hole-row">
-                      <div class="field shape">
-                        <label for="hole-shape-{i}">Shape</label>
-                        <select
-                          id="hole-shape-{i}"
-                          class="hole-shape"
-                          aria-label="Hole shape"
-                          data-testid="hole-shape-select"
-                          disabled={holesBusy}
-                          value={h.shape}
-                          onchange={(e) => setHoleShape(i, e.currentTarget.value)}
-                        >
-                          {#each HOLE_SHAPES as s (s)}
-                            <option value={s}>{shapeLabel(s)}</option>
-                          {/each}
-                        </select>
-                      </div>
-                      {#if sizedByRadius(h.shape)}
-                        <div class="field">
-                          <label for="hole-radius-{i}">Radius (mm)</label>
-                          <input
-                            id="hole-radius-{i}"
-                            value={h.radius}
-                            inputmode="decimal"
-                            data-testid="hole-radius"
-                            onchange={(e) => setHoleRadius(i, e.currentTarget.value)}
-                          />
-                        </div>
-                      {:else}
-                        <div class="field">
-                          <label for="hole-width-{i}">Width (mm)</label>
-                          <input
-                            id="hole-width-{i}"
-                            value={cutWidth(h)}
-                            inputmode="decimal"
-                            data-testid="hole-width"
-                            onchange={(e) => setHoleSide(i, 'width', e.currentTarget.value)}
-                          />
-                        </div>
-                        <div class="field">
-                          <label for="hole-height-{i}">Height (mm)</label>
-                          <input
-                            id="hole-height-{i}"
-                            value={cutHeight(h)}
-                            inputmode="decimal"
-                            data-testid="hole-height"
-                            onchange={(e) => setHoleSide(i, 'height', e.currentTarget.value)}
-                          />
-                        </div>
-                      {/if}
-                      <div class="field">
-                        <label for="hole-depth-{i}">Depth (mm)</label>
-                        <input
-                          id="hole-depth-{i}"
-                          value={h.depth_override ?? ''}
-                          placeholder="pocket"
-                          inputmode="decimal"
-                          data-testid="hole-depth"
-                          onchange={(e) => setHoleDepth(i, e.currentTarget.value)}
-                        />
-                      </div>
-                      <details class="adv">
-                        <summary>Advanced</summary>
-                        <div class="fields">
-                          {#each HOLE_PLACE as [key, label] (key)}
-                            {#if key !== 'corner_radius' || h.shape === 'rounded_square'}
-                              <div class="field">
-                                <label for="hole-{key}-{i}">{label}</label>
-                                <input
-                                  id="hole-{key}-{i}"
-                                  value={key === 'corner_radius' ? cutCornerRadius(h) : h[key]}
-                                  inputmode="decimal"
-                                  data-testid="hole-{key}"
-                                  disabled={holesBusy}
-                                  onchange={(e) => setHoleNumber(i, key, e.currentTarget.value)}
-                                />
-                              </div>
-                            {/if}
-                          {/each}
-                        </div>
-                      </details>
-                      <button
-                        type="button"
-                        class="ghost"
-                        disabled={holesBusy}
-                        data-testid="hole-remove"
-                        title="Remove this finger hole"
-                        onclick={() => removeHole(i)}
-                      >Remove</button>
-                    </div>
-                  {/each}
-                  <div class="hole-actions">
-                    <button
-                      type="button"
-                      disabled={holesBusy || !tool}
-                      data-testid="add-notch"
-                      title="Add a 44 x 26 mm notch at the deepest dip on the tool's long edge, else its middle"
-                      onclick={() => addNotch()}
-                    >+ Add notch</button>
-                    {#if holes.length > 0}
-                      <button
-                        type="button"
-                        class="ghost"
-                        disabled={holesBusy}
-                        data-testid="clear-holes"
-                        onclick={() => saveHoles([])}
-                      >Clear holes</button>
-                    {/if}
-                  </div>
-                  {#if holesError}
-                    <p class="error" role="alert" data-testid="holes-error">{holesError}</p>
-                  {/if}
+                  <h5>Finger holes on the tool</h5>
+                  {@render holeRows(holes, 'hole')}
 
                   <h5 title="Turn or straighten the tool's outline">Outline</h5>
                   <div class="fields">
@@ -1610,7 +1485,7 @@
                   <button
                     type="button"
                     onclick={turnOutline}
-                    disabled={turnBusy || generating}
+                    disabled={planeBusy}
                     data-testid="apply-turn"
                     title="Turn the tool's outline by the degrees above"
                   >
@@ -1619,7 +1494,7 @@
                   <button
                     type="button"
                     onclick={straightenOutline}
-                    disabled={turnBusy || generating}
+                    disabled={planeBusy}
                     data-testid="straighten"
                     title="Turn the outline so its long axis is straight"
                   >
@@ -1685,6 +1560,9 @@
             </p>
             <a href={binResult.url} download="bin.stl" data-testid="download-stl">Download STL</a>
           {/if}
+          {#if holesError}
+            <p class="error" role="alert" data-testid="holes-error">{holesError}</p>
+          {/if}
           {#if generating}
             <span class="muted small" data-testid="bin-generating">Generating…</span>
           {/if}
@@ -1695,19 +1573,20 @@
             <div class="fill">
               {#if grid && placements.length > 0}
                 <LayoutPlane
+                  bind:this={plane}
                   {grid}
                   {placements}
                   tools={toolMap}
                   {insetMm}
                   {interior}
                   {snapStep}
-                  busy={generating}
+                  busy={planeBusy}
                   {channels}
                   onplace={place}
                   onnudge={nudge}
                   onremove={removePlaced}
                   onchannel={moveChannel}
-                  onremovechannel={(i) => void removeChannel(i)}
+                  onaddmenu={openAddMenu}
                   holes={holeMap}
                   onholes={(id, next) => void saveHoles(next, id)}
                 />
@@ -1726,13 +1605,29 @@
             <BinPlanePill
               bind:snapStep
               helpOpen={pillHelp}
-              busy={!loaded || generating}
-              canAdd={!!grid}
+              busy={planeBusy}
+              canAdd={!!plane}
               canRecenter={placements.length > 0}
-              onchannel={() => void addChannel()}
+              addOpen={addMenu !== null && !addMenu.screen}
+              onadd={toggleAddMenu}
               onrecenter={() => void fit()}
               ontogglehelp={() => (pillHelp = !pillHelp)}
             />
+            {#if addMenu}
+              <div
+                class={{ 'hole-menu': true, context: !!addMenu.screen }}
+                style:--menu-x={addMenu.screen ? `${addMenu.screen.x}px` : undefined}
+                style:--menu-y={addMenu.screen ? `${addMenu.screen.y}px` : undefined}
+                bind:this={addMenuEl}
+                role="group"
+                aria-label="Add finger hole"
+                data-testid="finger-hole-menu"
+              >
+                {#each HOLE_SHAPES as shape (shape)}
+                  <button type="button" onclick={() => chooseHole(shape)}>{shapeLabel(shape)}</button>
+                {/each}
+              </div>
+            {/if}
           </div>
           <div class="pane pane-3d">
             <div class="fill">
@@ -2039,7 +1934,7 @@
   .switch-text {
     white-space: nowrap;
   }
-  /* A hole or channel row: one compact wrapping card of labelled fields. */
+  /* A finger hole row: a compact wrapping card of labelled fields. */
   .hole-row {
     display: flex;
     flex-wrap: wrap;
@@ -2157,5 +2052,31 @@
     .split {
       grid-template-columns: 1fr;
     }
+  }
+
+  .hole-menu {
+    position: absolute;
+    top: 3.4rem;
+    left: calc(50% - 5rem);
+    z-index: 6;
+    width: 10rem;
+    max-height: min(15rem, 100vh);
+    overflow-y: auto;
+    padding: 0.3rem;
+    display: grid;
+    gap: 0.15rem;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius);
+    background: var(--elevated);
+  }
+  .hole-menu.context {
+    position: fixed;
+    left: clamp(0px, var(--menu-x), calc(100vw - 10rem));
+    top: clamp(0px, var(--menu-y), calc(100vh - 15rem));
+  }
+  .hole-menu button {
+    text-align: left;
+    text-transform: capitalize;
+    font-size: var(--text-xs);
   }
 </style>

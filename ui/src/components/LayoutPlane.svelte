@@ -5,6 +5,8 @@
     channelHalfExtent,
     clampPlacement,
     clipToInterior,
+    cutInToolFrame,
+    cutOnPlane,
     dragPlacement,
     gridMm,
     interiorBounds,
@@ -14,14 +16,16 @@
     placedPoints,
     planeAnchor,
     planeCursor,
+    placementFrame,
     planeViewBox,
+    snapCutCentre,
     snapTurn,
     turnPlacement,
     type Grid,
     type Interior,
     type PlaneTarget,
   } from '../lib/layout';
-  import { cutFootprint } from '../lib/holeShape';
+  import { cutFootprint, type HoleShape } from '../lib/holeShape';
   import { ringPath } from '../lib/trace';
   import {
     IDENTITY,
@@ -33,7 +37,9 @@
     type ZoomState,
   } from '../lib/zoom';
   import {
+    fingerHoleAt,
     nudgeChannel,
+    pocketAtPoint,
     nudgePlacement,
     snapAndClamp,
     snapAndClampChannel,
@@ -60,7 +66,7 @@
     onremove,
     channels = [],
     onchannel,
-    onremovechannel,
+    onaddmenu,
     holes = new Map(),
     onholes,
   }: {
@@ -85,11 +91,11 @@
     onremove?: (toolId: number) => void;
     /** A channel moved (drag or arrow key): the next channel list. */
     onchannel?: (channels: Cut[]) => void;
-    /** A channel's remove handle: take that channel off the board. */
-    onremovechannel?: (index: number) => void;
+    /** Open the shape picker at a point on the plane. */
+    onaddmenu: (point: Point, event: MouseEvent) => void;
     /** Each tool's finger holes, in its own outline's frame. */
     holes?: Map<number, Cut[]>;
-    /** A finger hole was dragged: that tool's next hole list. */
+    /** The next hole list for a tool. */
     onholes?: (toolId: number, holes: Cut[]) => void;
   } = $props();
 
@@ -131,10 +137,12 @@
     moved: boolean;
   } | null>(null);
   let rotPreview = $state<Placement | null>(null);
-  /** A channel drag or turn: its index, the pointer start and the channel at the start.
+  type HoleTarget = { toolId: number | null; index: number };
+
+  /** A hole drag or turn: its target, the pointer start and the cut at the start.
    *  `moved` separates a turn drag from a click, which turns a quarter turn. */
   let dragChannel = $state<{
-    index: number;
+    target: HoleTarget;
     start: Point;
     startCut: Cut;
     turn: boolean;
@@ -145,10 +153,11 @@
   let hover = $state<PlaneTarget>(null);
   /** What a hovered remove handle would take off the board: that element is highlighted so the
    *  press's target is unmistakable. */
-  let doomed = $state<{ kind: 'tool' | 'channel'; id: number } | null>(null);
+  let doomed = $state<{ toolId: number } | { hole: string } | null>(null);
   /** Where each element was before its last move, so a reset can put it back. */
   let lastTools = $state<Prev<{ p: Placement; grid: Grid }>>({});
   let lastChannels = $state<Prev<Cut>>({});
+  let previousChannelCount = 0;
   /** When each element was last nudged, so a burst of nudges remembers one start position. */
   const nudgedAt: Record<string, number> = {};
   // A drag wins over the target, and a generating bin promises nothing (busy -> default).
@@ -182,10 +191,10 @@
   // deprecated in runes mode).
   const items = $derived(
     shown.map((p) => {
-      const pts = placedPoints(tools.get(p.tool_id) ?? [], p);
+      const outline = tools.get(p.tool_id) ?? [];
+      const pts = placedPoints(outline, p);
       const a = anchors(pts);
-      // the drawn pocket is the ring the geometry cuts: clipped to the interior keep-out
-      return { p, pts, clip: clipToInterior(pts, inner), c: a.c, rot: a.rot, reset: a.reset, rem: a.rem };
+      return { p, frame: placementFrame(outline, p, pts), clip: clipToInterior(pts, inner), c: a.c, rot: a.rot, reset: a.reset, rem: a.rem };
     }),
   );
 
@@ -201,7 +210,7 @@
   }
 
   function startDrag(e: PointerEvent, placement: Placement) {
-    if (busy) return;
+    if (busy || e.button !== 0) return;
     e.preventDefault();
     (e.currentTarget as SVGElement).focus?.();
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
@@ -219,7 +228,7 @@
   }
 
   function startRotate(e: PointerEvent, p: Placement) {
-    if (busy) return;
+    if (busy || e.button !== 0) return;
     e.preventDefault();
     (e.currentTarget as SVGElement).focus?.();
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
@@ -366,136 +375,139 @@
     }
   }
 
-  /** A finger-hole drag: which hole, the pointer start and the offset in the tool's frame. */
-  let dragHole = $state<{ toolId: number; index: number; start: Point; dx: number; dy: number } | null>(
-    null,
-  );
-
-  const turned = (p: Point, deg: number): Point => {
-    const a = (deg * Math.PI) / 180;
-    return { x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) };
-  };
-
-  /** A hole as the dragged pointer has it, still in the tool's frame. */
-  function heldHole(toolId: number, h: Cut, i: number): Cut {
-    const d = dragHole;
-    return d && d.toolId === toolId && d.index === i ? { ...h, x: h.x + d.dx, y: h.y + d.dy } : h;
-  }
-
-  /** The holes follow their tool: the same turn and shift that placed its outline. */
-  const shownHoles = $derived(
-    items.flatMap(({ p, pts }) => {
-      const first = tools.get(p.tool_id)?.[0];
-      if (!first) return [];
-      const r = turned(first, p.rotation_deg);
-      return (holes.get(p.tool_id) ?? []).map((h, i) => {
-        const held = heldHole(p.tool_id, h, i);
-        const at = turned(held, p.rotation_deg);
-        const cut = {
-          ...held,
-          x: at.x + pts[0].x - r.x,
-          y: at.y + pts[0].y - r.y,
-          rotation: (held.rotation ?? 0) + p.rotation_deg,
-        };
-        return { toolId: p.tool_id, i, rotation: p.rotation_deg, ring: clipToInterior(cutFootprint(cut), inner) };
-      });
-    }),
-  );
-
-  function startHoleDrag(e: PointerEvent, toolId: number, index: number) {
-    if (busy) return;
+  function openAddMenu(e: MouseEvent) {
     e.preventDefault();
-    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-    dragHole = { toolId, index, start: toMm(e), dx: 0, dy: 0 };
+    const at = toMm(e);
+    if (!busy && at.x >= 0 && at.x <= width && at.y >= 0 && at.y <= height) {
+      onaddmenu(at, e);
+    }
   }
 
-  function moveHoleDrag(e: PointerEvent, rotation: number) {
-    if (!dragHole) return;
-    const now = toMm(e);
-    const d = turned({ x: now.x - dragHole.start.x, y: now.y - dragHole.start.y }, -rotation);
-    dragHole = { ...dragHole, dx: d.x, dy: d.y };
-  }
-
-  function endHoleDrag(e: PointerEvent) {
-    const d = dragHole;
-    if (!d) return;
-    (e.currentTarget as Element).releasePointerCapture?.(e.pointerId);
-    const next = (holes.get(d.toolId) ?? []).map((h, i) => heldHole(d.toolId, h, i));
-    // a hole dropped wholly outside the bin would be gone from the plane: it stays put
-    const lost = shownHoles.some((h) => h.toolId === d.toolId && h.i === d.index && h.ring.length < 3);
-    dragHole = null;
-    if (e.type !== 'pointercancel' && !lost && Math.hypot(d.dx, d.dy) > 0.4) onholes?.(d.toolId, next);
-  }
-
-  /** The channel list as drawn, with its footprint: the dragged one follows the pointer. */
-  const shownChannels = $derived(
-    channels.map((c, i) => {
-      const cut =
-        dragChannel && dragChannel.index === i && channelPreview ? channelPreview : c;
-      // the channel's footprint ring, clipped to the interior keep-out: the shape the cut makes
-      return { ch: cut, half: channelHalfExtent(cut), ring: clipToInterior(cutFootprint(cut), inner) };
-    }),
-  );
-
-  function startChannelDrag(e: PointerEvent, index: number, turn = false) {
+  export function addFingerHole(at: Point, shape: HoleShape) {
     if (busy) return;
+    const cut = fingerHoleAt(at, shape);
+    const owner = pocketAtPoint(at, items);
+    if (owner) {
+      const id = owner.p.tool_id;
+      onholes?.(id, [...(holes.get(id) ?? []), cutInToolFrame(cut, owner.frame)]);
+    } else {
+      onchannel?.([...channels, snapAndClampChannel(cut, grid, insetMm, 0)]);
+    }
+  }
+
+  function holeKey({ toolId, index }: HoleTarget): string {
+    return toolId === null ? String(index) : `${toolId}-${index}`;
+  }
+
+  function drawnHole(target: HoleTarget, cut: Cut) {
+    const key = holeKey(target);
+    const held = dragChannel && holeKey(dragChannel.target) === key && channelPreview
+      ? channelPreview
+      : cut;
+    return {
+      target,
+      onBin: target.toolId === null,
+      key,
+      cut: held,
+      half: channelHalfExtent(held),
+      ring: clipToInterior(cutFootprint(held), inner),
+    };
+  }
+
+  const shownHoles = $derived([
+    ...items.flatMap(({ p, frame }) => (holes.get(p.tool_id) ?? []).map((cut, index) =>
+      drawnHole({ toolId: p.tool_id, index }, cutOnPlane(cut, frame)),
+    )),
+    ...channels.map((cut, index) => drawnHole({ toolId: null, index }, cut)),
+  ]);
+
+  function changeHole({ toolId, index }: HoleTarget, next?: Cut) {
+    if (!next) doomed = null;
+    if (toolId === null) {
+      onchannel?.(next
+        ? channels.map((c, i) => (i === index ? next : c))
+        : channels.filter((_, i) => i !== index));
+      return;
+    }
+    const owner = items.find(({ p }) => p.tool_id === toolId);
+    if (!owner) return;
+    const stored = holes.get(toolId) ?? [];
+    const local = next && cutInToolFrame(next, owner.frame);
+    onholes?.(toolId, local
+      ? stored.map((c, i) => (i === index ? local : c))
+      : stored.filter((_, i) => i !== index));
+  }
+
+  function startHoleDrag(e: PointerEvent, target: HoleTarget, cut: Cut, turn = false) {
+    if (busy || e.button !== 0) return;
     e.preventDefault();
     (e.currentTarget as SVGElement).focus?.();
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-    dragChannel = { index, start: toMm(e), startCut: channels[index], turn, moved: false };
-    channelPreview = channels[index];
+    dragChannel = { target, start: toMm(e), startCut: cut, turn, moved: false };
+    channelPreview = cut;
   }
 
-  function moveChannelDrag(e: PointerEvent) {
+  function positionHole(target: HoleTarget, cut: Cut, step: number): Cut {
+    return target.toolId === null ? snapAndClampChannel(cut, grid, insetMm, step) : snapCutCentre(cut, step);
+  }
+
+  function moveHoleDrag(e: PointerEvent) {
     const d = dragChannel;
     if (!d) return;
     const now = toMm(e);
-    let moved = {
-      ...d.startCut,
-      x: d.startCut.x + (now.x - d.start.x),
-      y: d.startCut.y + (now.y - d.start.y),
-    };
+    const c = d.startCut;
+    const dx = now.x - d.start.x;
+    const dy = now.y - d.start.y;
+    d.moved ||= d.turn ? Math.hypot(dx, dy) > 0.4 : dx !== 0 || dy !== 0;
+    if (!d.moved) return;
+    let moved = { ...c, x: c.x + dx, y: c.y + dy };
     if (d.turn) {
-      d.moved ||= Math.hypot(now.x - d.start.x, now.y - d.start.y) > 0.4;
-      if (!d.moved) return;
-      const c = d.startCut;
       const raw = normaliseDegrees((c.rotation ?? 0) + angleOf(now, c) - angleOf(d.start, c));
       moved = { ...c, rotation: e.shiftKey ? Math.round(raw * 100) / 100 : snapTurn(raw) };
     }
-    // live preview clamped to the keep-out (the API's rule)
-    channelPreview = snapAndClampChannel(moved, grid, insetMm, 0);
+    channelPreview = positionHole(d.target, moved, 0);
   }
 
-  function endChannelDrag(e: PointerEvent) {
+  function visibleHole(cut: Cut): boolean {
+    return clipToInterior(cutFootprint(cut), inner).length >= 3;
+  }
+
+  function endHoleDrag(e: PointerEvent) {
     const d = dragChannel;
     if (!d) return;
     (e.currentTarget as Element).releasePointerCapture?.(e.pointerId);
     let released = channelPreview;
     dragChannel = null;
     channelPreview = null;
-    if (!released || (d.turn && e.type === 'pointercancel')) return;
+    if (busy || !released || e.type === 'pointercancel' || (!d.turn && !d.moved)) return;
     if (d.turn && !d.moved) {
       released = { ...released, rotation: normaliseDegrees((released.rotation ?? 0) + 90) };
     }
-    // the Snap step is for positions: a turn leaves the centre where it is
-    const final = snapAndClampChannel(released, grid, insetMm, d.turn ? 0 : snapStep);
-    const next = channels.map((c, i) => (i === d.index ? final : c));
+    const final = positionHole(d.target, released, d.turn ? 0 : snapStep);
     const { x, y, rotation } = d.startCut;
-    if (final.x !== x || final.y !== y || final.rotation !== rotation) {
-      lastChannels = rememberMove(lastChannels, d.index, d.startCut);
-      onchannel?.(next);
+    if (final.x === x && final.y === y && final.rotation === rotation) return;
+    if (d.target.toolId === null) {
+      lastChannels = rememberMove(lastChannels, d.target.index, d.startCut);
+    } else if (!visibleHole(final)) {
+      return;
     }
+    changeHole(d.target, final);
   }
 
-  /** Arrows nudge the focused channel 0.5 mm (2 mm with Shift), clamped. */
-  function nudgeChannelKey(e: KeyboardEvent, index: number) {
+  function nudgeHoleKey(e: KeyboardEvent, target: HoleTarget, cut: Cut) {
     if (busy) return;
-    const cut = channels[index];
-    const next = nudgeChannel(cut, e.key, e.shiftKey, grid, insetMm);
-    if (next.x === cut.x && next.y === cut.y) return;
+    const onBin = target.toolId === null;
+    const next = nudgeChannel(cut, e.key, e.shiftKey, grid, insetMm, onBin);
+    if (next === cut) return;
     e.preventDefault();
-    lastChannels = rememberNudge(lastChannels, index, cut, sinceNudge(`c${index}`));
-    onchannel?.(channels.map((c, i) => (i === index ? next : c)));
+    if (next.x === cut.x && next.y === cut.y) return;
+    if (onBin) {
+      const i = target.index;
+      lastChannels = rememberNudge(lastChannels, i, cut, sinceNudge(`c${i}`));
+    } else if (!visibleHole(next)) {
+      return;
+    }
+    changeHole(target, next);
   }
 
   /** Arrows nudge the focused placed tool: 0.5 mm, 2 mm with Shift, clamped to the keep-out. */
@@ -546,7 +558,13 @@
   // An element that left the board has nothing to go back to.
   $effect(() => {
     lastTools = prune(lastTools, placements.map((p) => p.tool_id));
-    lastChannels = prune(lastChannels, channels.map((_, i) => i));
+  });
+
+  // Removing a channel shifts the indices of the ones that follow it.
+  $effect.pre(() => {
+    const count = channels.length;
+    if (count < previousChannelCount) lastChannels = {};
+    previousChannelCount = count;
   });
 
   /** The handles hug the tool's own bounding box, both on its right edge, a quarter and
@@ -601,6 +619,7 @@
     aria-label="Bin layout"
     data-testid="layout-svg"
     style="cursor: {cursor}"
+    oncontextmenu={openAddMenu}
     onpointerdown={startPan}
     onpointermove={hoverAt}
     onpointerleave={() => (hover = null)}
@@ -630,7 +649,7 @@
           <path
             d={ringPath(it.clip)}
             class={`pocket${dragging?.toolId === it.p.tool_id ? ' dragging' : ''}${
-              doomed?.kind === 'tool' && doomed.id === it.p.tool_id ? ' doomed' : ''
+              doomed && 'toolId' in doomed && doomed.toolId === it.p.tool_id ? ' doomed' : ''
             }`}
             role="button"
             tabindex="0"
@@ -687,7 +706,7 @@
             data-testid={`reset-${it.p.tool_id}`}
             onpointerdown={(e) => {
               e.preventDefault();
-              if (!busy) resetTool(it.p.tool_id);
+              if (!busy && e.button === 0) resetTool(it.p.tool_id);
             }}
           >
             <circle r="2.8" class="reset-bg" />
@@ -704,11 +723,11 @@
           aria-label="Remove the placed tool"
           data-plane-role="remove"
           data-testid={`remove-${it.p.tool_id}`}
-          onpointerenter={() => (doomed = { kind: 'tool', id: it.p.tool_id })}
+          onpointerenter={() => (doomed = { toolId: it.p.tool_id })}
           onpointerleave={() => (doomed = null)}
           onpointerdown={(e) => {
             e.preventDefault();
-            if (!busy) onremove?.(it.p.tool_id);
+            if (!busy && e.button === 0) onremove?.(it.p.tool_id);
           }}
         >
           <circle r="2.8" class="rem-bg" />
@@ -717,107 +736,89 @@
       </g>
     {/each}
 
-    <!-- finger holes, above their pockets; the path stays when dragged off the bin so the
-         release still reaches it -->
-    {#each shownHoles as h (`${h.toolId}-${h.i}`)}
-      <path
-        d={h.ring.length >= 3 ? ringPath(h.ring) : ''}
-        class="hole"
-        role="button"
-        tabindex="-1"
-        aria-label="Move the finger hole"
-        data-plane-role="channel"
-        data-testid={`hole-${h.toolId}-${h.i}`}
-        onpointerdown={(e) => startHoleDrag(e, h.toolId, h.i)}
-        onpointermove={(e) => moveHoleDrag(e, h.rotation)}
-        onpointerup={endHoleDrag}
-        onpointercancel={endHoleDrag}
-      />
-    {/each}
-
-    <!-- the channels sit above the pockets, so a press on an overlap grabs the channel -->
-    {#each shownChannels as { ch, half, ring }, i (i)}
-      <g class="channel" data-testid={`channel-${i}`}>
+    {#each shownHoles as { target, onBin, key, cut: ch, half, ring } (key)}
+      <!-- Keep the path mounted while the pointer has it, even outside the interior. -->
+      <g class="channel" data-testid={onBin ? 'channel-' + key : undefined}>
+        <path
+          d={ring.length >= 3 ? ringPath(ring) : ''}
+          class={{
+            'channel-rect': true,
+            dragging: dragChannel !== null && holeKey(dragChannel.target) === key,
+            doomed: doomed !== null && 'hole' in doomed && doomed.hole === key,
+          }}
+          role="button"
+          tabindex={ring.length >= 3 ? 0 : -1}
+          aria-label={`Move the finger hole at ${ch.x.toFixed(1)}, ${ch.y.toFixed(1)} mm`}
+          aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+          data-plane-role="channel"
+          data-testid={onBin ? undefined : 'hole-' + key}
+          onpointerdown={(e) => startHoleDrag(e, target, ch)}
+          onpointermove={moveHoleDrag}
+          onpointerup={endHoleDrag}
+          onpointercancel={endHoleDrag}
+          onkeydown={(e) => nudgeHoleKey(e, target, ch)}
+        />
         {#if ring.length >= 3}
-          <path
-            d={ringPath(ring)}
-            class={`channel-rect${dragChannel?.index === i ? ' dragging' : ''}${
-              doomed?.kind === 'channel' && doomed.id === i ? ' doomed' : ''
-            }`}
-            role="button"
-            tabindex="0"
-            aria-label={`Move the channel at ${ch.x.toFixed(1)}, ${ch.y.toFixed(1)} mm`}
-            aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
-            data-plane-role="channel"
-            onpointerdown={(e) => startChannelDrag(e, i)}
-            onpointermove={moveChannelDrag}
-            onpointerup={endChannelDrag}
-            onpointercancel={endChannelDrag}
-            onkeydown={(e) => nudgeChannelKey(e, i)}
-          />
-        {/if}
-        <g transform={`translate(${ch.x} ${ch.y}) rotate(${ch.rotation ?? 0})`}>
           <circle
-            cx="0"
-            cy="0"
+            cx={ch.x}
+            cy={ch.y}
             r={1.6 / zoom.scale}
             class="grip"
             pointer-events="none"
-            data-testid={`channel-grip-${i}`}
+            data-testid={onBin ? 'channel-grip-' + key : undefined}
           />
-        </g>
+        {/if}
       </g>
       <!-- the turn handle: drag to any angle (it snaps near a quarter turn), click for 90° -->
-      {#if ch.shape !== 'circle' && ch.shape !== 'cylinder'}
+      {#if ring.length >= 3 || (dragChannel && holeKey(dragChannel.target) === key)}
         <g
           transform={`translate(${ch.x + half.x + 5} ${ch.y - 9}) scale(${1 / zoom.scale})`}
           class="rotate-handle"
           role="button"
           tabindex="0"
-          aria-label="Turn the channel: drag to any angle, click for a quarter turn"
+          aria-label="Turn the finger hole: drag to any angle, click for a quarter turn"
           data-plane-role="rotate"
-          data-testid={`channel-rotate-${i}`}
-          onpointerdown={(e) => startChannelDrag(e, i, true)}
-          onpointermove={moveChannelDrag}
-          onpointerup={endChannelDrag}
-          onpointercancel={endChannelDrag}
+          data-testid={`${onBin ? 'channel' : 'hole'}-rotate-${key}`}
+          onpointerdown={(e) => startHoleDrag(e, target, ch, true)}
+          onpointermove={moveHoleDrag}
+          onpointerup={endHoleDrag}
+          onpointercancel={endHoleDrag}
         >
           <circle r="2.8" class="rot-bg" />
           <path d="M -0.9 1.9 A 2.1 2.1 0 1 1 1.9 -0.9" class="rot-arrow" />
         </g>
       {/if}
-      <!-- the remove handle: take the channel off the board -->
       <g
         transform={`translate(${ch.x + half.x + 5} ${ch.y + 9}) scale(${1 / zoom.scale})`}
         class="remove-handle"
         role="button"
         tabindex="0"
-        aria-label="Remove the channel"
+        aria-label="Remove the finger hole"
         data-plane-role="remove"
-        data-testid={`channel-remove-${i}`}
-        onpointerenter={() => (doomed = { kind: 'channel', id: i })}
+        data-testid={`${onBin ? 'channel' : 'hole'}-remove-${key}`}
+        onpointerenter={() => (doomed = { hole: key })}
         onpointerleave={() => (doomed = null)}
         onpointerdown={(e) => {
           e.preventDefault();
-          if (!busy) onremovechannel?.(i);
+          if (!busy && e.button === 0) changeHole(target);
         }}
       >
         <circle r="2.8" class="rem-bg" />
         <path d="M -1.2 -1.2 L 1.2 1.2 M 1.2 -1.2 L -1.2 1.2" class="rem-x" />
       </g>
-      {#if lastChannels[i]}
+      {#if onBin && lastChannels[target.index]}
         <!-- the reset handle: back to where the channel was before its last move -->
         <g
           transform={`translate(${ch.x + half.x + 5} ${ch.y}) scale(${1 / zoom.scale})`}
           class="reset-handle"
           role="button"
           tabindex="0"
-          aria-label="Reset the channel to where it was before the last move"
+          aria-label="Reset the finger hole to where it was before the last move"
           data-plane-role="reset"
-          data-testid={`channel-reset-${i}`}
+          data-testid={`channel-reset-${key}`}
           onpointerdown={(e) => {
             e.preventDefault();
-            if (!busy) resetChannel(i);
+            if (!busy && e.button === 0) resetChannel(target.index);
           }}
         >
           <circle r="2.8" class="reset-bg" />
@@ -876,13 +877,7 @@
   /* Every stroke keeps one screen width: the plane is drawn in millimetres, so a stroke in
      mm would grow with the pane (0.6 mm was 2.4 px at 1920 and about 5 px on a wider
      monitor). The legacy app drew 1.5 px outlines. */
-  .hole {
-    fill: var(--accent-muted);
-    stroke: var(--accent);
-    stroke-width: 1;
-    vector-effect: non-scaling-stroke;
-    cursor: move;
-  }
+
   .floor {
     fill: var(--elevated);
     stroke: var(--line-2);

@@ -252,43 +252,42 @@ export const CHANNEL_WIDTH_MM = 40;
 export const CHANNEL_HEIGHT_MM = 12;
 export const CHANNEL_RADIUS_MM = 6;
 
-/** A channel scoop centred on the grid; null when there is no grid yet. */
-export function channelAtBinCentre(grid: Grid | null): Cut | null {
-  if (!grid) return null;
-  const c = gridCentre(grid);
-  return {
-    x: c.x,
-    y: c.y,
+export function fingerHoleAt(at: Point, shape: HoleShape): Cut {
+  const cut = {
+    ...at,
     radius: CHANNEL_RADIUS_MM,
-    shape: 'stadium',
-    width: CHANNEL_WIDTH_MM,
-    height: CHANNEL_HEIGHT_MM,
+    shape,
+    width: shape === 'stadium' ? CHANNEL_WIDTH_MM : null,
+    height: shape === 'stadium' ? CHANNEL_HEIGHT_MM : null,
     rotation: 0,
     corner_radius: null,
     depth_override: null,
   };
+  return cutWithShape(cut, shape);
 }
 
-/** The Board group's channel summary: "no channels", "1 channel", "2 channels". */
-export function channelsSummary(channels: Cut[]): string {
-  if (channels.length === 0) return 'no channels';
-  return channels.length === 1 ? '1 channel' : `${channels.length} channels`;
-}
-
-/** A copy of a channel with a new shape: the centre, rotation and depth_override stay, the
- *  footprint follows the shape family (holeShape.cutWithShape is the one rule for both). */
-export function channelWithShape(channel: Cut, shape: HoleShape): Cut {
-  return cutWithShape(channel, shape);
-}
-
-/** A copy of a channel with one side changed (width or height), everything else kept. */
-export function channelWithSize(channel: Cut, side: 'width' | 'height', value: number): Cut {
-  return { ...channel, [side]: value };
-}
-
-/** A copy of a channel with its depth override set (or cleared with null). */
-export function channelWithDepth(channel: Cut, depth: number | null): Cut {
-  return { ...channel, depth_override: depth };
+/** The last drawn pocket containing the point owns a newly placed hole. */
+export function pocketAtPoint<T extends { clip: Point[] }>(at: Point, pockets: T[]): T | undefined {
+  for (let i = pockets.length - 1; i >= 0; i--) {
+    const pocket = pockets[i];
+    const ring = pocket.clip;
+    if (ring.length < 3) continue;
+    let inside = false;
+    for (let j = 0; j < ring.length; j++) {
+      const a = ring[j];
+      const b = ring[(j + 1) % ring.length];
+      const cross = (at.x - a.x) * (b.y - a.y) - (at.y - a.y) * (b.x - a.x);
+      if (
+        Math.abs(cross) < 1e-8 &&
+        at.x >= Math.min(a.x, b.x) && at.x <= Math.max(a.x, b.x) &&
+        at.y >= Math.min(a.y, b.y) && at.y <= Math.max(a.y, b.y)
+      ) return pocket;
+      if ((a.y > at.y) !== (b.y > at.y) && at.x < a.x + ((b.x - a.x) * (at.y - a.y)) / (b.y - a.y)) {
+        inside = !inside;
+      }
+    }
+    if (inside) return pocket;
+  }
 }
 
 /** An arrow key's move for a focused channel: 0.5 mm, 2 mm with Shift, clamped to the
@@ -299,11 +298,12 @@ export function nudgeChannel(
   shift: boolean,
   grid: Grid,
   insetMm: number,
+  clamp = true,
 ): Cut {
   const step = nudgeDelta(key, shift ? NUDGE_MM_SHIFT : NUDGE_MM);
   if (!step) return cut;
   const moved = { ...cut, x: cut.x + step.dx, y: cut.y + step.dy };
-  return clampChannelCentre(moved, grid, insetMm);
+  return clamp ? clampChannelCentre(moved, grid, insetMm) : moved;
 }
 
 /** Snap a dropped channel's centre to the Snap step, then clamp (the clamp has the last word). */

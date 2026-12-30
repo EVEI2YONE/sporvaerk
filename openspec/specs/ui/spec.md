@@ -1163,8 +1163,7 @@ The bin view MUST show a **Bin settings** drawer left of the 2D layout and 3D vi
 #### Scenario: The open groups are the parameters that are always relevant
 
 - **WHEN** a tool's bin view opens
-- **THEN** Dimensions, Cutout, Base, Board and Tool are open, so the channel rows and the
-  finger-hole rows with their remove buttons are in view
+- **THEN** Dimensions, Cutout, Base, Board and Tool are open, so the bin and active tool finger-hole rows with their remove buttons are in view
 
 #### Scenario: The drawer carries the tool's other parameters
 
@@ -1182,18 +1181,12 @@ The bin view MUST show a **Bin settings** drawer left of the 2D layout and 3D vi
 
 ### Requirement: A tool's finger holes are edited in the Tool group
 
-The Tool group MUST list the selected tool's finger holes, each row offering a remove button,
-a shape select over the seven cut shapes, and the fields that shape it: a radius for a drill,
-dish or square, width and height for a stadium, rectangle or rounded square, and a depth in
-millimetres that may be left empty to take the pocket depth. It MUST offer **+ Add notch** and
-**Clear holes**, and post every change through `POST /api/tools/{id}/finger-holes` before the
-bin is regenerated.
+The Tool group MUST edit existing holes on the active tool, with shape, applicable dimensions, depth and placement fields, individual removal and Clear holes. An empty depth uses the pocket depth. Edits MUST post through `POST /api/tools/{id}/finger-holes` and rebuild the bin.
 
 #### Scenario: A finger hole is added from the Tool group
 
-- **WHEN** the user presses **+ Add notch** in the Tool group
-- **THEN** a 44 × 26 mm stadium is posted through `/api/tools/{id}/finger-holes`, the hole
-  appears in the list, and the bin is regenerated so its volume drops by the notch's cut
+- **WHEN** the user places a hole over the active tool's pocket on the plane
+- **THEN** the hole is posted to the tool, appears in the Tool group and the bin rebuilds
 
 #### Scenario: A hole is removed from the Tool group
 
@@ -1253,31 +1246,9 @@ It MUST offer no control over the alignment.
 - **WHEN** a traced outline reports `aligned_deg` 0 (or below 0.05)
 - **THEN** the Outline section reads `long axis already plumb`
 
-### Requirement: A bin's finger channels are edited in the Board group
-
-The Board group MUST list the board's bin-level channels and offer **Clear channels**, and
-post the board through `POST /api/bins/layout` (and the store) before the bin is regenerated.
-A new channel is added from the 2D plane's pill. A channel is bin-level: it spans several
-pockets, so it is edited on the board, not on a tool.
-
-#### Scenario: A channel is added from the Board group
-
-- **WHEN** the user presses **Channel** in the plane's pill (or presses C)
-- **THEN** a 40 × 12 mm stadium is posted at the bin's centre, the row appears in the Board
-  group's list, and the regenerated bin's volume drops by the scoop's cut
-
-#### Scenario: A channel is removed from the Board group
-
-- **WHEN** the user presses the remove button on a channel
-- **THEN** the channels left are posted and the bin is regenerated without it
-
 ### Requirement: A channel's shape and size are edited in its row
 
-Each channel row MUST offer a remove button, a shape select over the seven cut shapes, the
-fields that shape it (a width and height for a stadium, rectangle or rounded square, a radius
-readout for a circle, cylinder or square) and a depth in millimetres that may be left empty
-to take the bin's cutout depth. A shape, side or depth change MUST post the board and rebuild
-the bin.
+The Board group MUST list existing bin-owned finger holes. Each row MUST offer shape, applicable radius or width and height, optional depth and removal. Clear holes MUST remove the bin-owned holes. An empty depth uses the bin's cutout depth. Edits MUST post through `POST /api/bins/layout` and rebuild the bin.
 
 #### Scenario: A channel's shape changes in the Board group
 
@@ -1298,10 +1269,7 @@ the bin.
 
 ### Requirement: The bin editor undoes and redoes board changes
 
-The bin view MUST keep a board history (grid, placements, channels and the bin options):
-every committed change records one entry, `Ctrl+Z` undoes it and `Ctrl+Shift+Z` or `Ctrl+Y`
-redoes it outside a text field, Undo and Redo buttons sit beside the board bar (disabled at
-the ends of the stack), and undo/redo MUST restore the board and rebuild the bin.
+The bin view MUST record committed changes to the grid, placements, tool and bin finger holes, and bin options. Outside text fields, Ctrl+Z MUST undo and Ctrl+Shift+Z or Ctrl+Y MUST redo. Undo and Redo buttons MUST be disabled at the ends of the stack. Undo and redo MUST restore the board and rebuild the bin.
 
 #### Scenario: A placement change undoes and redoes
 
@@ -1322,6 +1290,11 @@ the ends of the stack), and undo/redo MUST restore the board and rebuild the bin
 
 - **WHEN** another tool's stored bin is opened
 - **THEN** Undo is disabled until a change is made
+
+#### Scenario: Undo restores a tool-owned finger hole
+
+- **WHEN** the user drags a tool-owned hole and presses Undo
+- **THEN** the tool's saved hole returns to its previous position and the bin rebuilds
 
 ### Requirement: A discarded board can be undone
 
@@ -1377,46 +1350,9 @@ pointer is over — the same markup a press hits — and leaving the plane MUST 
 - **WHEN** the pointer leaves the plane while over a pocket
 - **THEN** the cursor is `default`
 
-### Requirement: The notch follows a dip in the outline
-
-**+ Add notch** MUST place the 44 × 26 mm notch at the centre of the deepest **notch-shaped
-concavity** on the outline's long edge — a run of the ring that turns inward (reflex against
-the ring's winding) whose two mouth endpoints lie on the long edge line within 1.5 mm, with a
-mouth no wider than the notch (44 mm) and a sagitta between 5 mm and 26 mm. With no such
-concavity the notch MUST sit at the middle of the long edge.
-
-#### Scenario: A dented outline puts the notch at the dent
-
-- **WHEN** the user presses **+ Add notch** on a wide outline with a 40 mm mouth, 18 mm
-  sagitta dent on its top edge a third of the way along
-- **THEN** the posted notch is centred on that dent, 44 × 26 mm, rotation 0
-
-#### Scenario: A plain outline falls back to the midpoint
-
-- **WHEN** the user presses **+ Add notch** on a rectangular outline
-- **THEN** the notch is centred on the middle of the long edge
-
-#### Scenario: A taper or ripple is not a notch
-
-- **WHEN** the outline's long edge tapers to a jaw tip or ripples 2 mm inward
-- **THEN** neither qualifies and the notch stays at the middle of the long edge
-
-#### Scenario: A concavity that does not open onto the long edge is ignored
-
-- **WHEN** the outline has a reflexive gap whose mouth endpoints sit inside the outline
-- **THEN** no notch is placed there; the midpoint rule applies
-
-#### Scenario: A tall outline turns the notch on its left edge
-
-- **WHEN** a tall outline has a qualifying dent on its left edge
-- **THEN** the posted notch is rotation 90 and centred on that dent
-
 ### Requirement: A channel is drawn on the plane and can be dragged
 
-The layout plane MUST draw every channel as its footprint with a grip at its centre and a red
-remove handle beside it that takes the channel off the board, drag it clamped to the interior
-keep-out (the API's rule), snap it on drop with the clamp last, post the board so the bin is
-rebuilt, and nudge the focused channel 0.5 mm (2 mm with Shift) on the arrow keys.
+The plane MUST draw every finger hole's footprint with a centre grip and rotation and removal handles. Dragging or nudging MUST move the hole, snapping on drop and clamping bin-owned holes to the keep-out. Arrows MUST nudge 0.5 mm (2 mm with Shift). Each edit MUST save to the current owner and rebuild the bin.
 
 #### Scenario: A channel appears on the plane
 
@@ -1444,6 +1380,11 @@ rebuilt, and nudge the focused channel 0.5 mm (2 mm with Shift) on the arrow key
 
 - **WHEN** the user presses the red remove handle beside a channel
 - **THEN** that channel is taken off the board and the bin is rebuilt without it
+
+#### Scenario: A tool-owned finger hole is rotated and removed on the plane
+
+- **WHEN** the user rotates a tool-owned hole using its turn handle and then removes it using its remove handle
+- **THEN** the new angle and subsequent removal are saved to the tool, rebuilding the bin after each edit
 
 ### Requirement: The drawer's parameters are sliders and switches that fill its width
 
@@ -1593,20 +1534,18 @@ board, and remove the handle.
 
 ### Requirement: A pill at the top of the 2D plane holds its tools
 
-The 2D layout pane MUST show a pill centred at its top holding Select (V, the plane's one
-mode, pressed), Channel (C), Snap (G, a select of Off, 1 mm and 5 mm), Recenter and a
-keyboard button (?). The pill MUST be built from generic parts that take no bin state. The
-drawer's Board group MUST NOT show a Snap select or an add-channel button.
+The 2D pane MUST show a centred toolbar with Select (V, pressed), Finger hole (C), Snap (G, Off, 1 mm and 5 mm), Recenter and Keyboard shortcuts (?). Finger hole MUST open a shape picker with the bin centre as its placement point. The pill MUST use generic parts that take no bin state. The Board group MUST omit snap and placement controls.
 
 #### Scenario: The pill sits centred over the plane
 
 - **WHEN** the bin view opens
-- **THEN** a toolbar labelled `Layout plane` is centred at the top of the 2D pane, Select is pressed, and the drawer's Board group has no `snap-step` select and no add-channel button
+- **THEN** a toolbar labelled `Layout plane` is centred at the top of the 2D pane, Select is pressed, and the drawer's Board group has no `snap-step` select and no finger-hole placement button
 
 #### Scenario: Channel adds a scoop and is disabled without a grid
 
-- **WHEN** the user presses Channel in the pill
-- **THEN** a channel row appears and the board is posted; with no grid the button is disabled
+- **WHEN** the user presses Finger hole in the toolbar
+- **THEN** the shape picker opens and choosing Channel places that shape at the bin centre
+- **AND** the button is disabled without a grid
 
 #### Scenario: Recenter fits the grid to the placed tools
 
@@ -1616,12 +1555,12 @@ drawer's Board group MUST NOT show a Snap select or an add-channel button.
 #### Scenario: The plane keys act
 
 - **WHEN** focus is not in a field and the user presses C, G or ?
-- **THEN** C adds a channel, G turns snap off or back to its last step, and ? shows the key list with a row for each plane key
+- **THEN** C opens the finger-hole shape picker, G toggles snap and ? opens the shortcut list
 
 #### Scenario: The key list names every plane key
 
 - **WHEN** the user presses ? or the keyboard button
-- **THEN** the list shows Select (V), Channel (C), Snap (G) and Keyboard shortcuts (?)
+- **THEN** the list shows Select (V), Finger hole (C), Snap (G) and Keyboard shortcuts (?)
 
 ### Requirement: The plane's strokes keep one screen width
 
@@ -1685,12 +1624,7 @@ ring.
 
 ### Requirement: A stored tool's outline can be turned or straightened
 
-The bin view's Tool group MUST offer a **Turn** field (-45 to 45°, 0.1 steps) with a
-**Turn** button posting `POST /api/tools/{id}/turn`, and a **Straighten** button posting
-`POST /api/tools/{id}/straighten`. The API MUST turn the stored outline about its centre,
-finger holes with it, re-centred on its bounding box. Straighten MUST show the API's angle as
-`long axis straightened by N°` (one decimal) or `long axis already plumb`. Either rebuilds
-the bin.
+The Tool group MUST offer Turn (-45 to 45°, step 0.1) and Straighten via the tool's turn and straighten API routes. The API MUST turn the outline and its holes about the centre and recenter on the bounding box. Straighten MUST report the angle to one decimal or that the long axis is already plumb. An outline rotation MUST rebuild the bin and start fresh undo history.
 
 #### Scenario: A turn rotates the outline and rebuilds the bin
 
@@ -1706,6 +1640,11 @@ the bin.
 
 - **WHEN** the outline's long axis is already plumb
 - **THEN** the API answers 0° and the note reads `long axis already plumb`
+
+#### Scenario: Changing the outline rotation starts fresh history
+
+- **WHEN** the user turns the stored outline or Straighten changes its angle
+- **THEN** Undo and Redo are disabled until a new edit is made
 
 ### Requirement: The 2D plane zooms and pans
 
@@ -1861,3 +1800,27 @@ bin holding them; with none checked it MUST open an empty fresh bin.
 - **WHEN** the user opens a saved bin from Home's Saved bins tab
 - **THEN** the bin view loads that stored row by its id only, and reports an error if that id
   is missing rather than opening another bin
+
+### Requirement: Finger holes are placed from the plane
+
+The plane MUST offer one finger-hole shape picker, including Channel. Right-click MUST open it at the pointer and use that point for placement. A hole placed over a tool pocket MUST be saved in the tool's coordinate frame and move and turn with that tool. A hole placed on empty floor MUST be saved on the bin.
+
+#### Scenario: Right-click places a hole over a pocket
+
+- **WHEN** the user right-clicks a tool pocket and picks a shape
+- **THEN** the hole appears at the picked position and is saved with the tool
+- **AND** translating or turning the tool carries the hole with it
+
+#### Scenario: Right-click places a hole on empty floor
+
+- **WHEN** the user right-clicks empty floor and picks a shape
+- **THEN** the hole is saved with the bin and stays in place when a tool moves
+
+### Requirement: Finger-hole cuts respect the wall and lip
+
+Tool-owned and bin-owned finger-hole cuts MUST be clipped at the wall/lip inset.
+
+#### Scenario: A tool-owned hole extends into the wall
+
+- **WHEN** a tool-owned hole's cutter crosses the wall/lip inset
+- **THEN** the solid contains only the portion of that cut inside the inset

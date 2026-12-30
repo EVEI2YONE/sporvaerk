@@ -77,12 +77,7 @@ offered.
 
 ### Requirement: The bin view's parameters live in a collapsible drawer
 
-The bin view MUST render a **Bin settings** drawer on the left of the 2D layout and the 3D
-view, collapsing to a narrow rail by one toggle, holding the bin's parameters as collapsible
-groups (Tools, Dimensions, Cutout, Base, Board, Tool). Each group's summary MUST state its
-resolved value while collapsed, and the drawer MUST NOT show a group's controls while that
-group is closed. It MUST NOT carry a textarea of raw outline points or thickness stations; stations and the
-depth step are edited as rows under Advanced.
+The bin view MUST show a **Bin settings** drawer left of the 2D layout and 3D view, collapsible to a narrow rail with one toggle. It MUST hold Tools and collapsible Dimensions, Cutout, Base, Board and Tool groups. Closed groups MUST show their resolved value without controls. Outline points and thickness stations MUST have no raw textareas. Stations and depth step MUST be rows under Advanced.
 
 #### Scenario: One toggle collapses the drawer and frees the panes
 
@@ -99,8 +94,7 @@ depth step are edited as rows under Advanced.
 #### Scenario: The open groups are the parameters that are always relevant
 
 - **WHEN** a tool's bin view opens
-- **THEN** Dimensions, Cutout, Base, Board and Tool are open, so the channel rows and the
-  finger-hole rows with their remove buttons are in view
+- **THEN** Dimensions, Cutout, Base, Board and Tool are open, so the bin and active tool finger-hole rows with their remove buttons are in view
 
 #### Scenario: The drawer carries the tool's other parameters
 

@@ -73,6 +73,45 @@ export function placedPoints(outline: Point[], placement: Placement): Point[] {
   }));
 }
 
+interface ToolFrame {
+  origin: Point;
+  rotation: number;
+}
+
+function rotatePoint(p: Point, degrees: number): Point {
+  const angle = (degrees * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return { x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos };
+}
+
+/** Recover the tool origin using a point shared by the original and drawn outlines. */
+export function placementFrame(
+  outline: Point[],
+  placement: Placement,
+  drawn = placedPoints(outline, placement),
+): ToolFrame {
+  const rotation = placement.rotation_deg;
+  const first = rotatePoint(outline[0] ?? { x: 0, y: 0 }, rotation);
+  const at = drawn[0] ?? { x: placement.x_mm, y: placement.y_mm };
+  return { origin: { x: at.x - first.x, y: at.y - first.y }, rotation };
+}
+
+export function cutOnPlane(cut: Cut, { origin, rotation }: ToolFrame): Cut {
+  const at = rotatePoint(cut, rotation);
+  return {
+    ...cut,
+    x: at.x + origin.x,
+    y: at.y + origin.y,
+    rotation: normaliseDegrees((cut.rotation ?? 0) + rotation),
+  };
+}
+
+export function cutInToolFrame(cut: Cut, { origin, rotation }: ToolFrame): Cut {
+  const at = rotatePoint({ x: cut.x - origin.x, y: cut.y - origin.y }, -rotation);
+  return { ...cut, ...at, rotation: normaliseDegrees((cut.rotation ?? 0) - rotation) };
+}
+
 /** A normalised angle in [0, 360). */
 export function normaliseDegrees(deg: number): number {
   return ((deg % 360) + 360) % 360;
@@ -377,6 +416,11 @@ export function clampChannelCentre(cut: Cut, grid: Grid, insetMm: number): Cut {
 
 /** Snap a channel's centre to the Snap step (0 = off) and then clamp: the clamp has the last word. */
 export function snapChannelCentre(cut: Cut, grid: Grid, insetMm: number, step: number): Cut {
-  const s = step > 0 ? { ...cut, x: Math.round(cut.x / step) * step, y: Math.round(cut.y / step) * step } : cut;
-  return clampChannelCentre(s, grid, insetMm);
+  return clampChannelCentre(snapCutCentre(cut, step), grid, insetMm);
+}
+
+export function snapCutCentre(cut: Cut, step: number): Cut {
+  return step > 0
+    ? { ...cut, x: Math.round(cut.x / step) * step, y: Math.round(cut.y / step) * step }
+    : cut;
 }

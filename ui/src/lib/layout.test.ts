@@ -115,7 +115,7 @@ import {
   channelHalfExtent,
   type Placement,
 } from './layout';
-import { channelAtBinCentre } from './layoutState';
+import { fingerHoleAt } from './layoutState';
 import { IDENTITY, panBy, zoomAbout } from './zoom';
 
 const rect = (w: number, h: number) => [
@@ -367,9 +367,7 @@ describe('channelHalfExtent', () => {
 describe('clampChannelCentre', () => {
   const grid = { x: 2, y: 2 }; // 84x84 mm; inset 2.6; stadium 40x12 -> half 20x6
   const at = (x: number, y: number, over: Partial<import('./api').Cut> = {}) => ({
-    ...channelAtBinCentre(grid)!,
-    x,
-    y,
+    ...fingerHoleAt({ x, y }, 'stadium'),
     ...over,
   });
 

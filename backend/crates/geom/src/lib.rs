@@ -133,7 +133,15 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
     // placement's else the bin's cutout depth. They share the pocket's frame: a hole at
     // (x, y) of a pocket outline is at the same layout (x, y).
     let to_solid = |p: Point| layout_to_solid(p, outer_w, outer_h);
-    let _ = &to_solid;
+    let clip = pocket::interior_rect(spec);
+    let clip_cut = |c| chamfer::clip_to_interior(c, &clip, wall_top_z, max_depth);
+    // Tool holes can use the layout margin up to the wall/lip inset.
+    let wall_clip = pocket::interior_rect(&BinSpec {
+        margin_mm: 0.0,
+        channels: Vec::new(),
+        ..*spec
+    });
+    let clip_tool_cut = |c| chamfer::clip_to_interior(c, &wall_clip, wall_top_z, max_depth);
     for p in pockets {
         if p.finger_holes.is_empty() {
             continue;
@@ -146,9 +154,10 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
             max_depth,
             spec.cutout_depth,
             p.depth_override,
-            &|pt| layout_to_solid(pt, outer_w, outer_h),
-        ) {
-            cutters.push(c);
+            &to_solid,
+        ) && let Some(clipped) = clip_tool_cut(c)
+        {
+            cutters.push(clipped);
         }
     }
 
@@ -156,25 +165,21 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
     // not to a tool, so they cut whether or not the bin holds tools, at the bin's cutout
     // depth (or their own override), and are clipped to the interior so they never breach
     // the wall.
-    if !spec.channels.is_empty() {
-        let clip = pocket::interior_rect(spec);
-        if let Some(c) = cuts::make_cuts(
-            &spec.channels,
-            wall_top_z,
-            max_depth,
-            spec.cutout_depth,
-            None,
-            &|pt| layout_to_solid(pt, outer_w, outer_h),
-        ) && let Some(clipped) = chamfer::clip_to_interior(c, &clip, wall_top_z, max_depth)
-        {
-            cutters.push(clipped);
-        }
+    if let Some(c) = cuts::make_cuts(
+        &spec.channels,
+        wall_top_z,
+        max_depth,
+        spec.cutout_depth,
+        None,
+        &to_solid,
+    ) && let Some(clipped) = clip_cut(c)
+    {
+        cutters.push(clipped);
     }
 
     // top-edge chamfers: a tapered bevel around every pocket and finger hole. The bevel's
     // floor is the pocket's own depth, or its shallowest band when it is profiled.
     if spec.cutout_chamfer > 0.0 {
-        let first_bevel = cutters.len();
         for p in pockets {
             let floor_depth = match pocket::profile_bands(p, spec, max_depth, outer_w, outer_h) {
                 Some(bands) => bands
@@ -196,8 +201,9 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
                 wall_top_z,
                 outer_w,
                 outer_h,
-            ) {
-                cutters.push(c);
+            ) && let Some(clipped) = clip_cut(c)
+            {
+                cutters.push(clipped);
             }
             if let Some(c) = cuts::make_cut_chamfers(
                 &p.finger_holes,
@@ -206,26 +212,25 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
                 spec.cutout_chamfer,
                 max_depth,
                 wall_top_z,
-                &|pt| layout_to_solid(pt, outer_w, outer_h),
-            ) {
-                cutters.push(c);
+                &to_solid,
+            ) && let Some(clipped) = clip_tool_cut(c)
+            {
+                cutters.push(clipped);
             }
         }
         // a channel's top edge is bevelled like the finger holes around it
-        cutters.extend(cuts::make_cut_chamfers(
-            &spec.channels,
-            None,
-            spec.cutout_depth,
-            spec.cutout_chamfer,
-            max_depth,
-            wall_top_z,
-            &|pt| layout_to_solid(pt, outer_w, outer_h),
-        ));
-        // no bevel leaves the bin interior, so none breaches the margin or the wall
-        let clip = pocket::interior_rect(spec);
-        for c in cutters.split_off(first_bevel) {
-            cutters.extend(chamfer::clip_to_interior(c, &clip, wall_top_z, max_depth));
-        }
+        cutters.extend(
+            cuts::make_cut_chamfers(
+                &spec.channels,
+                None,
+                spec.cutout_depth,
+                spec.cutout_chamfer,
+                max_depth,
+                wall_top_z,
+                &to_solid,
+            )
+            .and_then(clip_cut),
+        );
     }
 
     if !cutters.is_empty() {
@@ -1439,6 +1444,29 @@ mod channel_tests {
         assert!(clipped.is_watertight());
         // and it stayed a valid solid: the clip does not cut through the shell
         assert_eq!(clipped.status(), "NoError");
+    }
+
+    #[test]
+    fn a_tool_cut_near_the_wall_is_clipped_like_a_bin_channel() {
+        let mut cut = channel(CutShape::Cylinder, 5.0);
+        cut.x = 2.0;
+        let mut pocket = Pocket {
+            points: vec![
+                Point { x: 21.0, y: 10.0 },
+                Point { x: 63.0, y: 10.0 },
+                Point { x: 63.0, y: 32.0 },
+                Point { x: 21.0, y: 32.0 },
+            ],
+            holes: Vec::new(),
+            depth_override: None,
+            profile: None,
+            finger_holes: vec![cut.clone()],
+        };
+        let tool_cut = build_bin(&spec(vec![]), std::slice::from_ref(&pocket)).unwrap();
+        pocket.finger_holes.clear();
+        let bin_cut = build_bin(&spec(vec![cut]), &[pocket]).unwrap();
+        assert!((tool_cut.volume() - bin_cut.volume()).abs() < 1e-6);
+        assert!(tool_cut.is_watertight());
     }
 
     #[test]

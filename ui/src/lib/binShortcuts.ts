@@ -17,13 +17,13 @@ export const BIN_SHORTCUTS: BinShortcutRow[] = [
     id: 'select',
     chords: [['V']],
     label: 'Select',
-    description: 'Drag a placed tool or a channel; the plane has one mode',
+    description: 'Drag a placed tool or finger hole',
   },
   {
     id: 'channel',
     chords: [['C']],
-    label: 'Channel',
-    description: 'Add a finger channel scoop at the bin centre',
+    label: 'Finger hole',
+    description: 'Choose a finger hole shape to add at the bin centre',
   },
   {
     id: 'snap',
