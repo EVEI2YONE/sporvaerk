@@ -102,8 +102,10 @@ while a photo is still on the workbench.
    and the summary names it), **Cutout**
    (depth, top chamfer, clearance and padding as sliders beside their fields, each with a `?`
    tip on hover or focus), **Base** (stacking lip and magnets as switches),
-   **Board** (placed tools, `+ <name>`, Fit grid, New bin, Snap) and **Tool** (thickness profile
-   and the outline editor). Fields share a wrapping row that fills the drawer before it stacks;
+   **Board** (placed tools, `+ <name>`, Fit grid, New bin, Snap) and **Tool** (the finger
+   holes, the outline's turn and straighten controls and a read-only thickness line — no raw
+   points, stations or depth step are typed in by hand). Fields share a wrapping row that
+   fills the drawer before it stacks;
    the depth slider stops at the ceiling the API reported. Labels read at 12 px or more and
    each parameter carries a `?` tip on hover or focus. The drawer and the two panes fit one
    screen: the 2D plane scales the bin to its pane instead of sizing the pane to the bin. A

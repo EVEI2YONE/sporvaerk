@@ -6,8 +6,6 @@
     layoutBin,
     listBins,
     setFingerHoles,
-    setOutline,
-    setThicknessProfile,
     straightenTool,
     turnTool,
     updateBin,
@@ -19,8 +17,7 @@
     type Tool,
   } from '../lib/api';
   import { matchBinShortcut } from '../lib/binShortcuts';
-  import { formatBinInfo, outlineBox, parseOutline } from '../lib/outline';
-  import { formatDepths, parseStations } from '../lib/stations';
+  import { formatBinInfo, outlineBox } from '../lib/outline';
   import { alignedNote } from '../lib/summary';
   import { notchFromOutline } from '../lib/holes';
   import {
@@ -84,6 +81,7 @@
     depthSlider,
     dimensionsSummary,
     parseMaxDepth,
+    profileSummary,
     toolSummary,
   } from '../lib/drawer';
   import BinPlanePill from './BinPlanePill.svelte';
@@ -111,8 +109,6 @@
     onselect?: (id: number) => void;
   } = $props();
 
-  let outlineText = $state('');
-  let outlineError = $state<string | null>(null);
   /** The outline's turn: degrees clockwise, posted to the tool, and the API's last word. */
   let turnDeg = $state('0');
   let turnBusy = $state(false);
@@ -163,13 +159,6 @@
   let margin = $state('5');
   let magnets = $state(true);
   let lip = $state(true);
-
-  // The tool's thickness profile (the stations form lives in the drawer's Tool section).
-  let stationsText = $state('');
-  let profileStep = $state('0.1');
-  let profileError = $state<string | null>(null);
-  let depths = $state<string | null>(null);
-  let profileBusy = $state(false);
 
   // The tool's finger holes (the Tool group's list): a change posts the whole list.
   let holesBusy = $state(false);
@@ -442,15 +431,10 @@
     const id = tool?.id ?? null;
     if (id === shownId) return;
     shownId = id;
-    outlineText = tool && tool.outline.length > 0 ? JSON.stringify(tool.outline) : '';
     turnDeg = '0';
     turnNote = null;
     turnError = null;
-    stationsText = tool ? tool.stations.map((s) => `${s.u} ${s.thickness_mm}`).join('\n') : '';
-    depths = null;
-    profileError = null;
     error = null;
-    outlineError = null;
     if (!tool) return;
     void loadTool(tool);
   });
@@ -537,27 +521,6 @@
     return true;
   }
 
-  async function saveOutline() {
-    if (!tool) return;
-    let points;
-    try {
-      points = parseOutline(outlineText);
-    } catch (e) {
-      outlineError = e instanceof Error ? e.message : String(e);
-      return;
-    }
-    generating = true;
-    try {
-      const updated = await setOutline(tool.id, points);
-      onupdated(updated);
-      outlineError = null;
-    } catch (e) {
-      outlineError = e instanceof Error ? e.message : String(e);
-    } finally {
-      generating = false;
-    }
-  }
-
   /** Turn the stored outline by the field's degrees and rebuild the bin around it. */
   async function turnOutline() {
     if (!tool) return;
@@ -570,7 +533,6 @@
     try {
       const updated = await turnTool(tool.id, deg);
       onupdated(updated);
-      outlineText = updated.outline.length > 0 ? JSON.stringify(updated.outline) : '';
       turnDeg = '0';
       turnNote = null;
       turnError = null;
@@ -589,7 +551,6 @@
     try {
       const res = await straightenTool(tool.id);
       onupdated(res.tool);
-      outlineText = res.tool.outline.length > 0 ? JSON.stringify(res.tool.outline) : '';
       turnNote = alignedNote(res.turned_deg);
       turnError = null;
       await request('keep');
@@ -597,33 +558,6 @@
       turnError = e instanceof Error ? e.message : String(e);
     } finally {
       turnBusy = false;
-    }
-  }
-
-  async function saveProfile() {
-    if (!tool) return;
-    let stations;
-    try {
-      stations = parseStations(stationsText);
-    } catch (e) {
-      profileError = e instanceof Error ? e.message : String(e);
-      return;
-    }
-    const stepMm = Number(profileStep);
-    if (!Number.isFinite(stepMm) || stepMm < 0) {
-      profileError = 'step must be a non-negative number';
-      return;
-    }
-    profileBusy = true;
-    try {
-      const res = await setThicknessProfile(tool.id, stations, stepMm);
-      onupdated(res.tool);
-      depths = formatDepths(res.depths);
-      profileError = null;
-    } catch (e) {
-      profileError = e instanceof Error ? e.message : String(e);
-    } finally {
-      profileBusy = false;
     }
   }
 
@@ -1391,49 +1325,9 @@
                   {/if}
 
                   <h5 title="The tool's thickness along its axis, in millimetres">Thickness profile</h5>
-                  <label for="stations">Stations — "u thickness" per line</label>
-                  <textarea
-                    id="stations"
-                    rows="4"
-                    bind:value={stationsText}
-                    placeholder="0 33&#10;50 13"
-                    title="u runs along the tool's axis in mm; thickness is the tool's depth there"
-                    data-testid="stations-input"
-                  ></textarea>
-                  <label for="step">Depth step (mm)</label>
-                  <input id="step" bind:value={profileStep} inputmode="decimal" data-testid="step-input" />
-                  <button type="button" onclick={() => saveProfile()} disabled={profileBusy} data-testid="save-profile">
-                    {profileBusy ? 'Saving…' : 'Save profile'}
-                  </button>
-                  {#if profileError}
-                    <p class="error" role="alert">{profileError}</p>
-                  {/if}
-                  {#if depths}
-                    <p class="depths" data-testid="depths">Pocket depths: {depths}</p>
-                  {/if}
-
-
-
-
-                  <details class="sub" data-testid="sec-outline">
-                    <summary>Edit the outline points</summary>
-                    <label for="outline">
-                      Points in millimetres, centred on the tool — JSON or one "x y" per line
-                    </label>
-                    <textarea
-                      id="outline"
-                      rows="4"
-                      bind:value={outlineText}
-                      placeholder="-20 -10&#10;20 -10&#10;20 10&#10;-20 10"
-                      data-testid="outline-input"
-                    ></textarea>
-                    <button type="button" onclick={() => saveOutline()} disabled={generating} data-testid="save-outline">
-                      {generating ? 'Saving…' : 'Save outline'}
-                    </button>
-                    {#if outlineError}
-                      <p class="error" role="alert">{outlineError}</p>
-                    {/if}
-                  </details>
+                  <p class="muted small" data-testid="profile-note">
+                    {profileSummary(tool.stations, tool.profile_step_mm ?? null)}
+                  </p>
                 </div>
               </details>
 
@@ -1753,12 +1647,6 @@
   .switch-text {
     white-space: nowrap;
   }
-  .drawer-body textarea {
-    font-family: ui-monospace, monospace;
-    font-size: var(--text-sm);
-    resize: vertical;
-    width: 100%;
-  }
   /* A hole or channel row: one compact wrapping card of labelled fields. */
   .hole-row {
     display: flex;
@@ -1814,21 +1702,6 @@
     font-size: var(--text-xs);
     padding: 0.3rem 0.6rem;
   }
-  .sub {
-    margin-top: 0.5rem;
-    border-top: 1px dashed var(--line);
-    padding-top: 0.4rem;
-  }
-  .sub summary {
-    cursor: pointer;
-    color: var(--muted);
-    font-size: var(--text-sm);
-    margin-bottom: 0.35rem;
-  }
-  .sub textarea,
-  .sub button {
-    margin-top: 0.25rem;
-  }
   .drawer-foot {
     border-top: 1px solid var(--line);
     padding: var(--space-3) var(--space-4);
@@ -1848,12 +1721,6 @@
     color: var(--danger);
     margin: 0.2rem 0 0;
     font-size: var(--text-xs);
-  }
-  .depths {
-    color: var(--accent);
-    font-variant-numeric: tabular-nums;
-    font-size: var(--text-xs);
-    margin: 0.15rem 0 0;
   }
   .workspace {
     min-width: 0;

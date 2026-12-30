@@ -111,6 +111,21 @@ export function boardSummary(count: number, snapStep: number, saveState: string)
   return save ? `${tools} · ${snap} · ${save}` : `${tools} · ${snap}`;
 }
 
+/** Tool group's thickness line: the stations the pocket depths come from, read-only — the
+ *  profile is measured, not typed. */
+export function profileSummary(
+  stations: Array<{ u: number; thickness_mm: number }>,
+  stepMm: number | null,
+): string {
+  if (stations.length === 0) return 'no thickness profile — the pocket takes the cutout depth';
+  const ts = stations.map((s) => s.thickness_mm);
+  const lo = Math.min(...ts);
+  const hi = Math.max(...ts);
+  const range = lo === hi ? `${mm(lo)} mm` : `${mm(lo)}–${mm(hi)} mm`;
+  const step = stepMm !== null && Number.isFinite(stepMm) ? ` · step ${mm(stepMm)} mm` : '';
+  return `${stations.length} station${stations.length === 1 ? '' : 's'} · ${range}${step}`;
+}
+
 /** Tool section summary: the measured thickness and the profile's station count. */
 export function toolSummary(tool: {
   thickness_mm: number | null;

@@ -12,6 +12,7 @@ import {
   depthSlider,
   dimensionsSummary,
   parseMaxDepth,
+  profileSummary,
   sliderValue,
   toolSummary,
 } from './drawer';
@@ -132,6 +133,20 @@ describe('padding', () => {
     expect(cutoutSummary(20, 1, 0, 2)).toBe(
       '20 mm deep · clearance 1 mm · no chamfer · padding 2 mm',
     );
+  });
+});
+
+describe('profile summary', () => {
+  it('says when there is no profile', () => {
+    expect(profileSummary([], null)).toBe('no thickness profile — the pocket takes the cutout depth');
+  });
+
+  it('names the station count, the thickness range and the step', () => {
+    expect(profileSummary([{ u: 0, thickness_mm: 33 }, { u: 50, thickness_mm: 13 }], 0.1)).toBe(
+      '2 stations · 13–33 mm · step 0.1 mm',
+    );
+    expect(profileSummary([{ u: 0, thickness_mm: 20 }], 2)).toBe('1 station · 20 mm · step 2 mm');
+    expect(profileSummary([{ u: 0, thickness_mm: 20 }], null)).toBe('1 station · 20 mm');
   });
 });
 
