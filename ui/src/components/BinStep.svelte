@@ -33,6 +33,8 @@
   } from '../lib/holeShape';
   import {
     GRID_PITCH_MM,
+    clampChannelCentre,
+    clampPlacement,
     parseGrid,
     parseInset,
     parsePlacements,
@@ -71,6 +73,7 @@
     CHAMFER_RANGE,
     CLEARANCE_RANGE,
     HEIGHT_UNITS_RANGE,
+    MARGIN_RANGE,
     PADDING_RANGE,
     PARAM_HINTS,
     TURN_RANGE,
@@ -139,6 +142,8 @@
   let pillHelp = $state(false);
   /** An arrow-key burst coalesces into one request (trailing debounce). */
   let nudgeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A margin-slider drag coalesces into one rebuild (trailing debounce). */
+  let marginTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** The stored bin this board is (null until the first change is written) and its write state. */
   let savedBinId = $state<number | null>(null);
@@ -154,6 +159,7 @@
   let clearance = $state('1');
   let chamfer = $state('0');
   let padding = $state('0');
+  let margin = $state('5');
   let magnets = $state(true);
   let lip = $state(true);
 
@@ -171,7 +177,9 @@
 
   const outline = $derived(tool?.outline ?? []);
   const toolMap = $derived(new Map(tools.map((t) => [t.id, t.outline])));
-  const insetMm = $derived(parseInset(binResult?.inset) ?? 0);
+  /** The interior the plane draws and the clamps use: the API's last answered inset, or the
+   *  margin the slider now names when that is larger (the wall/lip rule is the API's floor). */
+  const insetMm = $derived(Math.max(parseInset(binResult?.inset) ?? 0, Number(margin) || 0));
   const unplaced = $derived(
     tools.filter(
       (t) => t.outline.length >= 3 && !placements.some((p) => p.tool_id === t.id),
@@ -227,6 +235,7 @@
       stacking_lip: opts.stacking_lip ?? true,
       clearance: opts.clearance ?? 1,
       padding: opts.padding ?? 0,
+      margin_mm: opts.margin_mm ?? 5,
     };
   }
 
@@ -260,6 +269,7 @@
     magnets = st.magnets;
     lip = st.stacking_lip;
     padding = String(st.padding);
+    margin = String(st.margin_mm);
     await request('keep', false);
     queueSave();
   }
@@ -317,6 +327,7 @@
       stacking_lip: opts.stacking_lip ?? true,
       clearance: opts.clearance ?? 1,
       padding: opts.padding ?? 0,
+      margin_mm: opts.margin_mm ?? 5,
       channels,
     };
   }
@@ -372,6 +383,7 @@
     magnets = row.magnets;
     lip = row.stacking_lip;
     padding = String(row.padding ?? 0);
+    margin = String(row.margin_mm ?? 5);
     channels = row.channels ?? [];
     saveState = 'idle';
     lastSaved = snapshot();
@@ -495,6 +507,7 @@
       clearance: Number(clearance),
       cutout_chamfer: Number(chamfer),
       padding: Number(padding),
+      margin_mm: Number(margin),
       magnets,
       stacking_lip: lip,
       channels,
@@ -512,6 +525,10 @@
     }
     if (!Number.isFinite(opts.clearance) || (opts.clearance ?? 0) < 0) {
       error = 'clearance must be zero or more';
+      return false;
+    }
+    if (!Number.isFinite(opts.margin_mm) || (opts.margin_mm ?? 0) < 0) {
+      error = 'margin must be zero or more';
       return false;
     }
     return true;
@@ -812,6 +829,25 @@
     if (snapStep !== 0) lastSnap = snapStep;
   });
 
+  /** The margin slider: the limit moves at once (every placed tool and channel is pulled
+   *  inside it) and the board is rebuilt once the drag settles. */
+  function setMargin(v: string) {
+    margin = v;
+    const m = Number(v);
+    if (grid && Number.isFinite(m) && m >= 0) {
+      const inset = Math.max(parseInset(binResult?.inset) ?? 0, m);
+      placements = placements.map((p) =>
+        clampPlacement(p, grid as Grid, toolMap.get(p.tool_id) ?? [], inset),
+      );
+      channels = channels.map((c) => clampChannelCentre(c, grid as Grid, inset));
+    }
+    if (marginTimer) clearTimeout(marginTimer);
+    marginTimer = setTimeout(() => {
+      marginTimer = null;
+      void request('keep');
+    }, 300);
+  }
+
   /** Remove one channel and rebuild the board. */
   async function removeChannel(i: number) {
     channels = channels.filter((_, k) => k !== i);
@@ -946,7 +982,7 @@
                 <summary>
                   <span class="sec-name">Dimensions</span>
                   <span class="sec-val" data-testid="summary-dimensions">
-                    {dimensionsSummary(Number(heightUnits), grid, true)}
+                    {dimensionsSummary(Number(heightUnits), grid, true, Number(margin))}
                   </span>
                 </summary>
                 <div class="sec-body">
@@ -960,6 +996,16 @@
                       range={HEIGHT_UNITS_RANGE}
                       testid="height-units"
                       oninput={(v) => (heightUnits = v)}
+                    />
+                    <SliderField
+                      id="margin"
+                      label="Outer margin"
+                      help={PARAM_HINTS.margin}
+                      unit="mm"
+                      value={margin}
+                      range={MARGIN_RANGE}
+                      testid="margin"
+                      oninput={(v) => setMargin(v)}
                     />
                   </div>
                   <p class="readout" data-testid="grid-readout">

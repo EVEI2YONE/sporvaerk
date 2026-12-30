@@ -233,6 +233,7 @@ const board = (): BoardSnapshot => ({
   stacking_lip: true,
   clearance: 1,
   padding: 0,
+  margin_mm: 5,
   channels: [],
 });
 
@@ -247,6 +248,7 @@ describe('sameBoard', () => {
     expect(sameBoard(board(), { ...board(), height_units: 5 })).toBe(false);
     expect(sameBoard(board(), { ...board(), magnets: false })).toBe(false);
     expect(sameBoard(board(), { ...board(), clearance: 0.5 })).toBe(false);
+    expect(sameBoard(board(), { ...board(), margin_mm: 8 })).toBe(false);
   });
 });
 
@@ -258,6 +260,7 @@ describe('binBody', () => {
     expect(body.grid_y).toBe(4);
     expect(body.height_units).toBe(4);
     expect(body.cutout_depth).toBe(20);
+    expect(body.margin_mm).toBe(5);
     expect(body.clearance).toBe(1);
     expect(body.magnets).toBe(true);
     expect(body.placements).toEqual([p(1, 63, 84, 90)]);

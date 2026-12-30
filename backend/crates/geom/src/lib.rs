@@ -326,6 +326,30 @@ mod tests {
     }
 
     #[test]
+    fn the_outer_margin_clips_a_pocket_further_from_the_wall() {
+        // a pocket that spans the whole 2x1 bin: with no margin the wall rule (1.6 mm) is the
+        // clip, with a 5 mm margin the clip sits 5 mm in, so less material is removed
+        let pocket = rect_pocket(42.0, 21.0, 76.0, 30.0);
+        let plain = build_bin(&spec_2x1(), std::slice::from_ref(&pocket)).unwrap();
+        let margined = build_bin(
+            &BinSpec {
+                margin_mm: 5.0,
+                ..spec_2x1()
+            },
+            &[pocket],
+        )
+        .unwrap();
+        assert!(plain.is_watertight(), "plain watertight");
+        assert!(margined.is_watertight(), "margined watertight");
+        assert!(
+            margined.volume() > plain.volume(),
+            "the margin keeps material at the wall: {} vs {}",
+            margined.volume(),
+            plain.volume()
+        );
+    }
+
+    #[test]
     fn the_lip_and_magnets_add_material_and_raise_the_top() {
         let plain = build_bin(&spec_2x1(), &[]).unwrap();
         let spec = BinSpec {

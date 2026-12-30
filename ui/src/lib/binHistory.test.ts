@@ -30,6 +30,7 @@ const state = (placements: Placement[], channels: Cut[] = []): BoardState => ({
   stacking_lip: true,
   clearance: 1,
   padding: 0,
+  margin_mm: 5,
 });
 
 const channel: Cut = {

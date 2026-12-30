@@ -97,7 +97,9 @@ while a photo is still on the workbench.
    with the defaults and opens the bin view on the result.
 4. **Bin & 3D** — the bin view opens on the new tool with its bin already built. On the left
    a collapsible **Bin settings** drawer holds the parameters: the **Tools** list, then the
-   groups **Dimensions** (height units as a slider beside its field, grid readout), **Cutout**
+   groups **Dimensions** (height units and outer margin as sliders beside their fields, grid
+   readout; the outer margin is the dotted keep-out — default 5 mm, 1–20 mm in 0.5 mm steps,
+   and the summary names it), **Cutout**
    (depth, top chamfer, clearance and padding as sliders beside their fields, each with a `?`
    tip on hover or focus), **Base** (stacking lip and magnets as switches),
    **Board** (placed tools, `+ <name>`, Fit grid, New bin, Snap) and **Tool** (thickness profile
@@ -163,6 +165,8 @@ nix run .#demo-seed -- http://127.0.0.1:8787
 In the UI select the tool, then in the **Bin** panel:
 
 - **Height units** (default 4 = 28 mm wall top)
+- **Outer margin (mm)** (default 5; the wall/lip rule is the floor — nothing is cut closer to
+  the bin edge than this)
 - **Cutout depth (mm)** (default 20)
 - **Top chamfer (mm)** (default 0 = no bevel; 0.5–2 mm is a real bevel)
 - **stacking lip**, **magnets** checkboxes (both on by default)
@@ -170,8 +174,10 @@ In the UI select the tool, then in the **Bin** panel:
 The **Bin & 3D** view is split in two: the **2D layout plane** on the left and the **3D
 view** on the right.
 
-- The 2D plane draws the bin's grid at its pitch, the dashed interior **keep-out** the API's
-  inset leaves, and one pocket outline per placed tool. Each tool carries a centre grip, a
+- The 2D plane draws the bin's grid at its pitch, the dashed interior **keep-out** the outer
+  margin leaves (5 mm by default; the wall/lip rule is its floor), and one pocket outline per
+  placed tool. Raising the **Outer margin** slider moves the keep-out at once and pulls every
+  placed tool and channel inside it, then rebuilds the bin; the margin is stored with the bin. Each tool carries a centre grip, a
   round **turn** handle and a red **remove** handle on its own right edge. **Drag** an
   outline to move it; the placement is clamped inside the keep-out. **Drag** the turn handle
   to turn the tool to any angle: it snaps to 0/90/180/270 degrees within 2 degrees of one

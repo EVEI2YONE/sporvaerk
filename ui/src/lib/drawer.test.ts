@@ -3,6 +3,7 @@ import {
   CHAMFER_RANGE,
   CLEARANCE_RANGE,
   HEIGHT_UNITS_RANGE,
+  MARGIN_RANGE,
   PADDING_RANGE,
   PARAM_HINTS,
   baseSummary,
@@ -20,12 +21,26 @@ describe('dimensions summary', () => {
     expect(dimensionsSummary(4, { x: 2, y: 5 }, true)).toBe('4 u · 2×5 · 84 × 210 mm');
   });
 
+  it('names the outer margin when the bin has one', () => {
+    expect(dimensionsSummary(4, { x: 2, y: 5 }, true, 5)).toBe(
+      '4 u · margin 5 mm · 2×5 · 84 × 210 mm',
+    );
+    expect(dimensionsSummary(4, { x: 2, y: 5 }, true, 0)).toBe('4 u · 2×5 · 84 × 210 mm');
+  });
+
   it('says the grid is not fitted yet', () => {
     expect(dimensionsSummary(4, null, true)).toBe('4 u · grid fits on generate');
   });
 
   it('says there is no tool', () => {
     expect(dimensionsSummary(4, null, false)).toBe('no tool');
+  });
+});
+
+describe('outer margin', () => {
+  it('is 1 to 20 mm in half-millimetre steps, with a tip', () => {
+    expect(MARGIN_RANGE).toEqual({ min: 1, max: 20, step: 0.5 });
+    expect(PARAM_HINTS.margin.length).toBeGreaterThan(20);
   });
 });
 
@@ -128,6 +143,7 @@ describe('parameter hints', () => {
       'chamfer',
       'clearance',
       'padding',
+      'margin',
       'lip',
       'magnets',
       'turn',

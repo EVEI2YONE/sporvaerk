@@ -67,6 +67,7 @@ export function sameBoardState(a: BoardState, b: BoardState): boolean {
   if (a.cutout_depth !== b.cutout_depth || a.cutout_chamfer !== b.cutout_chamfer) return false;
   if (a.magnets !== b.magnets || a.stacking_lip !== b.stacking_lip) return false;
   if (a.clearance !== b.clearance || a.padding !== b.padding) return false;
+  if (a.margin_mm !== b.margin_mm) return false;
   return sameCuts(a.placements, b.placements) && sameChannels(a.channels, b.channels);
 }
 

@@ -73,6 +73,8 @@ export interface BinOptions {
   cutout_chamfer?: number;
   /** Material kept between pockets and to the wall, mm (0 when omitted). */
   padding?: number;
+  /** The bin's outer margin, mm: nothing is cut closer to the edge than this. */
+  margin_mm?: number;
   /** Bin-level finger channels (bin-layout millimetres): each centre is clamped by the API. */
   channels?: Cut[];
 }
@@ -312,6 +314,7 @@ export interface BinSaveBody {
   clearance: number;
   cutout_chamfer: number;
   padding: number;
+  margin_mm: number;
   placements: Placement[];
   channels?: Cut[];
 }

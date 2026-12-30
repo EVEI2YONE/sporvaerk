@@ -134,6 +134,9 @@ pub struct BinDraft {
     /// Material kept between pockets and to the wall, mm (0 for a row stored before it).
     #[serde(default)]
     pub padding: f64,
+    /// The bin's outer margin, mm (5 for a row stored before it).
+    #[serde(default = "default_margin")]
+    pub margin_mm: f64,
     pub placements: Vec<StoredPlacement>,
     /// Bin-level finger channels (a scoop that spans several pockets), a JSON Cut array.
     #[serde(default)]
@@ -156,6 +159,9 @@ pub struct Bin {
     /// Material kept between pockets and to the wall, mm (0 for a row stored before it).
     #[serde(default)]
     pub padding: f64,
+    /// The bin's outer margin, mm (5 for a row stored before it).
+    #[serde(default = "default_margin")]
+    pub margin_mm: f64,
     pub placements: Vec<StoredPlacement>,
     /// Bin-level finger channels, a JSON Cut array.
     #[serde(default)]
@@ -276,7 +282,16 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE bins ADD COLUMN padding REAL NOT NULL DEFAULT 0;
     ",
+    // 13 -> 14: a stored bin keeps its outer margin (space kept clear at the wall, mm).
+    "
+    ALTER TABLE bins ADD COLUMN margin_mm REAL NOT NULL DEFAULT 5;
+    ",
 ];
+
+/// The outer margin a row stored before the column reads, mm: the core default.
+fn default_margin() -> f64 {
+    5.0
+}
 
 /// The column list every tool read shares.
 const TOOL_COLUMNS: &str = "id, name, thickness_mm, outline, profile_axis_deg, profile_step_mm, smoothed, smooth_level, finger_holes";
@@ -826,12 +841,13 @@ impl Store {
             channels,
             created_at: row.get(12)?,
             padding: row.get(13)?,
+            margin_mm: row.get(14)?,
         })
     }
 
     const BIN_COLUMNS: &'static str = "id, name, grid_x, grid_y, height_units, magnets, \
         stacking_lip, cutout_depth, clearance, cutout_chamfer, placements, channels, created_at, \
-        padding";
+        padding, margin_mm";
 
     /// Store a new bin from its draft; its placements keep the order given.
     pub fn create_bin(&mut self, draft: &BinDraft) -> Result<Bin, StoreError> {
@@ -839,8 +855,8 @@ impl Store {
         let channels = serde_json::to_string(&draft.channels).unwrap_or_else(|_| "[]".into());
         self.conn.execute(
             "INSERT INTO bins (name, grid_x, grid_y, height_units, magnets, stacking_lip, \
-             cutout_depth, clearance, cutout_chamfer, placements, channels, padding) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+             cutout_depth, clearance, cutout_chamfer, placements, channels, padding, margin_mm) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             rusqlite::params![
                 draft.name,
                 draft.grid_x,
@@ -853,7 +869,8 @@ impl Store {
                 draft.cutout_chamfer,
                 placements,
                 channels,
-                draft.padding
+                draft.padding,
+                draft.margin_mm
             ],
         )?;
         let id = self.conn.last_insert_rowid();
@@ -896,8 +913,8 @@ impl Store {
         let n = self.conn.execute(
             "UPDATE bins SET name = ?1, grid_x = ?2, grid_y = ?3, height_units = ?4, \
              magnets = ?5, stacking_lip = ?6, cutout_depth = ?7, clearance = ?8, \
-             cutout_chamfer = ?9, placements = ?10, channels = ?11, padding = ?12 \
-             WHERE id = ?13",
+             cutout_chamfer = ?9, placements = ?10, channels = ?11, padding = ?12, \
+             margin_mm = ?13 WHERE id = ?14",
             rusqlite::params![
                 draft.name,
                 draft.grid_x,
@@ -911,6 +928,7 @@ impl Store {
                 placements,
                 channels,
                 draft.padding,
+                draft.margin_mm,
                 id
             ],
         )?;
@@ -1323,7 +1341,8 @@ mod tests {
                     "ALTER TABLE tools DROP COLUMN deleted_at; \
                      ALTER TABLE traces DROP COLUMN aligned_deg; \
                      ALTER TABLE bins DROP COLUMN channels; \
-                     ALTER TABLE bins DROP COLUMN padding; PRAGMA user_version = 9;",
+                     ALTER TABLE bins DROP COLUMN padding; \
+                     ALTER TABLE bins DROP COLUMN margin_mm; PRAGMA user_version = 9;",
                 )
                 .unwrap();
         }
@@ -1505,6 +1524,7 @@ mod tests {
             clearance: 1.0,
             cutout_chamfer: 0.0,
             padding: 0.0,
+            margin_mm: 5.0,
             placements,
             channels: Vec::new(),
         }
@@ -1590,6 +1610,37 @@ mod tests {
             store.get_bin(one.id),
             Err(StoreError::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn a_stored_bin_keeps_its_outer_margin() {
+        let mut store = Store::open_in_memory().unwrap();
+        let a = store.create_tool("a", None, &[], &[]).unwrap().id;
+        let wide = store
+            .create_bin(&BinDraft {
+                margin_mm: 8.0,
+                ..draft(vec![place(a, 63.0, 84.0, 0.0)])
+            })
+            .unwrap();
+        assert_eq!(wide.margin_mm, 8.0);
+        assert_eq!(store.get_bin(wide.id).unwrap().margin_mm, 8.0);
+        let replaced = store
+            .replace_bin(
+                wide.id,
+                &BinDraft {
+                    margin_mm: 3.0,
+                    ..draft(vec![place(a, 63.0, 84.0, 0.0)])
+                },
+            )
+            .unwrap();
+        assert_eq!(replaced.margin_mm, 3.0);
+        assert_eq!(store.list_bins(None).unwrap()[0].margin_mm, 3.0);
+        // a row written before the column reads the default 5
+        store
+            .conn
+            .execute("UPDATE bins SET margin_mm = 5 WHERE id = ?1", [wide.id])
+            .unwrap();
+        assert_eq!(store.get_bin(wide.id).unwrap().margin_mm, 5.0);
     }
 
     /// Number of statements SQLite prepared on this test's connection; `trace_v2` reports

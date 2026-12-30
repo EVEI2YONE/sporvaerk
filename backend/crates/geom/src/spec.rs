@@ -21,6 +21,11 @@ pub struct BinSpec {
     pub stacking_lip: bool,
     #[serde(default = "default_wall")]
     pub wall_thickness: f64,
+    /// The bin's outer margin, mm: the distance kept clear between the bin's edge and
+    /// anything cut into it. The interior inset is the wall/lip rule or this, whichever is
+    /// larger (0 keeps the wall/lip rule alone).
+    #[serde(default)]
+    pub margin_mm: f64,
     #[serde(default = "default_cutout_depth")]
     pub cutout_depth: f64,
     /// The top-edge chamfer width in millimetres (0 = no bevel), clamped per feature to
@@ -61,6 +66,7 @@ impl Default for BinSpec {
             magnet_depth: 2.4,
             stacking_lip: true,
             wall_thickness: 1.6,
+            margin_mm: 0.0,
             cutout_depth: 20.0,
             cutout_chamfer: 0.0,
             channels: Vec::new(),

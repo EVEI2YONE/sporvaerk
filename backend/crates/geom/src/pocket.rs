@@ -17,7 +17,8 @@ pub fn bin_interior_inset(wall_thickness: f64, stacking_lip: bool) -> f64 {
 pub fn interior_rect(spec: &BinSpec) -> CrossSection {
     let outer_w = spec.grid_x * crate::shell::GF_GRID - 0.5;
     let outer_h = spec.grid_y * crate::shell::GF_GRID - 0.5;
-    let inset = bin_interior_inset(spec.wall_thickness, spec.stacking_lip);
+    let inset =
+        sporvaerk_core::interior_inset(spec.wall_thickness, spec.stacking_lip, spec.margin_mm);
     let hw = outer_w / 2.0 - inset;
     let hh = outer_h / 2.0 - inset;
     CrossSection::from_polygon_with_fill_rule(

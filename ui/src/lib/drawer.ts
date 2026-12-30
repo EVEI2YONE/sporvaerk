@@ -15,6 +15,8 @@ export const PARAM_HINTS = {
     'Space added around every tool outline so the tool drops in and lifts out. A larger gap needs a larger grid.',
   padding:
     'Material kept between pockets and to the wall. A fit adds it to the grid; the channel keep-out uses it too.',
+  margin:
+    'Space kept clear between the bin edge and anything cut into it. Pockets, channels and holes stop at this line.',
   lip: 'The rim that lets a bin stack on another.',
   magnets: 'Magnet pockets in the base, one per grid cell.',
   turn: 'Turns the tool outline about its centre. Positive turns clockwise on screen.',
@@ -32,6 +34,9 @@ export const CHAMFER_RANGE = { min: 0, max: 5, step: 0.25 } as const;
 /** Padding slider: material kept around the pockets, 0 to 10 mm in 0.5 mm steps (the
  *  legacy sidebar's range). */
 export const PADDING_RANGE = { min: 0, max: 10, step: 0.5 } as const;
+
+/** Outer margin slider: the space kept clear at the wall, 1 to 20 mm in 0.5 mm steps. */
+export const MARGIN_RANGE = { min: 1, max: 20, step: 0.5 } as const;
 
 /** Turn slider: the outline's turn about its centre, -45 to 45 degrees in 0.1 degree steps. */
 export const TURN_RANGE = { min: -45, max: 45, step: 0.1 } as const;
@@ -61,14 +66,21 @@ function mm(v: number): string {
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }
 
-/** Dimensions section summary: height units and the grid with its millimetre size. */
-export function dimensionsSummary(heightUnits: number, grid: Grid | null, hasTool: boolean): string {
+/** Dimensions section summary: height units, the outer margin and the grid with its
+ *  millimetre size. */
+export function dimensionsSummary(
+  heightUnits: number,
+  grid: Grid | null,
+  hasTool: boolean,
+  margin = 0,
+): string {
   if (!hasTool) return 'no tool';
   const h = Number.isFinite(heightUnits) ? `${mm(heightUnits)} u` : 'height ?';
-  if (!grid) return `${h} · grid fits on generate`;
+  const m = Number.isFinite(margin) && margin > 0 ? `margin ${mm(margin)} mm · ` : '';
+  if (!grid) return `${h} · ${m}grid fits on generate`;
   const w = grid.x * GRID_PITCH_MM;
   const d = grid.y * GRID_PITCH_MM;
-  return `${h} · ${grid.x}×${grid.y} · ${mm(w)} × ${mm(d)} mm`;
+  return `${h} · ${m}${grid.x}×${grid.y} · ${mm(w)} × ${mm(d)} mm`;
 }
 
 /** Cutout section summary: depth, clearance, the top chamfer and any padding. */

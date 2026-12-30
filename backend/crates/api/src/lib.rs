@@ -10,7 +10,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use sporvaerk_core::{
-    Point, auto_size, bin_interior_inset, effective_depth_override, grid_fits, station_depth,
+    DEFAULT_MARGIN_MM, Point, auto_size, effective_depth_override, grid_fits, interior_inset,
+    station_depth,
 };
 use sporvaerk_geom::{
     BinSpec, NestTool, Pocket, ToolPocket, ToolProfile, build_bin, nest_placed_tools,
@@ -559,6 +560,8 @@ async fn bin_for_tool(
             "tool {id} has no outline to build a bin from"
         )));
     }
+    let margin_mm = opts.margin_mm.unwrap_or(DEFAULT_MARGIN_MM);
+    check_margin(margin_mm)?;
     let mut spec = BinSpec {
         grid_x: opts.grid_x.unwrap_or(1.0).max(1.0),
         grid_y: opts.grid_y.unwrap_or(1.0).max(1.0),
@@ -567,12 +570,13 @@ async fn bin_for_tool(
         stacking_lip: opts.stacking_lip.unwrap_or(true),
         cutout_depth: opts.cutout_depth.unwrap_or(20.0),
         cutout_chamfer: opts.cutout_chamfer.unwrap_or(0.0),
+        margin_mm,
         ..BinSpec::default()
     };
 
     // auto-size from the outline's bounding box
     let clearance = opts.clearance.unwrap_or(1.0);
-    let inset = bin_interior_inset(spec.wall_thickness, spec.stacking_lip);
+    let inset = interior_inset(spec.wall_thickness, spec.stacking_lip, spec.margin_mm);
     let auto = opts.grid_x.is_none() || opts.grid_y.is_none();
     if auto {
         let (min_x, max_x, min_y, max_y) = outline_bounds(&tool.outline);
@@ -695,6 +699,9 @@ pub struct BinForToolQuery {
     pub clearance: Option<f64>,
     /// Material kept between pockets and to the wall, mm. Defaults to 0.
     pub padding: Option<f64>,
+    /// The bin's outer margin, mm: nothing is cut closer to the edge than this. Defaults to
+    /// `DEFAULT_MARGIN_MM`.
+    pub margin_mm: Option<f64>,
     /// The top-edge chamfer width in millimetres (0 = no bevel). Defaults to 0.
     pub cutout_chamfer: Option<f64>,
 }
@@ -721,6 +728,10 @@ pub struct NestRequest {
     /// The top-edge chamfer width in millimetres (0 = no bevel). Defaults to 0.
     #[serde(default)]
     pub cutout_chamfer: f64,
+    /// The bin's outer margin, mm: nothing is cut closer to the edge than this. Defaults to
+    /// `DEFAULT_MARGIN_MM`.
+    #[serde(default = "default_margin")]
+    pub margin_mm: f64,
     /// Bin-level finger channels, in bin-layout millimetres. Each centre is clamped into
     /// the wall keep-out (inset + clearance + padding) before it is cut.
     #[serde(default)]
@@ -762,6 +773,10 @@ pub struct LayoutRequest {
     pub padding: f64,
     #[serde(default)]
     pub cutout_chamfer: f64,
+    /// The bin's outer margin, mm: nothing is cut closer to the edge than this. Defaults to
+    /// `DEFAULT_MARGIN_MM`.
+    #[serde(default = "default_margin")]
+    pub margin_mm: f64,
     /// Bin-level finger channels, in bin-layout millimetres; each centre is clamped into
     /// the wall keep-out before it is cut.
     #[serde(default)]
@@ -776,6 +791,46 @@ fn default_height_units() -> f64 {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_margin() -> f64 {
+    DEFAULT_MARGIN_MM
+}
+
+/// Refuse an outer margin that is negative or not finite: the margin is space kept clear at
+/// the wall, so it cannot be a debt.
+fn check_margin(margin_mm: f64) -> Result<(), ApiError> {
+    if !margin_mm.is_finite() || margin_mm < 0.0 {
+        return Err(ApiError::Conflict(format!(
+            "margin_mm must be zero or more, got {margin_mm}"
+        )));
+    }
+    Ok(())
+}
+
+/// Shift a placement's centre so its pocket's bounding box stays inside the bin interior:
+/// `[inset, extent - inset]` on each axis. A pocket larger than the interior is centred on it.
+fn clamp_into_interior(pocket: &Pocket, grid_x: f64, grid_y: f64, inset: f64) -> (f64, f64) {
+    let (mut min_x, mut min_y) = (f64::INFINITY, f64::INFINITY);
+    let (mut max_x, mut max_y) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for pt in &pocket.points {
+        min_x = min_x.min(pt.x);
+        min_y = min_y.min(pt.y);
+        max_x = max_x.max(pt.x);
+        max_y = max_y.max(pt.y);
+    }
+    let axis = |lo: f64, hi: f64, min: f64, max: f64| -> f64 {
+        let (lo, hi) = (lo + inset, hi - inset);
+        if lo - min <= hi - max {
+            0.0_f64.max(lo - min).min(hi - max)
+        } else {
+            ((lo + hi) - (min + max)) / 2.0
+        }
+    };
+    (
+        axis(0.0, grid_x * sporvaerk_core::GRID_MM, min_x, max_x),
+        axis(0.0, grid_y * sporvaerk_core::GRID_MM, min_y, max_y),
+    )
 }
 
 /// Nest several stored tools into one bin as small as the auto-size rule allows and return
@@ -808,8 +863,9 @@ async fn nest_bin(
     let clearance = body.clearance.unwrap_or(1.0);
     let cutout_depth = body.cutout_depth.unwrap_or(20.0);
     check_padding(body.padding)?;
-    // the inset rule: the wall, or the stacking lip's 2.6 mm reach when the bin has one
-    let inset = sporvaerk_core::bin_interior_inset(1.6, body.stacking_lip);
+    check_margin(body.margin_mm)?;
+    // the inset rule: the wall/lip rule, or the outer margin when that is larger
+    let inset = interior_inset(1.6, body.stacking_lip, body.margin_mm);
 
     // per-tool profile stations, kept alive for the borrow into NestTool
     let profiles: Vec<Vec<sporvaerk_core::ThicknessStation>> = tools
@@ -901,6 +957,7 @@ async fn nest_bin(
         stacking_lip: body.stacking_lip,
         cutout_depth,
         cutout_chamfer: body.cutout_chamfer,
+        margin_mm: body.margin_mm,
         channels,
         ..BinSpec::default()
     };
@@ -1089,9 +1146,21 @@ async fn layout_bin(
         Ok(pockets)
     };
 
-    let inset = bin_interior_inset(1.6, body.stacking_lip);
+    check_margin(body.margin_mm)?;
+    let inset = interior_inset(1.6, body.stacking_lip, body.margin_mm);
     let (grid_x, grid_y, pockets) = match named_grid {
-        Some((gx, gy)) => (gx, gy, build(&resolved)?),
+        Some((gx, gy)) => {
+            // the margin is a limit: pull every pocket's bounding box inside the interior of
+            // the named grid (a pocket larger than the interior is centred on it)
+            let first = build(&resolved)?;
+            for (r, pocket) in resolved.iter_mut().zip(first.iter()) {
+                let (dx, dy) = clamp_into_interior(pocket, gx, gy, inset);
+                r.1 += dx;
+                r.2 += dy;
+            }
+            let pockets = build(&resolved)?;
+            (gx, gy, pockets)
+        }
         None => {
             // Fit the grid to the placed pockets with the same rule the nest route uses
             // (auto_size over the pocket bounds, with the interior inset and the padding).
@@ -1150,6 +1219,7 @@ async fn layout_bin(
         stacking_lip: body.stacking_lip,
         cutout_depth,
         cutout_chamfer: body.cutout_chamfer,
+        margin_mm: body.margin_mm,
         channels,
         ..BinSpec::default()
     };
@@ -1223,6 +1293,10 @@ pub struct BinBody {
     pub padding: f64,
     #[serde(default)]
     pub cutout_chamfer: f64,
+    /// The bin's outer margin, mm: nothing is cut closer to the edge than this. Defaults to
+    /// `DEFAULT_MARGIN_MM`.
+    #[serde(default = "default_margin")]
+    pub margin_mm: f64,
     /// Bin-level finger channels, in bin-layout millimetres; each centre is clamped into
     /// the wall keep-out before it is cut.
     #[serde(default)]
@@ -1252,6 +1326,7 @@ fn bin_draft(body: &BinBody) -> Result<BinDraft, ApiError> {
         )));
     }
     check_padding(body.padding)?;
+    check_margin(body.margin_mm)?;
     if body.placements.is_empty() {
         return Err(ApiError::Conflict("placements must not be empty".into()));
     }
@@ -1281,6 +1356,7 @@ fn bin_draft(body: &BinBody) -> Result<BinDraft, ApiError> {
         clearance: body.clearance.unwrap_or(1.0),
         cutout_chamfer: body.cutout_chamfer,
         padding: body.padding,
+        margin_mm: body.margin_mm,
         placements,
         channels: body.channels.clone(),
     })
@@ -2528,6 +2604,7 @@ mod tests {
     async fn a_layout_fit_takes_the_padding() {
         let app = app();
         // a 70 x 20 tool fits a 2x1 grid at padding 0; 5 mm of padding on each side needs 3x1
+        // (margin_mm 0 keeps the outer margin out of the measurement: the wall/lip rule only)
         let a = create_outlined(&app, "a", 70.0, 20.0).await;
         for (padding, want) in [(0.0, "2x1"), (5.0, "3x1")] {
             let res = app
@@ -2538,6 +2615,7 @@ mod tests {
                         .body(Body::from(
                             serde_json::json!({
                                 "padding": padding,
+                                "margin_mm": 0.0,
                                 "placements": [{"tool_id": a, "x_mm": 0.0, "y_mm": 0.0, "rotation_deg": 0.0}]
                             })
                             .to_string(),
@@ -2688,20 +2766,29 @@ mod tests {
     async fn a_bin_answer_reports_the_inset_its_cut_kept() {
         let app = app();
         let a = create_outlined(&app, "a", 40.0, 20.0).await;
-        // the layout route reports the inset it actually used: the lip's reach when it has one
-        for (lip, want) in [(true, "2.6000"), (false, "1.6000")] {
+        // the layout route reports the inset it actually used: the default outer margin (5 mm)
+        // when no margin is named, the wall/lip rule when the margin is 0, the margin itself
+        // when it is larger than the rule
+        for (lip, margin, want) in [
+            (true, None, "5.0000"),
+            (false, None, "5.0000"),
+            (true, Some(0.0), "2.6000"),
+            (false, Some(0.0), "1.6000"),
+            (false, Some(8.0), "8.0000"),
+        ] {
+            let mut body = serde_json::json!({
+                "grid_x": 2.0, "grid_y": 1.0, "stacking_lip": lip,
+                "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}]
+            });
+            if let Some(m) = margin {
+                body["margin_mm"] = serde_json::json!(m);
+            }
             let res = app
                 .clone()
                 .oneshot(
                     Request::post("/api/bins/layout")
                         .header("content-type", "application/json")
-                        .body(Body::from(
-                            serde_json::json!({
-                                "grid_x": 2.0, "grid_y": 1.0, "stacking_lip": lip,
-                                "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}]
-                            })
-                            .to_string(),
-                        ))
+                        .body(Body::from(body.to_string()))
                         .unwrap(),
                 )
                 .await
@@ -2714,11 +2801,16 @@ mod tests {
                     .to_str()
                     .unwrap(),
                 want,
-                "stacking_lip {lip}"
+                "stacking_lip {lip} margin {margin:?}"
             );
         }
         // and the single-tool route reports the same number
-        for (query, want) in [("", "2.6000"), ("?stacking_lip=false", "1.6000")] {
+        for (query, want) in [
+            ("", "5.0000"),
+            ("?margin_mm=0", "2.6000"),
+            ("?stacking_lip=false&margin_mm=0", "1.6000"),
+            ("?margin_mm=7.5", "7.5000"),
+        ] {
             let res = app
                 .clone()
                 .oneshot(
@@ -2739,6 +2831,146 @@ mod tests {
                 "bin_for_tool {query}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_placement_outside_the_margin_is_pulled_in() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        // a 42 x 22 pocket (outline 40 x 20, clearance 1) sent at x = 2 in a 2 x 1 bin: the
+        // default 5 mm margin pulls its centre to 5 + 21 = 26, and the bin is watertight
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/layout")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "grid_x": 2.0, "grid_y": 1.0, "stacking_lip": false,
+                            "placements": [{"tool_id": a, "x_mm": 2.0, "y_mm": 21.0, "rotation_deg": 0.0}]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-placements")
+                .expect("x-sporvaerk-placements")
+                .to_str()
+                .unwrap(),
+            format!("{a}:26.0000:21.0000:0"),
+            "the pocket is pulled 5 mm off the wall"
+        );
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-watertight")
+                .expect("x-sporvaerk-watertight")
+                .to_str()
+                .unwrap(),
+            "true"
+        );
+        // with margin_mm 0 the wall rule (1.6 mm) is the limit: the centre moves to 1.6 + 21
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/layout")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "grid_x": 2.0, "grid_y": 1.0, "stacking_lip": false, "margin_mm": 0.0,
+                            "placements": [{"tool_id": a, "x_mm": 2.0, "y_mm": 21.0, "rotation_deg": 0.0}]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-placements")
+                .expect("x-sporvaerk-placements")
+                .to_str()
+                .unwrap(),
+            format!("{a}:22.6000:21.0000:0"),
+            "margin 0 keeps the wall rule"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_negative_margin_is_refused() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        let layout = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/layout")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "grid_x": 2.0, "grid_y": 1.0, "margin_mm": -1.0,
+                            "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(layout.status(), StatusCode::CONFLICT, "layout margin -1");
+        let nest = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/nest")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({"tool_ids": [a], "margin_mm": -1.0}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(nest.status(), StatusCode::CONFLICT, "nest margin -1");
+        let single = app
+            .clone()
+            .oneshot(
+                Request::post(format!("/api/tools/{a}/bin?margin_mm=-1"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            single.status(),
+            StatusCode::CONFLICT,
+            "bin_for_tool margin -1"
+        );
+        let stored = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "grid_x": 2.0, "grid_y": 1.0, "margin_mm": -1.0,
+                            "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            stored.status(),
+            StatusCode::CONFLICT,
+            "stored bin margin -1"
+        );
     }
 
     #[tokio::test]

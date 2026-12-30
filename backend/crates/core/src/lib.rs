@@ -168,6 +168,16 @@ pub fn bin_interior_inset(wall_thickness: f64, stacking_lip: bool) -> f64 {
     wall_thickness.max(if stacking_lip { LIP_INSET_MM } else { 0.0 })
 }
 
+/// The default outer margin: the distance a bin keeps clear between its edge and anything cut
+/// into it, millimetres.
+pub const DEFAULT_MARGIN_MM: f64 = 5.0;
+
+/// The inset every cut keeps: the structural wall/lip rule, or the caller's outer margin when
+/// that is larger. Nothing is cut closer to the bin's edge than this.
+pub fn interior_inset(wall_thickness: f64, stacking_lip: bool, margin_mm: f64) -> f64 {
+    bin_interior_inset(wall_thickness, stacking_lip).max(margin_mm)
+}
+
 /// Largest grid a bin may have, in units per axis, and in cells in total.
 pub const MAX_BIN_GRID_UNITS: f64 = 25.0;
 pub const MAX_BIN_GRID_CELLS: i64 = 100;
@@ -294,6 +304,19 @@ mod tests {
     #[test]
     fn the_depth_rule_never_claims_a_tool_thicker_than_it_is() {
         assert_eq!(depth_at(40.0, 33.0), 33.0);
+    }
+
+    #[test]
+    fn the_outer_margin_raises_the_interior_inset() {
+        // the wall/lip rule is the floor
+        assert_eq!(interior_inset(1.6, true, 0.0), 2.6);
+        assert_eq!(interior_inset(1.6, false, 0.0), 1.6);
+        // the default margin is the inset when the bin carries one
+        assert_eq!(interior_inset(1.6, true, DEFAULT_MARGIN_MM), 5.0);
+        assert_eq!(interior_inset(1.6, false, DEFAULT_MARGIN_MM), 5.0);
+        // a margin above the rule wins; a margin below it keeps the rule
+        assert_eq!(interior_inset(1.6, false, 8.0), 8.0);
+        assert_eq!(interior_inset(1.6, true, 1.0), 2.6);
     }
 
     #[test]
