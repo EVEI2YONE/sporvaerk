@@ -37,6 +37,7 @@
     clampPlacement,
     parseGrid,
     parseInset,
+    parseInterior,
     parsePlacements,
     type Grid,
   } from '../lib/layout';
@@ -180,6 +181,8 @@
   /** The interior the plane draws and the clamps use: the API's last answered inset, or the
    *  margin the slider now names when that is larger (the wall/lip rule is the API's floor). */
   const insetMm = $derived(Math.max(parseInset(binResult?.inset) ?? 0, Number(margin) || 0));
+  /** The interior the API clipped to (the keep-out drawn and the clip rect), when it reported one. */
+  const interior = $derived(parseInterior(binResult?.interior ?? null));
   const unplaced = $derived(
     tools.filter(
       (t) => t.outline.length >= 3 && !placements.some((p) => p.tool_id === t.id),
@@ -1480,6 +1483,7 @@
                   {placements}
                   tools={toolMap}
                   {insetMm}
+                  {interior}
                   {snapStep}
                   busy={generating}
                   {channels}

@@ -1,5 +1,86 @@
 import { describe, expect, it } from 'vitest';
-import { cutHeight, cutWidth, shapeLabel, sizedByRadius } from './holeShape';
+import { clipToInterior, polygonArea } from './layout';
+import {
+  cutCornerRadius,
+  cutFootprint,
+  cutHeight,
+  cutWidth,
+  shapeLabel,
+  sizedByRadius,
+} from './holeShape';
+
+const ringArea = (pts: Array<{ x: number; y: number }>) => polygonArea(pts);
+const bbox = (pts: Array<{ x: number; y: number }>) => ({
+  w: Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x)),
+  h: Math.max(...pts.map((p) => p.y)) - Math.min(...pts.map((p) => p.y)),
+});
+
+describe('cutFootprint', () => {
+  const at = (shape: 'square' | 'circle' | 'cylinder' | 'rectangle' | 'stadium' | 'rounded_square', extra: object) => ({
+    x: 10,
+    y: 20,
+    radius: 5,
+    shape,
+    rotation: 0,
+    width: null,
+    height: null,
+    corner_radius: null,
+    depth_override: null,
+    ...extra,
+  });
+
+  it('is the sharp rectangle of a square: 2r x 2r, corner radius 0', () => {
+    const cut = at('square', {});
+    expect(cutCornerRadius(cut)).toBe(0);
+    const pts = cutFootprint(cut);
+    expect(pts.length).toBe(4);
+    expect(bbox(pts)).toEqual({ w: 10, h: 10 });
+    expect(ringArea(pts)).toBeCloseTo(100, 9);
+    // centred on the cut's centre
+    expect(Math.min(...pts.map((p) => p.x))).toBeCloseTo(5, 9);
+    expect(Math.min(...pts.map((p) => p.y))).toBeCloseTo(15, 9);
+  });
+
+  it('is a rounded rectangle for a stadium: half the short side', () => {
+    const cut = at('stadium', { width: 40, height: 12 });
+    expect(cutCornerRadius(cut)).toBe(6);
+    const pts = cutFootprint(cut);
+    expect(bbox(pts).w).toBeCloseTo(40, 9);
+    expect(bbox(pts).h).toBeCloseTo(12, 9);
+    // a stadium's area is w*h - (4 - pi) * r^2
+    expect(ringArea(pts)).toBeCloseTo(40 * 12 - (4 - Math.PI) * 36, 0);
+  });
+
+  it('takes 20 % of the short side for a rounded square, clamped to half', () => {
+    expect(cutCornerRadius(at('rounded_square', { width: 20, height: 20 }))).toBe(4);
+    expect(cutCornerRadius(at('rounded_square', { width: 20, height: 20, corner_radius: 50 }))).toBe(10);
+  });
+
+  it('samples a circle at its radius', () => {
+    const pts = cutFootprint(at('circle', {}));
+    expect(pts.length).toBeGreaterThan(16);
+    for (const p of pts) {
+      expect(Math.hypot(p.x - 10, p.y - 20)).toBeCloseTo(5, 9);
+    }
+    expect(ringArea(pts)).toBeCloseTo(Math.PI * 25, 0);
+  });
+
+  it('turns the footprint by the cut rotation', () => {
+    const flat = cutFootprint(at('rectangle', { width: 40, height: 12 }));
+    const turned = cutFootprint(at('rectangle', { width: 40, height: 12, rotation: 90 }));
+    expect(bbox(flat)).toEqual({ w: 40, h: 12 });
+    expect(bbox(turned).w).toBeCloseTo(12, 9);
+    expect(bbox(turned).h).toBeCloseTo(40, 9);
+  });
+
+  it('clipped to the interior keeps only the part the geometry cuts', () => {
+    // a 40 x 12 stadium centred at (10, 20) crosses the left edge of the interior (5.25)
+    const pts = cutFootprint(at('stadium', { width: 40, height: 12 }));
+    const clipped = clipToInterior(pts, { minX: 5.25, minY: 5.25, maxX: 78.75, maxY: 36.75 });
+    expect(polygonArea(clipped)).toBeLessThan(polygonArea(pts));
+    for (const p of clipped) expect(p.x).toBeGreaterThanOrEqual(5.25 - 1e-9);
+  });
+});
 
 describe('sizedByRadius', () => {
   it('is true for a drill, a dish and a square', () => {

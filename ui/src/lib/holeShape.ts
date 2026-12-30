@@ -3,7 +3,7 @@
 // side is absent); a circle, cylinder or square is sized by radius alone. Showing a radius
 // input for a stadium would be a field that changes nothing.
 
-import type { Cut } from './api';
+import type { Cut, Point } from './api';
 
 /** True when a cut's footprint is its radius (nothing to edit beyond it). */
 export function sizedByRadius(shape: Cut['shape']): boolean {
@@ -18,6 +18,72 @@ export function cutWidth(cut: Cut): number {
 /** The height a cut's editor shows: the explicit height, else the radius-based default. */
 export function cutHeight(cut: Cut): number {
   return cut.height && cut.height > 0 ? cut.height : cut.radius * 2;
+}
+
+/** A cut's plan corner radius, mirroring the geometry's rule: a square and a rectangle are
+ *  sharp, a stadium takes half its short side, a rounded square takes its corner radius or
+ *  20 % of the short side, clamped to half. */
+export function cutCornerRadius(cut: Cut): number {
+  const w = cutWidth(cut);
+  const h = cutHeight(cut);
+  const short = Math.min(w, h);
+  switch (cut.shape) {
+    case 'square':
+    case 'rectangle':
+    case 'filleted_rectangle':
+      return 0;
+    case 'stadium':
+      return short / 2;
+    case 'rounded_square':
+      return Math.min(Math.max(cut.corner_radius ?? 0.2 * short, 0), short / 2);
+    default:
+      return 0;
+  }
+}
+
+/** The plan footprint of a cut as a ring in the bin layout frame: a circle sampled for the
+ *  round shapes (circle, cylinder), the rounded rectangle of the extruded shapes (width x
+ *  height, corner radius), turned by the cut's rotation about its centre. */
+export function cutFootprint(cut: Cut): Point[] {
+  const round = cut.shape === 'circle' || cut.shape === 'cylinder';
+  const w = cutWidth(cut);
+  const h = cutHeight(cut);
+  const r = round ? cut.radius : Math.min(cutCornerRadius(cut), Math.min(w, h) / 2);
+  const hw = round ? cut.radius : w / 2;
+  const hh = round ? cut.radius : h / 2;
+  const local: Point[] = [];
+  if (r > 0) {
+    const arc = (cx: number, cy: number, from: number, to: number) => {
+      const steps = 16;
+      for (let k = 0; k <= steps; k++) {
+        const a = from + ((to - from) * k) / steps;
+        local.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+      }
+    };
+    arc(hw - r, -hh + r, -Math.PI / 2, 0);
+    arc(hw - r, hh - r, 0, Math.PI / 2);
+    arc(-hw + r, hh - r, Math.PI / 2, Math.PI);
+    arc(-hw + r, -hh + r, Math.PI, (3 * Math.PI) / 2);
+  } else {
+    local.push(
+      { x: -hw, y: -hh },
+      { x: hw, y: -hh },
+      { x: hw, y: hh },
+      { x: -hw, y: hh },
+    );
+  }
+  const rad = ((cut.rotation ?? 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const ring = local.map((p) => ({
+    x: cut.x + p.x * cos - p.y * sin,
+    y: cut.y + p.x * sin + p.y * cos,
+  }));
+  // consecutive duplicates (an arc's end is the next arc's start) add nothing to a ring
+  return ring.filter((p, i) => {
+    const q = ring[(i + ring.length - 1) % ring.length];
+    return Math.hypot(p.x - q.x, p.y - q.y) > 1e-9;
+  });
 }
 
 /** A short human label for a cut's shape. */

@@ -55,6 +55,8 @@ export interface BinInfo {
   placements: string | null;
   /** The wall/lip inset the pockets must stay inside, mm (raw header). */
   inset: string | null;
+  /** The interior rect the cut was clipped to, in the layout frame: `minX:minY:maxX:maxY`. */
+  interior: string | null;
   /** The deepest pocket the bin's height allows, mm (raw header). */
   maxDepth: string | null;
 }
@@ -168,6 +170,7 @@ function info(res: Response): BinInfo {
     rotations: res.headers.get('x-sporvaerk-rotations'),
     placements: res.headers.get('x-sporvaerk-placements'),
     inset: res.headers.get('x-sporvaerk-inset-mm'),
+    interior: res.headers.get('x-sporvaerk-interior-mm'),
     maxDepth: res.headers.get('x-sporvaerk-max-depth-mm'),
   };
 }

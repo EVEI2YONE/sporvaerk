@@ -14,8 +14,8 @@ use sporvaerk_core::{
     station_depth,
 };
 use sporvaerk_geom::{
-    BinSpec, NestTool, Pocket, ToolPocket, ToolProfile, build_bin, nest_placed_tools,
-    placed_pocket, pocket_for_tool,
+    BinSpec, NestTool, Pocket, ToolPocket, ToolProfile, build_bin, interior_layout_rect,
+    nest_placed_tools, placed_pocket, pocket_for_tool,
 };
 use sporvaerk_store::{Bin, BinDraft, Station, Store, StoreError, StoredPlacement};
 use std::path::{Component, PathBuf};
@@ -647,6 +647,7 @@ async fn bin_for_tool(
             format!("{}x{}", spec.grid_x, spec.grid_y),
         ),
         ("x-sporvaerk-inset-mm", format!("{:.4}", inset)),
+        ("x-sporvaerk-interior-mm", interior_header(&spec)),
         (
             "x-sporvaerk-max-depth-mm",
             format!("{:.4}", sporvaerk_geom::max_pocket_depth(spec.height_units)),
@@ -797,6 +798,13 @@ fn default_margin() -> f64 {
     DEFAULT_MARGIN_MM
 }
 
+/// The interior the answer's cut was clipped to, in the layout frame, as
+/// `min_x:min_y:max_x:max_y` — the rectangle the UI draws as the keep-out and clips to.
+fn interior_header(spec: &BinSpec) -> String {
+    let (min_x, min_y, max_x, max_y) = interior_layout_rect(spec);
+    format!("{min_x:.4}:{min_y:.4}:{max_x:.4}:{max_y:.4}")
+}
+
 /// Refuse an outer margin that is negative or not finite: the margin is space kept clear at
 /// the wall, so it cannot be a debt.
 fn check_margin(margin_mm: f64) -> Result<(), ApiError> {
@@ -810,7 +818,7 @@ fn check_margin(margin_mm: f64) -> Result<(), ApiError> {
 
 /// Shift a placement's centre so its pocket's bounding box stays inside the bin interior:
 /// `[inset, extent - inset]` on each axis. A pocket larger than the interior is centred on it.
-fn clamp_into_interior(pocket: &Pocket, grid_x: f64, grid_y: f64, inset: f64) -> (f64, f64) {
+fn clamp_into_interior(pocket: &Pocket, interior: (f64, f64, f64, f64)) -> (f64, f64) {
     let (mut min_x, mut min_y) = (f64::INFINITY, f64::INFINITY);
     let (mut max_x, mut max_y) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
     for pt in &pocket.points {
@@ -820,16 +828,16 @@ fn clamp_into_interior(pocket: &Pocket, grid_x: f64, grid_y: f64, inset: f64) ->
         max_y = max_y.max(pt.y);
     }
     let axis = |lo: f64, hi: f64, min: f64, max: f64| -> f64 {
-        let (lo, hi) = (lo + inset, hi - inset);
         if lo - min <= hi - max {
             0.0_f64.max(lo - min).min(hi - max)
         } else {
             ((lo + hi) - (min + max)) / 2.0
         }
     };
+    let (lo_x, lo_y, hi_x, hi_y) = interior;
     (
-        axis(0.0, grid_x * sporvaerk_core::GRID_MM, min_x, max_x),
-        axis(0.0, grid_y * sporvaerk_core::GRID_MM, min_y, max_y),
+        axis(lo_x, hi_x, min_x, max_x),
+        axis(lo_y, hi_y, min_y, max_y),
     )
 }
 
@@ -981,6 +989,7 @@ async fn nest_bin(
             format!("{}x{}", layout.grid_x, layout.grid_y),
         ),
         ("x-sporvaerk-rotations", rotations.join(",")),
+        ("x-sporvaerk-interior-mm", interior_header(&spec)),
         (
             "x-sporvaerk-max-depth-mm",
             format!("{:.4}", sporvaerk_geom::max_pocket_depth(body.height_units)),
@@ -1152,9 +1161,16 @@ async fn layout_bin(
         Some((gx, gy)) => {
             // the margin is a limit: pull every pocket's bounding box inside the interior of
             // the named grid (a pocket larger than the interior is centred on it)
+            let interior = interior_layout_rect(&BinSpec {
+                grid_x: gx,
+                grid_y: gy,
+                stacking_lip: body.stacking_lip,
+                margin_mm: body.margin_mm,
+                ..BinSpec::default()
+            });
             let first = build(&resolved)?;
             for (r, pocket) in resolved.iter_mut().zip(first.iter()) {
-                let (dx, dy) = clamp_into_interior(pocket, gx, gy, inset);
+                let (dx, dy) = clamp_into_interior(pocket, interior);
                 r.1 += dx;
                 r.2 += dy;
             }
@@ -1246,6 +1262,7 @@ async fn layout_bin(
         ("x-sporvaerk-rotations", rotations.join(",")),
         ("x-sporvaerk-placements", placed.join(",")),
         ("x-sporvaerk-inset-mm", format!("{:.4}", inset)),
+        ("x-sporvaerk-interior-mm", interior_header(&spec)),
         (
             "x-sporvaerk-max-depth-mm",
             format!("{:.4}", sporvaerk_geom::max_pocket_depth(spec.height_units)),
@@ -2862,7 +2879,7 @@ mod tests {
                 .expect("x-sporvaerk-placements")
                 .to_str()
                 .unwrap(),
-            format!("{a}:26.0000:21.0000:0"),
+            format!("{a}:26.2500:21.0000:0"),
             "the pocket is pulled 5 mm off the wall"
         );
         assert_eq!(
@@ -2897,8 +2914,127 @@ mod tests {
                 .expect("x-sporvaerk-placements")
                 .to_str()
                 .unwrap(),
-            format!("{a}:22.6000:21.0000:0"),
+            format!("{a}:22.8500:21.0000:0"),
             "margin 0 keeps the wall rule"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_bin_answer_reports_the_interior_its_cut_kept() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        // a 2 x 1 bin, lip off, margin 5: the interior is the layout frame inset by 5 + 0.25
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/layout")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "grid_x": 2.0, "grid_y": 1.0, "stacking_lip": false, "margin_mm": 5.0,
+                            "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-interior-mm")
+                .expect("x-sporvaerk-interior-mm")
+                .to_str()
+                .unwrap(),
+            "5.2500:5.2500:78.7500:36.7500",
+            "the layout route reports its clip rect"
+        );
+        // the single-tool route reports the rect of the grid it fitted (2 x 1 at margin 5)
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post(format!("/api/tools/{a}/bin"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-interior-mm")
+                .expect("x-sporvaerk-interior-mm")
+                .to_str()
+                .unwrap(),
+            "5.2500:5.2500:78.7500:36.7500",
+            "the single-tool route reports its clip rect"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pocket_inside_the_reported_interior_is_cut_whole() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        // the answer names the interior; a pocket that sits inside it loses exactly its own
+        // area x depth: 42 x 22 x 20 mm3 for a 40 x 20 outline with clearance 1
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/layout")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "grid_x": 2.0, "grid_y": 1.0, "stacking_lip": false, "margin_mm": 5.0,
+                            "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let with: f64 = res
+            .headers()
+            .get("x-sporvaerk-volume-mm3")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        // the same spec with no pocket, through the generator route
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/generate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "grid_x": 2.0, "grid_y": 1.0, "stacking_lip": false, "margin_mm": 5.0,
+                            "magnets": true, "height_units": 4.0, "cutout_depth": 20.0,
+                            "pockets": []
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let without: f64 = res
+            .headers()
+            .get("x-sporvaerk-volume-mm3")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let removed = without - with;
+        let whole = 42.0 * 22.0 * 20.0;
+        assert!(
+            (removed - whole).abs() < 5.0,
+            "the whole pocket is cut: {removed} vs {whole}"
         );
     }
 

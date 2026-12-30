@@ -250,6 +250,22 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
 }
 
 /// Convert a layout-frame point (origin top-left, y down) to the solid's frame (centred, y up).
+/// The bin interior in the layout frame (millimetres from the bin's top-left, y down): the
+/// rectangle every pocket, channel and finger hole is clipped to. `layout_to_solid` places the
+/// layout origin 0.25 mm outside the solid, so the interior starts 0.25 mm in from each edge.
+pub fn interior_layout_rect(spec: &BinSpec) -> (f64, f64, f64, f64) {
+    let outer_w = spec.grid_x * shell::GF_GRID - 0.5;
+    let outer_h = spec.grid_y * shell::GF_GRID - 0.5;
+    let inset =
+        sporvaerk_core::interior_inset(spec.wall_thickness, spec.stacking_lip, spec.margin_mm);
+    (
+        inset + 0.25,
+        inset + 0.25,
+        outer_w - inset + 0.25,
+        outer_h - inset + 0.25,
+    )
+}
+
 pub fn layout_to_solid(p: Point, outer_w: f64, outer_h: f64) -> Point {
     Point {
         x: p.x - outer_w / 2.0 - 0.25,
@@ -323,6 +339,47 @@ mod tests {
         assert_close(b[4], 20.75, 1e-6, "max y");
         assert_close(b[5], 28.0, 1e-6, "max z");
         assert!(bin.volume() > 0.0);
+    }
+
+    #[test]
+    fn the_interior_rect_in_the_layout_frame_is_the_clip_rect() {
+        // a 2 x 1 bin, wall 1.6, no lip, no margin: the solid is 83.5 x 41.5 centred on the
+        // layout frame, so the interior starts 1.6 + 0.25 in from each layout edge
+        let (lo_x, lo_y, hi_x, hi_y) = interior_layout_rect(&spec_2x1());
+        assert_close(lo_x, 1.85, 1e-9, "min x");
+        assert_close(lo_y, 1.85, 1e-9, "min y");
+        assert_close(hi_x, 82.15, 1e-9, "max x");
+        assert_close(hi_y, 40.15, 1e-9, "max y");
+        // a 5 mm margin pulls it 5 mm further in on every side
+        let m = interior_layout_rect(&BinSpec {
+            margin_mm: 5.0,
+            ..spec_2x1()
+        });
+        assert_close(m.0, 5.25, 1e-9, "margin min x");
+        assert_close(m.1, 5.25, 1e-9, "margin min y");
+        assert_close(m.2, 78.75, 1e-9, "margin max x");
+        assert_close(m.3, 36.75, 1e-9, "margin max y");
+    }
+
+    #[test]
+    fn a_pocket_clipped_at_the_margin_removes_exactly_the_clipped_area() {
+        // a 76 x 30 pocket centred in a 2 x 1 bin, 20 mm deep, at margin 5: the interior spans
+        // x 5.25..78.75 (73.5 mm) and the pocket y 6..36 (30 mm), so the cut removes
+        // 73.5 * 30 * 20 mm3 — the drawn clip and the cut are the same polygon
+        let spec = BinSpec {
+            margin_mm: 5.0,
+            ..spec_2x1()
+        };
+        let pocket = rect_pocket(42.0, 21.0, 76.0, 30.0);
+        let plain = build_bin(&spec, &[]).unwrap();
+        let cut = build_bin(&spec, std::slice::from_ref(&pocket)).unwrap();
+        assert!(cut.is_watertight());
+        assert_close(
+            plain.volume() - cut.volume(),
+            73.5 * 30.0 * 20.0,
+            1.0,
+            "clipped pocket volume",
+        );
     }
 
     #[test]

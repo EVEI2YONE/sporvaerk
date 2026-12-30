@@ -1,4 +1,96 @@
 import { describe, expect, it } from 'vitest';
+
+const interior = { minX: 5.25, minY: 5.25, maxX: 78.75, maxY: 36.75 };
+
+const box = (x0: number, y0: number, x1: number, y1: number) => [
+  { x: x0, y: y0 },
+  { x: x1, y: y0 },
+  { x: x1, y: y1 },
+  { x: x0, y: y1 },
+];
+
+describe('parseInterior', () => {
+  it('reads the four numbers of the x-sporvaerk-interior-mm header', () => {
+    expect(parseInterior('5.2500:5.2500:78.7500:36.7500')).toEqual(interior);
+  });
+
+  it('is null for a missing, short or inverted rect', () => {
+    expect(parseInterior(null)).toBeNull();
+    expect(parseInterior('')).toBeNull();
+    expect(parseInterior('1:2:3')).toBeNull();
+    expect(parseInterior('9:5:8:6')).toBeNull();
+  });
+});
+
+describe('clipToInterior', () => {
+  it('leaves a ring already inside the interior untouched', () => {
+    const r = box(20, 10, 40, 30);
+    expect(clipToInterior(r, interior)).toEqual(r);
+  });
+
+  it('clips the 76 x 30 fixture the geometry test pins to 73.5 x 30 = 2205 mm2', () => {
+    // the same fixture as the geom test: a 76 x 30 pocket centred in a 2 x 1 bin at margin 5
+    const c = clipToInterior(box(4, 6, 80, 36), interior);
+    expect(polygonArea(c)).toBeCloseTo(2205, 6);
+    expect(Math.min(...c.map((p) => p.x))).toBeCloseTo(5.25, 9);
+    expect(Math.max(...c.map((p) => p.x))).toBeCloseTo(78.75, 9);
+    expect(Math.min(...c.map((p) => p.y))).toBeCloseTo(6, 9);
+    expect(Math.max(...c.map((p) => p.y))).toBeCloseTo(36, 9);
+  });
+
+  it('clips a ring crossing the right and bottom edges', () => {
+    const c = clipToInterior(box(70, 30, 90, 50), interior);
+    expect(polygonArea(c)).toBeCloseTo((78.75 - 70) * (36.75 - 30), 6);
+  });
+
+  it('is empty for a ring wholly outside the interior', () => {
+    expect(clipToInterior(box(80, 40, 90, 50), interior)).toEqual([]);
+  });
+
+  it('clips a ring larger than the interior to the interior itself', () => {
+    const c = clipToInterior(box(-10, -10, 100, 100), interior);
+    expect(polygonArea(c)).toBeCloseTo((78.75 - 5.25) * (36.75 - 5.25), 6);
+    for (const p of c) {
+      expect(p.x).toBeGreaterThanOrEqual(5.25 - 1e-9);
+      expect(p.x).toBeLessThanOrEqual(78.75 + 1e-9);
+      expect(p.y).toBeGreaterThanOrEqual(5.25 - 1e-9);
+      expect(p.y).toBeLessThanOrEqual(36.75 + 1e-9);
+    }
+  });
+
+  it('keeps a concave ring concave: the notch is not filled', () => {
+    // an L: 0..40 x 6..10 plus 0..10 x 10..30 (360 mm2); the strip left of 5.25 is 126 mm2
+    const l = [
+      { x: 0, y: 6 },
+      { x: 40, y: 6 },
+      { x: 40, y: 10 },
+      { x: 10, y: 10 },
+      { x: 10, y: 30 },
+      { x: 0, y: 30 },
+    ];
+    const c = clipToInterior(l, interior);
+    expect(polygonArea(c)).toBeCloseTo(360 - 126, 6);
+    for (const p of c) expect(p.x).toBeGreaterThanOrEqual(5.25 - 1e-9);
+  });
+
+  it('never returns a point outside the interior for a many-pointed ring', () => {
+    const star: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < 60; i++) {
+      const a = (i / 60) * Math.PI * 2;
+      const r = i % 2 === 0 ? 45 : 18;
+      star.push({ x: 42 + Math.cos(a) * r, y: 21 + Math.sin(a) * r });
+    }
+    const c = clipToInterior(star, interior);
+    expect(c.length).toBeGreaterThan(3);
+    for (const p of c) {
+      expect(p.x).toBeGreaterThanOrEqual(5.25 - 1e-9);
+      expect(p.x).toBeLessThanOrEqual(78.75 + 1e-9);
+      expect(p.y).toBeGreaterThanOrEqual(5.25 - 1e-9);
+      expect(p.y).toBeLessThanOrEqual(36.75 + 1e-9);
+    }
+    expect(polygonArea(c)).toBeLessThan(polygonArea(star));
+  });
+});
 import {
   GRID_PITCH_MM,
   clampPlacement,
@@ -8,8 +100,11 @@ import {
   gridMm,
   halfExtent,
   normaliseDegrees,
+  clipToInterior,
   outlineCentre,
   parseGrid,
+  parseInterior,
+  polygonArea,
   placedPoints,
   planeCursor,
   planeViewBox,

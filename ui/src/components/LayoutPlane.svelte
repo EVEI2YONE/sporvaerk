@@ -4,6 +4,7 @@
     GRID_PITCH_MM,
     channelHalfExtent,
     clampPlacement,
+    clipToInterior,
     dragPlacement,
     gridMm,
     interiorBounds,
@@ -15,8 +16,10 @@
     snapTurn,
     turnPlacement,
     type Grid,
+    type Interior,
     type PlaneTarget,
   } from '../lib/layout';
+  import { cutFootprint } from '../lib/holeShape';
   import { ringPath } from '../lib/trace';
   import {
     IDENTITY,
@@ -48,6 +51,7 @@
     placements,
     tools,
     insetMm = 0,
+    interior = null,
     snapStep = 0,
     busy = false,
     onplace,
@@ -59,6 +63,9 @@
   }: {
     grid: Grid;
     placements: Placement[];
+    /** The interior rect the API clipped to: the keep-out drawn, and the ring every drawn
+     *  pocket and channel is clipped to. Falls back to the grid shrunk by `insetMm`. */
+    interior?: Interior | null;
     /** Bin-level finger channels, drawn as their footprints on the plane. */
     channels?: Cut[];
     /** The stored tools by id: their outlines feed the drawn pockets. */
@@ -80,7 +87,7 @@
   } = $props();
 
   const { width, height } = $derived(gridMm(grid));
-  const inner = $derived(interiorBounds(grid, insetMm));
+  const inner = $derived(interior ?? interiorBounds(grid, insetMm));
   // The viewBox is the bin in millimetres plus a small margin so handles are reachable; the
   // zoom shows part of that box (see `planeViewBox`).
   const pad = 8;
@@ -163,7 +170,8 @@
     shown.map((p) => {
       const pts = placedPoints(tools.get(p.tool_id) ?? [], p);
       const a = anchors(pts);
-      return { p, pts, c: a.c, rot: a.rot, reset: a.reset, rem: a.rem };
+      // the drawn pocket is the ring the geometry cuts: clipped to the interior keep-out
+      return { p, pts, clip: clipToInterior(pts, inner), c: a.c, rot: a.rot, reset: a.reset, rem: a.rem };
     }),
   );
 
@@ -348,7 +356,8 @@
     channels.map((c, i) => {
       const cut =
         dragChannel && dragChannel.index === i && channelPreview ? channelPreview : c;
-      return { ch: cut, half: channelHalfExtent(cut) };
+      // the channel's footprint ring, clipped to the interior keep-out: the shape the cut makes
+      return { ch: cut, half: channelHalfExtent(cut), ring: clipToInterior(cutFootprint(cut), inner) };
     }),
   );
 
@@ -529,9 +538,9 @@
 
     {#each items as it (it.p.tool_id)}
       <g class="placed" data-testid={`placed-${it.p.tool_id}`}>
-        {#if it.pts.length >= 3}
+        {#if it.clip.length >= 3}
           <path
-            d={ringPath(it.pts)}
+            d={ringPath(it.clip)}
             class={`pocket${dragging?.toolId === it.p.tool_id ? ' dragging' : ''}${
               doomed?.kind === 'tool' && doomed.id === it.p.tool_id ? ' doomed' : ''
             }`}
@@ -620,40 +629,36 @@
     {/each}
 
     <!-- the channels sit above the pockets, so a press on an overlap grabs the channel -->
-    {#each shownChannels as { ch, half }, i (i)}
-      <g
-        class="channel"
-        data-testid={`channel-${i}`}
-        transform={`translate(${ch.x} ${ch.y}) rotate(${ch.rotation ?? 0})`}
-      >
-        <rect
-          x={-half.x}
-          y={-half.y}
-          width={half.x * 2}
-          height={half.y * 2}
-          rx={ch.shape === 'circle' || ch.shape === 'cylinder' ? half.x : 0}
-          class={`channel-rect${dragChannel?.index === i ? ' dragging' : ''}${
-            doomed?.kind === 'channel' && doomed.id === i ? ' doomed' : ''
-          }`}
-          role="button"
-          tabindex="0"
-          aria-label={`Move the channel at ${ch.x.toFixed(1)}, ${ch.y.toFixed(1)} mm`}
-          aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
-          data-plane-role="channel"
-          onpointerdown={(e) => startChannelDrag(e, i)}
-          onpointermove={moveChannelDrag}
-          onpointerup={endChannelDrag}
-          onpointercancel={endChannelDrag}
-          onkeydown={(e) => nudgeChannelKey(e, i)}
-        />
-        <circle
-          cx="0"
-          cy="0"
-          r={1.6 / zoom.scale}
-          class="grip"
-          pointer-events="none"
-          data-testid={`channel-grip-${i}`}
-        />
+    {#each shownChannels as { ch, half, ring }, i (i)}
+      <g class="channel" data-testid={`channel-${i}`}>
+        {#if ring.length >= 3}
+          <path
+            d={ringPath(ring)}
+            class={`channel-rect${dragChannel?.index === i ? ' dragging' : ''}${
+              doomed?.kind === 'channel' && doomed.id === i ? ' doomed' : ''
+            }`}
+            role="button"
+            tabindex="0"
+            aria-label={`Move the channel at ${ch.x.toFixed(1)}, ${ch.y.toFixed(1)} mm`}
+            aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+            data-plane-role="channel"
+            onpointerdown={(e) => startChannelDrag(e, i)}
+            onpointermove={moveChannelDrag}
+            onpointerup={endChannelDrag}
+            onpointercancel={endChannelDrag}
+            onkeydown={(e) => nudgeChannelKey(e, i)}
+          />
+        {/if}
+        <g transform={`translate(${ch.x} ${ch.y}) rotate(${ch.rotation ?? 0})`}>
+          <circle
+            cx="0"
+            cy="0"
+            r={1.6 / zoom.scale}
+            class="grip"
+            pointer-events="none"
+            data-testid={`channel-grip-${i}`}
+          />
+        </g>
       </g>
       <!-- the remove handle: take the channel off the board -->
       <g

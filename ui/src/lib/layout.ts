@@ -126,6 +126,76 @@ export function interiorBounds(grid: Grid, insetMm: number): Interior {
   return { minX: insetMm, minY: insetMm, maxX: width - insetMm, maxY: height - insetMm };
 }
 
+/** The interior the API's answer clipped to, in the layout frame, from its
+ *  `x-sporvaerk-interior-mm` header (`minX:minY:maxX:maxY`); null when absent or malformed. */
+export function parseInterior(raw: string | null | undefined): Interior | null {
+  if (!raw) return null;
+  const parts = raw.split(':').map(Number);
+  if (parts.length !== 4 || parts.some((v) => !Number.isFinite(v))) return null;
+  const [minX, minY, maxX, maxY] = parts;
+  if (maxX <= minX || maxY <= minY) return null;
+  return { minX, minY, maxX, maxY };
+}
+
+function atX(a: Point, b: Point, x: number): Point {
+  if (b.x === a.x) return { x, y: a.y };
+  return { x, y: a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x) };
+}
+
+function atY(a: Point, b: Point, y: number): Point {
+  if (b.y === a.y) return { x: a.x, y };
+  return { x: a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y), y };
+}
+
+/** Clip a ring to the interior rect (Sutherland–Hodgman against the four edges): the polygon
+ *  the geometry cuts. Empty when nothing of the ring is inside; a ring already inside comes
+ *  back untouched (the same points, in order). */
+export function clipToInterior(points: Point[], r: Interior): Point[] {
+  const inside: Array<(p: Point) => boolean> = [
+    (p) => p.x >= r.minX,
+    (p) => p.x <= r.maxX,
+    (p) => p.y >= r.minY,
+    (p) => p.y <= r.maxY,
+  ];
+  const cross: Array<(a: Point, b: Point) => Point> = [
+    (a, b) => atX(a, b, r.minX),
+    (a, b) => atX(a, b, r.maxX),
+    (a, b) => atY(a, b, r.minY),
+    (a, b) => atY(a, b, r.maxY),
+  ];
+  let ring = points;
+  for (let e = 0; e < 4 && ring.length > 0; e++) {
+    const isIn = inside[e];
+    const cut = cross[e];
+    const next: Point[] = [];
+    for (let i = 0; i < ring.length; i++) {
+      const cur = ring[i];
+      const prev = ring[(i + ring.length - 1) % ring.length];
+      const curIn = isIn(cur);
+      const prevIn = isIn(prev);
+      if (curIn) {
+        if (!prevIn) next.push(cut(prev, cur));
+        next.push(cur);
+      } else if (prevIn) {
+        next.push(cut(prev, cur));
+      }
+    }
+    ring = next;
+  }
+  return ring;
+}
+
+/** The area a ring encloses, mm² (shoelace, absolute). */
+export function polygonArea(points: Point[]): number {
+  let s = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    s += a.x * b.y - b.x * a.y;
+  }
+  return Math.abs(s) / 2;
+}
+
 /** Keep a placement inside the area the pockets may occupy: the grid shrunk by the inset
  *  the API reported (0 reproduces the plain board clamp). A tool larger than the interior
  *  is centred on that axis. */

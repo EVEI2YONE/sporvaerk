@@ -175,8 +175,11 @@ The **Bin & 3D** view is split in two: the **2D layout plane** on the left and t
 view** on the right.
 
 - The 2D plane draws the bin's grid at its pitch, the dashed interior **keep-out** the outer
-  margin leaves (5 mm by default; the wall/lip rule is its floor), and one pocket outline per
-  placed tool. Raising the **Outer margin** slider moves the keep-out at once and pulls every
+  margin leaves (5 mm by default; the wall/lip rule is its floor) — drawn from the interior
+  rectangle the API reports, so it is the rect the cut was clipped to — and one pocket outline
+  per placed tool, clipped to that keep-out (a pocket larger than the interior is drawn cut
+  short, as it is cut). A channel is drawn as its footprint ring (a rounded rectangle of its
+  shape and size), clipped to the same rect. Raising the **Outer margin** slider moves the keep-out at once and pulls every
   placed tool and channel inside it, then rebuilds the bin; the margin is stored with the bin. Each tool carries a centre grip, a
   round **turn** handle and a red **remove** handle on its own right edge. **Drag** an
   outline to move it; the placement is clamped inside the keep-out. **Drag** the turn handle
