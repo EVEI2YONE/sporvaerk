@@ -789,7 +789,7 @@ interior keep-out MUST be drawn. A stale answer MUST NOT replace a newer board.
 Every placed tool MUST have a turn handle and a remove handle anchored to that tool's own
 bounding box, so two tools on one board never share a handle. Dragging the turn handle MUST
 turn the tool to any angle, snapping to the nearest quarter turn (0, 90, 180, 270 degrees)
-within 2 degrees of it unless Shift is held, and MUST show the angle in degrees while the drag
+within 2 degrees of it unless Shift or Ctrl is held, and MUST show the angle in degrees while the drag
 runs. A click on the handle MUST turn it a quarter turn.
 
 #### Scenario: Two tools carry two handle pairs
@@ -806,7 +806,7 @@ runs. A click on the handle MUST turn it a quarter turn.
 #### Scenario: A turn snaps inside the 7-degree window
 
 - **WHEN** the dragged turn comes to 89 degrees
-- **THEN** the rotation is 90 degrees; at 83 degrees it stays 83; with Shift held 89 stays 89
+- **THEN** the rotation is 90 degrees; at 83 degrees it stays 83; with Shift held 83 becomes 90
 
 #### Scenario: The turn reads out in degrees while dragging
 
@@ -1879,3 +1879,26 @@ it is posted, and taking the tool off the board MUST free its channels.
 
 - **WHEN** the user removes a tool that has a pinned channel
 - **THEN** the channel stays on the board with its pin cleared
+
+### Requirement: Shift constrains and Ctrl aligns on the plane
+
+Dragging a tool MUST lock the move to its dominant axis while Shift is held, and MUST line the
+tool up with the other objects' notable lines — the other tools' centres, pocket edges and
+handles, the channels' centres and the bin's interior edges and centre — while Ctrl (Cmd) is
+held, snapping within 3 mm and drawing a guide per snapped axis. Turning MUST snap to 15
+degree steps on Shift and to another tool's angle or a quarter turn on Ctrl.
+
+#### Scenario: Shift locks a drag to one axis
+
+- **WHEN** a tool is dragged 20 mm right and 4 mm down with Shift held
+- **THEN** it moves only in x
+
+#### Scenario: Ctrl lines two tools' handles up
+
+- **WHEN** the dragged tool's handle is within 3 mm of another tool's handle's y with Ctrl held
+- **THEN** the drag snaps to that y and a horizontal guide is drawn at it
+
+#### Scenario: A turn snaps to 15 degree steps on Shift
+
+- **WHEN** the user turns a tool with Shift held
+- **THEN** the angle lands on a multiple of 15 degrees

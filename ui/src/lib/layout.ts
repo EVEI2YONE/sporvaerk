@@ -116,6 +116,103 @@ export function cutInToolFrame(cut: Cut, { origin, rotation }: ToolFrame): Cut {
  *  placement differs from the one the ring was cut for by a turn and a shift, so the ring
  *  turns about its own bounding-box centre and then shifts — the rule the geometry places a
  *  pocket by. */
+/** A notable line of an object that can be lined up with another object's line. */
+export interface AlignLine {
+  axis: 'x' | 'y';
+  v: number;
+}
+
+/** The alignment lines of a placed shape: its centre, its bounding box edges and any notable
+ *  points given (a tool's handles — its finger hole centres). */
+export function alignLines(pts: Point[], points: Point[] = []): AlignLine[] {
+  if (pts.length === 0) return [];
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of pts) {
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y);
+    maxY = Math.max(maxY, p.y);
+  }
+  const xs = [minX, (minX + maxX) / 2, maxX, ...points.map((p) => p.x)];
+  const ys = [minY, (minY + maxY) / 2, maxY, ...points.map((p) => p.y)];
+  return [
+    ...xs.map((v) => ({ axis: 'x' as const, v })),
+    ...ys.map((v) => ({ axis: 'y' as const, v })),
+  ];
+}
+
+/** Snap the dragged shape to the nearest line of the other objects on each axis, within tol mm.
+ *  Answers the shift to apply and one guide per snapped axis. */
+export function alignSnap(
+  mine: AlignLine[],
+  targets: AlignLine[],
+  tol: number,
+): { dx: number; dy: number; guides: AlignLine[] } {
+  let dx = 0;
+  let dy = 0;
+  const guides: AlignLine[] = [];
+  for (const axis of ['x', 'y'] as const) {
+    let best = 0;
+    let found = false;
+    let v = 0;
+    for (const m of mine) {
+      if (m.axis !== axis) continue;
+      for (const t of targets) {
+        if (t.axis !== axis) continue;
+        const d = t.v - m.v;
+        if (Math.abs(d) <= tol && (!found || Math.abs(d) < Math.abs(best))) {
+          best = d;
+          found = true;
+          v = t.v;
+        }
+      }
+    }
+    if (found) {
+      if (axis === 'x') dx = best;
+      else dy = best;
+      guides.push({ axis, v });
+    }
+  }
+  return { dx, dy, guides };
+}
+
+/** Snap an angle to the nearest notable angle (the quarter turns plus the given ones) within
+ *  tol degrees. */
+export function snapAngleTo(angle: number, notable: number[], tol = 6): number {
+  let best = Infinity;
+  let out = angle;
+  for (const a of [...notable, 0, 90, 180, 270]) {
+    const d = ((a - angle + 540) % 360) - 180;
+    if (Math.abs(d) <= tol && Math.abs(d) < Math.abs(best)) {
+      best = d;
+      out = normaliseDegrees(a);
+    }
+  }
+  return out;
+}
+
+/** A point of the tool outline in the layout frame: the same transform placedPoints applies. */
+export function placedPoint(pt: Point, outline: Point[], p: Placement): Point {
+  const c = outlineCentre(outline);
+  const rad = (p.rotation_deg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const turned = outline.map((q) => ({
+    x: (q.x - c.x) * cos - (q.y - c.y) * sin,
+    y: (q.x - c.x) * sin + (q.y - c.y) * cos,
+  }));
+  const b = outlineCentre(turned);
+  const dx = pt.x - c.x;
+  const dy = pt.y - c.y;
+  return {
+    x: p.x_mm + dx * cos - dy * sin - b.x,
+    y: p.y_mm + dx * sin + dy * cos - b.y,
+  };
+}
+
 export function ringAt(ring: Point[], from: Placement, to: Placement): Point[] {
   if (ring.length === 0) return ring;
   const dRot = normaliseDegrees(to.rotation_deg - from.rotation_deg);

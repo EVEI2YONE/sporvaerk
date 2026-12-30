@@ -105,11 +105,15 @@ import {
   parseGrid,
   parseInterior,
   polygonArea,
+  alignLines,
+  alignSnap,
+  placedPoint,
   placedPoints,
   planeCursor,
   planeAnchor,
   panPlane,
   pointInRing,
+  snapAngleTo,
   ringAt,
   ringsOverlap,
   translateRing,
@@ -226,6 +230,54 @@ describe('ringsOverlap', () => {
     const b = box(0, 27, 42, 49);
     expect(ringsOverlap(a, b)).toBe(false);
     expect(ringsOverlap(a, translateRing(b, 0, -5))).toBe(true);
+  });
+});
+
+describe('alignLines and alignSnap', () => {
+  it('offers the centre, the edges and any handles', () => {
+    const ls = alignLines(box(0, 0, 40, 20), [{ x: 5, y: 3 }]);
+    expect(ls.filter((l) => l.axis === 'x').map((l) => l.v)).toEqual([0, 20, 40, 5]);
+    expect(ls.filter((l) => l.axis === 'y').map((l) => l.v)).toEqual([0, 10, 20, 3]);
+  });
+
+  it('snaps to the nearest line within the window and guides it', () => {
+    const mine = [
+      { axis: 'y' as const, v: 97 },
+      { axis: 'x' as const, v: 12 },
+    ];
+    const targets = [
+      { axis: 'y' as const, v: 100 },
+      { axis: 'x' as const, v: 40 },
+    ];
+    const s = alignSnap(mine, targets, 3);
+    expect(s.dy).toBe(3);
+    expect(s.dx).toBe(0);
+    expect(s.guides).toEqual([{ axis: 'y', v: 100 }]);
+  });
+
+  it('does not snap beyond the window', () => {
+    const s = alignSnap([{ axis: 'x' as const, v: 0 }], [{ axis: 'x' as const, v: 10 }], 3);
+    expect(s.dx).toBe(0);
+    expect(s.guides).toEqual([]);
+  });
+});
+
+describe('snapAngleTo', () => {
+  it('snaps to a notable angle or a quarter turn within tolerance', () => {
+    expect(snapAngleTo(88, [])).toBe(90);
+    expect(snapAngleTo(43, [45])).toBe(45);
+    expect(snapAngleTo(60, [])).toBe(60);
+  });
+});
+
+describe('placedPoint', () => {
+  it('maps a tool point into the layout frame and turns it with the placement', () => {
+    const outline = box(0, 0, 10, 10);
+    const p: Placement = { tool_id: 1, x_mm: 50, y_mm: 60, rotation_deg: 0 };
+    expect(placedPoint({ x: 2, y: 3 }, outline, p)).toEqual({ x: 47, y: 58 });
+    const r = placedPoint({ x: 7, y: 5 }, outline, { ...p, rotation_deg: 90 });
+    expect(r.x).toBeCloseTo(50, 6);
+    expect(r.y).toBeCloseTo(62, 6);
   });
 });
 
