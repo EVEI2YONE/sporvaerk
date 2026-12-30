@@ -672,16 +672,20 @@ symmetry flip or picking another candidate MUST clear the edit.
 
 ### Requirement: Generate bin stores the ring and opens its bin in one click
 
-While an outline is traced and picked, the inspector MUST offer one primary control, **Generate
-bin →**, which flushes any pending edit, stores the traced ring as the next free `tool N`, builds
-its bin with the backend defaults and opens the bin view on the result. With no outline picked
-the control MUST NOT be offered.
+With a picked outline, the inspector MUST offer one **Generate bin** control that stores the traced ring and typed name, thickness, and backend-default bin, then opens and saves the bin with only the new tool ticked and active. Pending edits MUST be flushed first; leftover Home selections MUST NOT enter the bin. Without a picked outline, the control MUST NOT appear.
 
 #### Scenario: The picked outline goes on to the bin in one click
 
 - **WHEN** a trace has answered and the user presses Generate bin
-- **THEN** the tool is stored as `tool N`, its bin is requested with the backend defaults, and
-  the bin view opens showing the bin the API answered
+- **THEN** the tool is stored as `tool N`, its bin is built with the backend defaults, the bin
+  view opens with only `tool N` ticked and active, and the bin is stored via `POST /api/bins`
+  without further input
+
+#### Scenario: Leftover Home state does not leak into trace handoff
+
+- **WHEN** a previous Home new-bin or saved-bin start existed before the user finishes a trace
+  with Generate bin
+- **THEN** the opened and saved bin contains only the newly traced tool
 
 #### Scenario: Nothing picked offers no hand-off
 
@@ -721,25 +725,32 @@ watertightness MUST be the `x-sporvaerk-*` header values, never computed in the 
 
 ### Requirement: Several tools share the layout plane
 
-The board MUST hold a list of placements, show how many tools are on it, and offer a `+ <name>`
-control for every stored tool not yet placed. A placed tool MUST be removable from the plane. An
-empty board MUST show the placeholder again and MUST delete its stored bin.
+The board MUST list placements and count. **Tools** MUST show each outline tool (at least three points) once, checked when placed; Board MUST have no + <name> chips. Ticking MUST add and auto-fit; unticking MUST remove as the plane handle does. Clicking a row MUST place an unplaced tool and activate it for per-tool settings, with distinct active and ticked states. An empty board MUST show the placeholder and delete its stored bin by id.
 
 #### Scenario: A second tool joins the board
 
-- **WHEN** the user presses `+ tool 2` on a board holding one tool
-- **THEN** the plane draws two pockets and one layout request is made with no `grid_x` or `grid_y`
+- **WHEN** the user ticks `tool 2` in the Tools section on a board holding `tool 1`
+- **THEN** the plane draws two pockets, one layout request is made with no `grid_x` or
+  `grid_y`, and the Board group shows no `+ <name>` buttons
 
-#### Scenario: The last tool leaves the board
+#### Scenario: Clicking an unplaced row loads and activates it
 
-- **WHEN** the user removes the only placed tool
-- **THEN** no layout request is sent, the stored bin is deleted, the mesh is cleared and the
-  placeholder is shown
+- **WHEN** `tool 2` is unticked and the user clicks `tool 2`'s row in the Tools section
+- **THEN** `tool 2` becomes ticked and active, is added to the current board with an auto-fit,
+  and `tool 1` remains on the board
 
 #### Scenario: A tool already on the board is not added twice
 
-- **WHEN** the user presses `+ <name>` for a tool already placed
-- **THEN** the board is unchanged
+- **WHEN** both `tool 1` and `tool 2` are ticked with `tool 1` active and the user clicks
+  `tool 2`'s row in the Tools section
+- **THEN** `tool 2` stays placed once, becomes active (visually distinct from `tool 1`'s
+  ticked-only row), and no layout or bin-list request is sent
+
+#### Scenario: The last tool leaves the board
+
+- **WHEN** the user unticks (or removes on the plane) the only placed tool
+- **THEN** no layout request is sent, the stored bin is deleted by id, the mesh is cleared and
+  the placeholder is shown
 
 ### Requirement: An added tool fits the grid and a drag keeps it
 
@@ -869,25 +880,28 @@ other board action (drag, turn, add, remove, Fit grid) MUST flush the pending bu
 
 ### Requirement: Selecting a tool opens its stored bin
 
-Selecting a tool MUST ask `GET /api/bins?tool_id={id}`. With a row, the plane MUST adopt its
-grid, placements and options and rebuild the mesh with the grid named. With none it MUST start a
-fresh board holding that tool alone. Nothing MUST be written on load.
+Opening a tool card from the Home library MUST ask `GET /api/bins?tool_id={id}`. With a stored
+row, the plane MUST adopt its grid, placements and options and rebuild the mesh with the grid
+named. With none it MUST start a fresh board holding that tool alone. Nothing MUST be written
+on open. Selecting a tool row inside an already-open bin view MUST NOT load that tool's stored
+bin or replace the current board.
 
 #### Scenario: A stored bin comes back on reload
 
-- **WHEN** a tool with a stored bin is opened after a reload
+- **WHEN** a tool card with a stored bin is opened from the Home library
 - **THEN** the plane shows its placements and grid and the mesh is rebuilt from them, with no
   write request
 
 #### Scenario: A tool with no stored bin starts fresh
 
-- **WHEN** a tool the store has no bin for is opened
+- **WHEN** a tool card the store has no bin for is opened from the Home library
 - **THEN** the board holds that tool alone at the centre and nothing is written
 
 #### Scenario: Selecting another tool does not merge boards
 
-- **WHEN** the board holds two tools and another tool is selected
-- **THEN** the plane shows that tool's own board, not the previous one plus the new tool
+- **WHEN** a bin is open and the user clicks another tool's row in the drawer's Tools section
+- **THEN** the current board is not replaced by that tool's other stored bins (opening a
+  different tool from Home replaces the board instead of merging)
 
 ### Requirement: A board change is stored about 400 ms after it lands
 
@@ -906,16 +920,6 @@ dropped.
 
 - **WHEN** a stored bin is opened and nothing is changed
 - **THEN** no `POST` or `PUT` to `/api/bins` is made
-
-### Requirement: New bin discards the board
-
-**New bin** MUST delete the stored row, clear the placements and the mesh and show the
-placeholder. With no stored row it MUST only clear the board.
-
-#### Scenario: New bin deletes the stored bin
-
-- **WHEN** the user presses New bin on a saved board
-- **THEN** `DELETE /api/bins/{id}` is made, the board is empty and the placeholder is shown
 
 ### Requirement: One press edits: a point moves, the ring inserts
 
@@ -1142,12 +1146,7 @@ remain in the scene.
 
 ### Requirement: The bin view's parameters live in a collapsible drawer
 
-The bin view MUST render a **Bin settings** drawer on the left of the 2D layout and the 3D
-view, collapsing to a narrow rail by one toggle, holding the bin's parameters as collapsible
-groups (Tools, Dimensions, Cutout, Base, Board, Tool). Each group's summary MUST state its
-resolved value while collapsed, and the drawer MUST NOT show a group's controls while that
-group is closed. It MUST NOT carry a textarea of raw outline points, thickness stations or a
-depth step.
+The bin view MUST show a **Bin settings** drawer left of the 2D layout and 3D view, collapsible to a narrow rail with one toggle. It MUST contain **Tools** and collapsible Dimensions, Cutout, Base, Board, and Tool groups. Closed groups MUST show their resolved value without controls. The drawer MUST NOT contain textareas for outline points or thickness stations; stations and depth step MUST be rows under Advanced.
 
 #### Scenario: One toggle collapses the drawer and frees the panes
 
@@ -1170,15 +1169,16 @@ depth step.
 #### Scenario: The drawer carries the tool's other parameters
 
 - **WHEN** the user opens the Tool group
-- **THEN** it carries the finger-hole list, the Outline turn and straighten controls and a
-  read-only thickness line (`2 stations · 13–33 mm · step 0.1 mm`, or that none is set), with
-  no stations textarea, no depth step and no outline points editor
+- **THEN** it carries the active tool's finger-hole list, the Outline turn and straighten
+  controls and a thickness summary line (`2 stations · 13–33 mm · step 0.1 mm`, or that none
+  is set) with an Edit stations section under it, no stations textarea and no outline points
+  editor
 
 #### Scenario: A tool is picked from the drawer's list
 
-- **WHEN** the user presses another tool's row in the Tools group
-- **THEN** the bin view opens that tool's board, its row is marked active and the meta line
-  names it
+- **WHEN** the user presses another tool's row in the Tools section
+- **THEN** that tool is loaded into the current bin if not yet placed, its row is marked
+  active (distinct from ticked rows) and the meta line names it, without replacing the board
 
 ### Requirement: A tool's finger holes are edited in the Tool group
 
@@ -1325,26 +1325,27 @@ the ends of the stack), and undo/redo MUST restore the board and rebuild the bin
 
 ### Requirement: A discarded board can be undone
 
-**New bin** MUST record the discard as one history entry, and Undo MUST restore the board it
-removed (the stored row is written again through the normal save path); Redo of the discard
-MUST discard it again. The discard MUST also clear the board's bin-level channels, so a
-later tool on the same view does not inherit them.
+Removing or unticking the last tool on the board MUST record the discard as one history entry,
+delete the stored row by id, and clear the placements, bin-level channels and mesh; Undo MUST
+restore the board it removed (writing the stored row again through the normal save path), and
+Redo of the discard MUST empty it again.
 
 #### Scenario: New bin is undone
 
-- **WHEN** a board with a placed tool is discarded with **New bin** and the user presses Undo
-- **THEN** the board returns with its placements, options and channels, the bin is rebuilt for
-  it, and the board is stored again
+- **WHEN** the only placed tool on a board is unticked (or removed on the plane) and the user
+  presses Undo
+- **THEN** the board returns with its placements, name, options and channels, the bin is
+  rebuilt for it, and the board is stored again
 
 #### Scenario: Redo discards again
 
-- **WHEN** the user presses Redo after undoing a **New bin**
+- **WHEN** the user presses Redo after undoing the last-tool removal
 - **THEN** the board is empty and the stored row is gone again
 
 #### Scenario: A discard clears the channels
 
-- **WHEN** a board with a channel is discarded and the tool is placed again
-- **THEN** the new bin carries no channel
+- **WHEN** a board with a channel has its last tool removed and a tool is ticked again
+- **THEN** the new board carries no leftover channel
 
 ### Requirement: The layout plane's cursor names the action under the pointer
 
@@ -1813,3 +1814,50 @@ nothing.
 
 - **WHEN** a ring lies entirely outside the interior
 - **THEN** the plane draws no path for it
+
+### Requirement: Switching the active tool preserves the current bin
+
+Switching the active tool in the bin drawer MUST update which tool's per-tool settings
+(finger holes, outline turn and straighten, thickness profile and header meta line) are shown
+and MUST NOT change which stored bin row (identified by id only) is being written, its name,
+its placements, or any pending debounced save.
+
+#### Scenario: Clicking another placed tool keeps the stored bin and pending save
+
+- **WHEN** a bin holding two tools has a pending or completed save under bin id `B` and name
+  `bench drawer`, and the user clicks the second tool's row in the Tools section
+- **THEN** the second tool becomes active for the Tool group and meta line, the placements and
+  name remain `bench drawer`, no `GET /api/bins` reload runs, and the save writes to bin `B`
+
+#### Scenario: Unticking the active tool moves active to a remaining tool
+
+- **WHEN** a bin holds two tools with the first tool active and the user unticks the first
+  tool (or presses its remove handle on the plane)
+- **THEN** the first tool leaves the board, the second tool becomes the active tool, and the
+  bin auto-fits and updates the same stored bin row
+
+### Requirement: New bins start from the Home library
+
+The Home library MUST offer a visible **New bin** action whenever at least one stored tool has
+an outline — in the Home bar and when tool cards are checked — and the bin view MUST NOT offer
+a **New bin** control. Pressing **New bin** with tools checked MUST open, fit and save a fresh
+bin holding them; with none checked it MUST open an empty fresh bin.
+
+#### Scenario: Starting a new bin from Home without pre-checking cards
+
+- **WHEN** at least one tool has an outline and the user presses **New bin** in the Home bar
+  with no card checkboxes ticked
+- **THEN** the bin view opens on an empty unsaved board with every outlined tool listed
+  unticked in the Tools section, and no **New bin** button exists in the bin drawer
+
+#### Scenario: Starting a new bin from Home with checked cards
+
+- **WHEN** the user checks one or more outlined tools on Home and presses **New bin**
+- **THEN** the bin view opens a fresh board (never reusing an older stored bin) with those
+  tools ticked, auto-fitted and saved as a new stored bin
+
+#### Scenario: Opening a saved bin from Home uses its id
+
+- **WHEN** the user opens a saved bin from Home's Saved bins tab
+- **THEN** the bin view loads that stored row by its id only, and reports an error if that id
+  is missing rather than opening another bin

@@ -19,15 +19,19 @@
     smoothTrace,
     tracePhoto,
     uploadTrace,
-    type BinResult,
     type SavedBin,
     type Point,
     type Tool,
     type TraceSession,
     type Traced,
-    type TracedOutline,
     type Uploaded,
   } from './lib/api';
+  import {
+    flushBinWrites,
+    startFromNewBin,
+    startFromSavedBin,
+    type BinStart,
+  } from './lib/binTools';
   import { largestOutline } from './lib/trace';
   import { outlineBox } from './lib/outline';
   import { nextToolName } from './lib/home';
@@ -55,8 +59,10 @@
   let trashed = $state<Tool[]>([]);
   let selectedId = $state<number | null>(null);
   let bins = $state<SavedBin[]>([]);
-  /** What the library asked the next bin view for: a stored bin, or a fresh one of these tools. */
-  let binStart = $state<{ bin?: number; tools?: number[] } | null>(null);
+  /** How the active keyed bin session opens or resumes. Null waits for an entry. */
+  let binStart = $state<BinStart | null>(null);
+  /** Monotonic bin-entry counter so a previous bin's late save cannot clobber the active session. */
+  let binSession = $state(0);
   /** The tools chosen in the library for a foam sheet or a tray. */
   let chosen = $state<number[]>([]);
   let libraryError = $state<string | null>(null);
@@ -72,7 +78,6 @@
   let maskRev = $state(0);
   let traced = $state<Traced | null>(null);
   let picked = $state<number | null>(null);
-  let autoBin = $state<BinResult | null>(null);
   // The trace model, and how long the last trace took (the API does not report it).
   let model = $state('birefnet-v2');
   // The outline smoothing level the traced ring is drawn (and cut) at; the backend's default
@@ -106,6 +111,7 @@
 
   async function refresh() {
     try {
+      await flushBinWrites();
       const [live, dead, stored] = await Promise.all([listTools(), listTrashed(), listBins()]);
       tools = live;
       trashed = dead;
@@ -121,8 +127,9 @@
     try {
       await trashTool(id);
       if (selectedId === id) {
+        binSession += 1;
         selectedId = null;
-        autoBin = null;
+        binStart = null;
       }
       await refresh();
     } catch (e) {
@@ -163,8 +170,9 @@
       await emptyTrash();
       await refresh();
       if (selectedId !== null && !tools.some((t) => t.id === selectedId)) {
+        binSession += 1;
         selectedId = null;
-        autoBin = null;
+        binStart = null;
       }
     } catch (e) {
       libraryError = e instanceof Error ? e.message : String(e);
@@ -176,25 +184,49 @@
     if (step === 'home') void refresh();
   });
 
+  function openTool(id: number) {
+    binSession += 1;
+    binStart = { kind: 'tool', toolId: id };
+    selectedId = id;
+    navigate('bin');
+  }
+
   function openBin(bin: SavedBin) {
-    const first = bin.placements.find((p) => tools.some((t) => t.id === p.tool_id));
-    if (!first) return;
-    binStart = { bin: bin.id };
-    selectTool(first.tool_id);
+    const entry = startFromSavedBin(bin, tools);
+    if (!entry) return;
+    binSession += 1;
+    binStart = entry;
+    selectedId = entry.toolId;
+    navigate('bin');
   }
 
   function newBin(ids: number[]) {
-    binStart = { tools: ids };
-    selectTool(ids[0]);
+    const entry = startFromNewBin(ids, tools);
+    if (!entry) return;
+    binSession += 1;
+    binStart = entry;
+    selectedId = entry.activeId;
+    navigate('bin');
   }
 
   async function ondeletebin(id: number) {
     try {
+      await flushBinWrites();
       await deleteBin(id);
+      if (binStart?.kind === 'saved' && binStart.binId === id) {
+        binSession += 1;
+        binStart = selectedId !== null ? { kind: 'new', toolIds: [], activeId: selectedId } : null;
+      }
       await refresh();
     } catch (e) {
       libraryError = e instanceof Error ? e.message : String(e);
     }
+  }
+
+  function bindBinEntry(session: number) {
+    return (next: BinStart) => {
+      if (binSession === session) binStart = next;
+    };
   }
 
   function upsert(tool: Tool) {
@@ -228,10 +260,8 @@
     navigate('home');
   }
 
-  function selectTool(id: number) {
+  function setActiveTool(id: number) {
     selectedId = id;
-    autoBin = null;
-    navigate('bin');
   }
 
   /**
@@ -383,28 +413,32 @@
   /** The workbench's one primary button: store the traced ring as a tool, build its bin and
    *  open the bin view on the result. A name and a thickness are optional; no create step. */
   async function generateFromTrace(name: string, thicknessMm: number | null) {
-    if (!traced || picked === null) return;
+    if (busy || tracing || smoothing || !traced || picked === null) return;
     const outline = traced.outlines[picked];
     if (!outline) return;
-    await createFromOutline(name || nextToolName(tools), thicknessMm, outline);
-  }
-
-  async function createFromOutline(name: string, thicknessMm: number | null, outline: TracedOutline) {
     busy = true;
     photoError = null;
+    binSession += 1;
+    binStart = null;
     try {
       // The traced outline is already the smoothed ring the user calibrated: the pocket must
       // cut it as drawn, so the tool keeps its vertices.
-      const tool = await createTool(name, thicknessMm, outline.points, false);
-      // Build the bin with the backend's defaults straight away, so the 3D view is the first
-      // thing the step shows. Set before selecting the tool: the step adopts it on that change.
-      const bin = await generateBinForTool(tool.id);
+      const tool = await createTool(name || nextToolName(tools), thicknessMm, outline.points, false);
       upsert(tool);
-      autoBin = bin;
       selectedId = tool.id;
+      // Build the bin with the backend's defaults straight away, so the 3D view is the first
+      // thing the step shows and saves without further input.
+      try {
+        const bin = await generateBinForTool(tool.id);
+        binStart = { kind: 'traced', toolId: tool.id, bin };
+      } catch (e) {
+        photoError = e instanceof Error ? e.message : String(e);
+        binStart = { kind: 'new', toolIds: [tool.id], activeId: tool.id };
+      }
       navigate('bin');
     } catch (e) {
       photoError = e instanceof Error ? e.message : String(e);
+      binStart = selectedId !== null ? { kind: 'new', toolIds: [], activeId: selectedId } : null;
       navigate('bin');
     } finally {
       busy = false;
@@ -421,7 +455,7 @@
     error={photoError}
     hasTrace={uploaded !== null}
     onfile={onfile}
-    onopen={selectTool}
+    onopen={openTool}
     {ontrash}
     {onrestore}
     {onpurge}
@@ -509,18 +543,17 @@
           oncontinue={generateFromTrace}
         />
       {:else}
-        <BinStep
-          tool={selected}
-          {tools}
-          {busy}
-          initialBin={autoBin}
-          start={binStart}
-          onstarted={() => (binStart = null)}
-          onupdated={(t) => {
-            upsert(t);
-          }}
-          onselect={selectTool}
-        />
+        {#key binSession}
+          <BinStep
+            tool={selected}
+            {tools}
+            {busy}
+            start={binStart}
+            onentry={bindBinEntry(binSession)}
+            onupdated={upsert}
+            onselect={setActiveTool}
+          />
+        {/key}
       {/if}
     </div>
   </main>

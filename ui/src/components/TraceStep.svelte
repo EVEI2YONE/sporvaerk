@@ -115,7 +115,7 @@
     /** Save a hand-edited ring (the frame TracedOutline.points uses); true on success. */
     onoutline: (points: Point[]) => Promise<boolean>;
     /** Hand the picked outline on to the bin view, with the name and thickness typed. */
-    oncontinue: (name: string, thicknessMm: number | null) => void;
+    oncontinue: (name: string, thicknessMm: number | null) => void | Promise<void>;
   } = $props();
 
   type Mode = 'sheet' | 'reference';
@@ -184,6 +184,7 @@
   let helpOpen = $state(false);
   let editError = $state<string | null>(null);
   let editBusy = $state(false);
+  let handoffBusy = $state(false);
   // Autosave: every committed edit (drag end, add, remove, undo, redo, a nudge burst) is
   // posted to the session a moment later. There is no Save control. `saveState` is reported
   // in the hint line; `lastPosted` lets the traced effect tell a save round-trip (the ring it
@@ -918,18 +919,22 @@
     return run;
   }
 
+  const handoffBlocked = $derived(busy || editBusy || handoffBusy || tracing || smoothing);
+
   /** The one primary button: land any pending edit first, so the bin cuts the ring on screen. */
   async function generateNow() {
-    if (pendingSave !== null) {
+    if (handoffBlocked) return;
+    handoffBusy = true;
+    try {
       if (saveTimer !== null) {
         clearTimeout(saveTimer);
         saveTimer = null;
       }
       await flushSave();
-    } else if (inflight) {
-      await inflight;
+      await oncontinue(toolName.trim(), thickness && thickness > 0 ? thickness : null);
+    } finally {
+      handoffBusy = false;
     }
-    oncontinue(toolName.trim(), thickness && thickness > 0 ? thickness : null);
   }
 
 </script>
@@ -1404,8 +1409,13 @@
           </div>
           <p class="muted small">A thickness sets the pocket depth, and it can't be changed later.</p>
           <div class="action-row" data-testid="outline-actions">
-            <button class="cta-primary" onclick={generateNow} disabled={editBusy} data-testid="to-bin">
-              {editBusy ? 'Working…' : 'Generate bin →'}
+            <button
+              class="cta-primary"
+              onclick={generateNow}
+              disabled={handoffBlocked}
+              data-testid="to-bin"
+            >
+              {busy || editBusy || handoffBusy ? 'Working…' : 'Generate bin →'}
             </button>
           </div>
         {/if}

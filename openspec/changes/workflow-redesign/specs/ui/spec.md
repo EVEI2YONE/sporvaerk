@@ -43,14 +43,15 @@ MUST ask once inline.
 While an outline is traced and picked, the inspector MUST offer one primary control, **Generate
 bin →**, which flushes any pending edit, stores the traced ring under the typed name (the next
 free `tool N` when empty) with the typed thickness (none when empty), builds its bin with the
-backend defaults and opens the bin view on the result. With no outline picked the control MUST
-NOT be offered.
+backend defaults, opens the bin view with only the new tool ticked and active, and stores that
+bin (`POST /api/bins`) without further input. With no outline picked the control MUST NOT be
+offered.
 
 #### Scenario: The picked outline goes on to the bin in one click
 
 - **WHEN** a trace has answered and the user presses Generate bin
-- **THEN** the tool is stored as `tool N`, its bin is requested with the backend defaults, and
-  the bin view opens showing the bin the API answered
+- **THEN** the tool is stored as `tool N`, its bin is built with the backend defaults, the bin
+  view opens with only `tool N` ticked and active, and the bin is stored without further input
 
 #### Scenario: A name and thickness are kept
 
@@ -67,6 +68,12 @@ NOT be offered.
 - **WHEN** a point was dragged less than 400 ms before the user presses Generate bin
 - **THEN** the edited ring is posted before the tool is created, and the tool's outline is the
   edited ring point for point
+#### Scenario: Leftover Home state does not leak into trace handoff
+
+- **WHEN** a previous Home new-bin or saved-bin start existed before the user finishes a trace
+  with Generate bin
+- **THEN** the opened and saved bin contains only the newly traced tool
+
 
 ### Requirement: The bin view's parameters live in a collapsible drawer
 
@@ -105,8 +112,8 @@ depth step are edited as rows under Advanced.
 #### Scenario: A tool is picked from the drawer's list
 
 - **WHEN** the user presses another tool's row in the Tools group
-- **THEN** the bin view opens that tool's board, its row is marked active and the meta line
-  names it
+- **THEN** that tool is loaded into the current bin if not yet placed, its row is marked
+  active for the per-tool settings and meta line, and the current board is not replaced
 
 ### Requirement: Padding is a millimetre slider in the Cutout group
 
@@ -207,7 +214,8 @@ kept across saves.
 
 ### Requirement: Taking the last tool off the board can be undone
 
-Removing the last tool MUST behave as New bin: the stored bin is deleted and Undo restores it.
+Removing or unticking the last tool MUST empty the board as one undoable entry: the stored bin
+is deleted, channels are cleared, and Undo restores it.
 
 #### Scenario: Undo after the last tool
 

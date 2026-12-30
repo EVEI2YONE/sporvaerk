@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import type { SavedBin, Tool } from '../lib/api';
+  import { hasOutline, startFromSavedBin } from '../lib/binTools';
   import { binLabel, cleanName, filterTools, shouldRename, toolCardMeta, trashLabel } from '../lib/home';
   import Icon from './Icon.svelte';
   import ToolThumb from './ToolThumb.svelte';
@@ -123,6 +124,11 @@
       <span class="tag">tool storage pipeline</span>
     </div>
     <span class="grow"></span>
+    {#if tools.some(hasOutline) && onnewbin}
+      <button type="button" class="resume" onclick={() => onnewbin(chosen)} data-testid="home-new-bin">
+        New bin
+      </button>
+    {/if}
     {#if tools.length > 0 && onfoam}
       <button type="button" class="resume" onclick={() => onfoam([])} data-testid="open-foam">
         Foam cut sheet
@@ -346,13 +352,13 @@
       {:else if tab === 'bins'}
         {#if bins.length === 0}
           <div class="empty">
-            <p>No saved bins yet. A bin is saved once you change it.</p>
+            <p>No saved bins yet. Upload a photo or press New bin to start one.</p>
           </div>
         {:else}
           <ul class="bins">
             {#each [...bins].reverse() as bin (bin.id)}
               <li>
-                <button type="button" class="bin-open" disabled={!bin.placements.some((p) => tools.some((t) => t.id === p.tool_id))} onclick={() => onopenbin?.(bin)} data-testid="bin-{bin.id}">
+                <button type="button" class="bin-open" disabled={!startFromSavedBin(bin, tools)} onclick={() => onopenbin?.(bin)} data-testid="bin-{bin.id}">
                   <span class="title">{binLabel(bin, tools)}</span>
                   <span class="meta">{bin.grid_x}×{bin.grid_y} grid · {bin.height_units} units</span>
                 </button>

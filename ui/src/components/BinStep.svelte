@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import {
     createBin,
     deleteBin,
@@ -16,6 +16,17 @@
     type SavedBin,
     type Tool,
   } from '../lib/api';
+  import {
+    activeForPlacements,
+    addToolToBoard,
+    buildToolRows,
+    flushBinWrites,
+    isToolInBin,
+    queueBinWrite,
+    removeToolFromBoard,
+    seedNewBinPlacements,
+    type BinStart,
+  } from '../lib/binTools';
   import { matchBinShortcut } from '../lib/binShortcuts';
   import { formatBinInfo, outlineBox } from '../lib/outline';
   import { alignedNote } from '../lib/summary';
@@ -40,7 +51,6 @@
     type Grid,
   } from '../lib/layout';
   import {
-    addPlacement,
     binBody,
     channelAtBinCentre,
     channelWithDepth,
@@ -49,7 +59,6 @@
     channelsSummary,
     gridFor,
     modeFor,
-    removePlacement,
     sameBoard,
     seedPlacement,
     upsertPlacement,
@@ -96,23 +105,23 @@
     tool,
     tools = [],
     busy,
-    initialBin,
-    start = null,
-    onstarted,
+    initialBin = null,
+    start,
+    onentry,
     onupdated,
     onselect,
   }: {
     tool: Tool | null;
-    /** Every stored tool: the drawer lists them and the board can hold several. */
+    /** Every stored tool: the drawer lists the ones with outlines for this bin. */
     tools?: Tool[];
     busy: boolean;
-    /** A bin the app already generated (right after the tool was created). */
-    initialBin: BinResult | null;
-    /** What the library asked for: that stored bin, or a fresh one of these tools. */
-    start?: { bin?: number; tools?: number[] } | null;
-    onstarted?: () => void;
+    /** Optional pre-built bin (fallback when start is omitted). */
+    initialBin?: BinResult | null;
+    /** How this bin session opens or resumes across view stops. */
+    start?: BinStart | null;
+    onentry?: (next: BinStart) => void;
     onupdated: (tool: Tool) => void;
-    /** Pick another tool from the drawer's list. */
+    /** Make another tool the active one for per-tool settings (without reloading the board). */
     onselect?: (id: number) => void;
   } = $props();
 
@@ -138,8 +147,8 @@
   let historyBusy = $state(false);
   /** A request sequence number: a stale answer must not overwrite a newer board. */
   let seq = 0;
-  /** The failed request's arguments, so Retry replays it faithfully. */
-  let retryRequest = $state<{ mode: 'fit' | 'keep'; save: boolean } | null>(null);
+  /** Replays the last failed layout, lookup, or delete. */
+  let retryOp = $state<(() => void) | null>(null);
   /** Snap a dropped tool to this step (0 = off). */
   let snapStep = $state(0);
   /** The step the G key restores when snap is off. */
@@ -151,14 +160,38 @@
   /** A drag or typing in a setting coalesces into one rebuild (trailing debounce). */
   let marginTimer = $state.raw<ReturnType<typeof setTimeout> | null>(null);
 
-  /** The stored bin this board is (null until the first change is written) and its write state. */
-  let savedBinId = $state<number | null>(null);
+  interface BoardCtx {
+    savedBinId: number | null;
+    lastSaved: BoardSnapshot | null;
+    dirty: boolean;
+    live: boolean;
+  }
+
   let binName = $state('');
   let saveState = $state<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  let loaded = $state(false);
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
-  let writeSeq = 0;
-  /** What the stored row holds: a board identical to this is not written again. */
-  let lastSaved: BoardSnapshot | null = null;
+  let inflightBuild: Promise<boolean> | null = null;
+  let ctx: BoardCtx = { savedBinId: null, lastSaved: null, dirty: false, live: true };
+  let destroyed = false;
+
+  function nextCtx(dirty = false, savedBinId: number | null = null): BoardCtx {
+    ctx.live = false;
+    ctx = { savedBinId, lastSaved: null, dirty, live: true };
+    return ctx;
+  }
+
+  function syncEntry(
+    target = ctx,
+    activeId: number | null = tool?.id ?? placements[0]?.tool_id ?? null,
+  ) {
+    if (!target.live || activeId === null) return;
+    if (target.savedBinId !== null) {
+      onentry?.({ kind: 'saved', binId: target.savedBinId, toolId: activeId });
+    } else if (target.dirty) {
+      onentry?.({ kind: 'new', toolIds: placements.map((p) => p.tool_id), activeId });
+    }
+  }
 
   // Bin options: the defaults are the backend's (lip + magnets on, depth 20, clearance 1).
   let heightUnits = $state('4');
@@ -183,54 +216,65 @@
   let holesError = $state<string | null>(null);
   const holes = $derived(tool?.finger_holes ?? []);
 
-  const outline = $derived(tool?.outline ?? []);
   const toolMap = $derived(new Map(tools.map((t) => [t.id, t.outline])));
   const holeMap = $derived(new Map(tools.map((t) => [t.id, t.finger_holes ?? []])));
+  const toolRows = $derived(buildToolRows(tools, placements, tool?.id ?? null));
   /** The interior the plane draws and the clamps use: the API's last answered inset, or the
    *  margin the slider now names when that is larger (the wall/lip rule is the API's floor). */
   const insetMm = $derived(Math.max(parseInset(binResult?.inset) ?? 0, Number(margin) || 0));
   /** The interior the API clipped to (the keep-out drawn and the clip rect), when it reported one. */
   const interior = $derived(parseInterior(binResult?.interior ?? null));
-  const unplaced = $derived(
-    tools.filter(
-      (t) => t.outline.length >= 3 && !placements.some((p) => p.tool_id === t.id),
-    ),
-  );
 
   /** Post the board. `fit` omits the grid (the API sizes it and centres the group); `keep`
    *  names the grid so the placements are honoured exactly as sent. A user change is queued
    *  for the store; a board that was just loaded is not. */
   async function request(mode: 'fit' | 'keep', save = true) {
     if (placements.length === 0) return;
-    retryRequest = null;
+    retryOp = null;
+    if (save) ctx.dirty = true;
     const opts = options();
     if (!validateOptions(opts)) return;
     const mine = ++seq;
+    const myCtx = ctx;
     generating = true;
     error = null;
-    try {
-      const res = await layoutBin(gridFor(mode, grid), placements, opts);
-      if (mine !== seq) {
-        URL.revokeObjectURL(res.url);
-        return;
+    let run: Promise<boolean> | null = null;
+    run = (async (): Promise<boolean> => {
+      try {
+        const res = await layoutBin(gridFor(mode, grid), placements, opts);
+        if (mine !== seq || !myCtx.live) {
+          URL.revokeObjectURL(res.url);
+          return false;
+        }
+        const g = parseGrid(res.grid);
+        if (g) grid = g;
+        // adopt where the API actually cut: after a fit the group has been re-centred
+        const answered = parsePlacements(res.placements);
+        if (answered && answered.length === placements.length) placements = answered;
+        if (destroyed) {
+          URL.revokeObjectURL(res.url);
+          return true;
+        }
+        if (binResult) URL.revokeObjectURL(binResult.url);
+        binResult = res;
+        if (save || !boardHistory) recordBoardState();
+        if (save) queueSave();
+        return true;
+      } catch (e) {
+        if (mine === seq && myCtx.live && !destroyed) {
+          error = e instanceof Error ? e.message : String(e);
+          retryOp = () => {
+            if (placements.length > 0) void request(mode, save);
+          };
+        }
+        return false;
+      } finally {
+        if (run && inflightBuild === run) inflightBuild = null;
+        if (mine === seq && !destroyed) generating = false;
       }
-      if (binResult) URL.revokeObjectURL(binResult.url);
-      binResult = res;
-      const g = parseGrid(res.grid);
-      if (g) grid = g;
-      // adopt where the API actually cut: after a fit the group has been re-centred
-      const answered = parsePlacements(res.placements);
-      if (answered && answered.length === placements.length) placements = answered;
-      if (save || !boardHistory) recordBoardState();
-      if (save) queueSave();
-    } catch (e) {
-      if (mine === seq) {
-        error = e instanceof Error ? e.message : String(e);
-        retryRequest = { mode, save };
-      }
-    } finally {
-      if (mine === seq) generating = false;
-    }
+    })();
+    if (save) inflightBuild = run;
+    await run;
   }
 
   /** The board as an undoable snapshot, or null when there is nothing on it. */
@@ -274,13 +318,20 @@
       await discardBoard();
       return;
     }
+    clearRebuildTimers();
+    const myCtx = ctx;
     grid = st.grid;
     placements = st.placements;
     channels = st.channels;
     binName = st.name ?? '';
+    const nextActive = activeForPlacements(st.placements, tool?.id ?? null);
+    if (nextActive !== null && nextActive !== (tool?.id ?? null)) {
+      switchActiveTool(nextActive);
+    }
     for (const [id, held] of st.holes ?? []) {
       if (JSON.stringify(held) !== JSON.stringify(holeMap.get(id) ?? [])) {
         onupdated(await setFingerHoles(id, held));
+        if (!myCtx.live || destroyed) return;
       }
     }
     heightUnits = String(st.height_units);
@@ -291,8 +342,8 @@
     lip = st.stacking_lip;
     padding = String(st.padding);
     margin = String(st.margin_mm);
-    await request('keep', false);
     queueSave();
+    await request('keep', false);
   }
 
   let canUndoHistory = $derived(boardHistory !== null && canUndoBoard(boardHistory));
@@ -338,6 +389,7 @@
   function snapshot(): BoardSnapshot | null {
     if (!grid || placements.length === 0) return null;
     const opts = options();
+    if (optionsError(opts) !== null) return null;
     return {
       grid,
       placements,
@@ -354,48 +406,115 @@
     };
   }
 
-  /** Write the board: POST the first time, PUT after. A stale write is dropped; a board
-   *  identical to the stored row is not written at all. */
-  async function saveNow() {
+  function resetOptionsToDefaults() {
+    heightUnits = '4';
+    cutoutDepth = '20';
+    clearance = '1';
+    chamfer = '0';
+    padding = '0';
+    margin = '5';
+    magnets = true;
+    lip = true;
+    channels = [];
+    binName = '';
+  }
+
+  function clearRebuildTimers(): boolean {
+    let pending = false;
+    if (nudgeTimer) {
+      clearTimeout(nudgeTimer);
+      nudgeTimer = null;
+      pending = true;
+    }
+    if (marginTimer) {
+      clearTimeout(marginTimer);
+      marginTimer = null;
+      pending = true;
+    }
+    return pending;
+  }
+
+  async function deleteStoredBin(id: number, queued = true) {
+    try {
+      await (queued ? queueBinWrite(() => deleteBin(id)) : deleteBin(id));
+    } catch (e) {
+      if (!destroyed) {
+        error = e instanceof Error ? e.message : String(e);
+        retryOp = () => {
+          error = null;
+          retryOp = null;
+          void deleteStoredBin(id);
+        };
+      }
+    }
+  }
+
+  /** Write the board: POST the first time, PUT after. A saved bin is identified only by id. */
+  function saveNow(wait: Promise<boolean> | null = null): Promise<void> {
     if (saveTimer) {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
-    const snap = snapshot();
-    if (!snap) return;
-    if (lastSaved && sameBoard(snap, lastSaved)) return;
-    const body = binBody(snap);
-    const mine = ++writeSeq;
-    saveState = 'saving';
-    try {
-      const row = savedBinId === null ? await createBin(body) : await updateBin(savedBinId, body);
-      if (mine !== writeSeq) return;
-      savedBinId = row.id;
-      lastSaved = snap;
-      saveState = 'saved';
-    } catch {
-      if (mine !== writeSeq) return;
-      saveState = 'failed';
-    }
+    const myCtx = ctx;
+    const activeId = tool?.id ?? placements[0]?.tool_id ?? null;
+    return queueBinWrite(async () => {
+      if (wait && !(await wait)) return;
+      const snap = snapshot();
+      if (!myCtx.live || !snap) return;
+      if (myCtx.lastSaved && sameBoard(snap, myCtx.lastSaved)) {
+        if (!destroyed && myCtx.live && saveState === 'failed') saveState = 'saved';
+        return;
+      }
+      if (!destroyed && myCtx.live) saveState = 'saving';
+      try {
+        const creating = myCtx.savedBinId === null;
+        const body = binBody(snap);
+        const row = creating
+          ? await createBin(body)
+          : await updateBin(myCtx.savedBinId as number, body);
+        if (!myCtx.live) {
+          if (creating) await deleteStoredBin(row.id, false);
+          return;
+        }
+        myCtx.savedBinId = row.id;
+        myCtx.lastSaved = snap;
+        syncEntry(myCtx, activeId);
+        if (!destroyed && myCtx.live) {
+          saveState = 'saved';
+        }
+      } catch {
+        if (!destroyed && myCtx.live) {
+          saveState = 'failed';
+        }
+      }
+    });
   }
 
   /** Store the board about 400 ms after the last change lands. */
   function queueSave() {
+    ctx.dirty = true;
     if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(saveNow, 400);
+    saveTimer = setTimeout(() => void saveNow(), 400);
   }
 
-  /** Write a pending save now (a pending one only; a clean board costs nothing). */
-  async function flushSave() {
-    if (saveTimer) await saveNow();
+  /** Write any pending or in-flight edit and wait for every queued bin write to settle. */
+  function flushSave(): Promise<void> {
+    const pendingBuild = inflightBuild;
+    const hadRebuild = clearRebuildTimers();
+    if (pendingBuild || saveTimer || hadRebuild) return saveNow(pendingBuild);
+    return flushBinWrites();
   }
 
   /** Show a stored bin: its grid, placements and options, and the mesh rebuilt from them. */
   function adopt(row: SavedBin) {
-    savedBinId = row.id;
+    const myCtx = nextCtx(false, row.id);
     binName = row.name;
     grid = { x: row.grid_x, y: row.grid_y };
     placements = row.placements;
+    const nextActive = activeForPlacements(row.placements, tool?.id ?? null);
+    if (nextActive !== null && nextActive !== (tool?.id ?? null)) {
+      switchActiveTool(nextActive);
+    }
     heightUnits = String(row.height_units);
     cutoutDepth = String(row.cutout_depth);
     clearance = String(row.clearance);
@@ -406,84 +525,128 @@
     margin = String(row.margin_mm ?? 5);
     channels = row.channels ?? [];
     saveState = 'idle';
-    lastSaved = snapshot();
+    myCtx.lastSaved = snapshot();
+    syncEntry(myCtx, nextActive ?? tool?.id ?? null);
     resetHistory();
     void request('keep', false);
   }
 
-  /** Selecting a tool opens the bin that holds it; with none it starts a fresh board with
-   *  that tool alone. Nothing is written on load — a row appears on the first change. The
-   *  library's selection of several tools is a change: its new bin is stored at once. */
-  async function loadTool(t: Tool) {
-    const want = start;
-    if (want) onstarted?.();
-    await flushSave();
-    if (shownId !== t.id) return;
-    if (want?.tools && want.tools.length > 1) {
-      savedBinId = null;
-      lastSaved = null;
-      // Side by side on a stand-in grid; the fit sizes the real one.
-      placements = want.tools.reduce<Placement[]>(
-        (list, id) => addPlacement(list, id, toolMap.get(id) ?? [], toolMap, { x: 1, y: 1 }, insetMm),
-        [],
-      );
-      await request('fit');
-      return;
-    }
-    let rows: SavedBin[] = [];
-    try {
-      rows = await listBins(t.id);
-    } catch {
-      rows = [];
-    }
-    if (shownId !== t.id) return;
-    if (rows.length > 0 && !want?.tools) {
-      adopt(rows.find((r) => r.id === want?.bin) ?? rows[0]);
-      return;
-    }
-    savedBinId = null;
-    lastSaved = null;
+  let loadSeq = 0;
+  let initialized = false;
+
+  /** Open or resume the bin session once on mount; active-tool switches never come back here. */
+  async function openEntry(entry: BinStart) {
+    const myLoad = ++loadSeq;
+    const prevDone = flushSave();
+    seq += 1;
+    inflightBuild = null;
+    generating = false;
+    loaded = false;
+    error = null;
+    retryOp = null;
+    await prevDone;
+    if (myLoad !== loadSeq || destroyed) return;
+    // The previous mount's first save may have published its bin ID while we waited.
+    entry = start ?? entry;
+
+    nextCtx(entry.kind === 'traced' || entry.kind === 'new');
+    resetOptionsToDefaults();
     saveState = 'idle';
-    if (initialBin) {
-      // the bin built right after the trace: show it as it is, centred on its grid
-      binResult = initialBin;
-      const g = parseGrid(initialBin.grid);
-      grid = g;
-      placements =
-        t.outline.length >= 3
-          ? [seedPlacement(t.id, g, t.outline, parseInset(initialBin.inset) ?? 0)]
-          : [];
-      resetHistory();
-      return;
-    }
-    if (binResult) {
+    if (binResult && (entry.kind !== 'traced' || binResult !== entry.bin)) {
       URL.revokeObjectURL(binResult.url);
       binResult = null;
     }
     grid = null;
     placements = [];
     boardHistory = null;
-    if (t.outline.length < 3) return;
-    placements = [seedPlacement(t.id, null, t.outline, insetMm)];
-    void request('keep', false);
-  }
-
-  // Leaving the view writes a pending change, so the library lists it.
-  onDestroy(() => void flushSave());
-
-  // A different tool opens its bin; the board is no longer whatever the last tool showed.
-  let shownId: number | null | undefined = undefined;
-  $effect(() => {
-    const id = tool?.id ?? null;
-    if (id === shownId) return;
-    shownId = id;
     turnDeg = '0';
     turnNote = null;
     turnError = null;
-    error = null;
-    retryRequest = null;
-    if (!tool) return;
-    void loadTool(tool);
+    holesError = null;
+
+    if (entry.kind === 'traced') {
+      const myCtx = ctx;
+      binResult = entry.bin;
+      grid = parseGrid(entry.bin.grid);
+      const t = tools.find((x) => x.id === entry.toolId) ?? tool;
+      placements =
+        t && t.outline.length >= 3
+          ? [seedPlacement(t.id, grid, t.outline, parseInset(entry.bin.inset) ?? 0)]
+          : [];
+      loaded = true;
+      syncEntry();
+      if (grid && placements.length > 0) {
+        resetHistory();
+        await saveNow();
+      } else if (placements.length > 0 && myCtx.live) {
+        await request('fit', true);
+      }
+      return;
+    }
+
+    if (entry.kind === 'new') {
+      placements = seedNewBinPlacements(entry.toolIds, toolMap, Number(margin) || 0);
+      loaded = true;
+      syncEntry();
+      if (placements.length > 0) {
+        await request('fit', true);
+      }
+      return;
+    }
+
+    try {
+      const rows = await listBins(entry.kind === 'tool' ? entry.toolId : undefined);
+      if (myLoad !== loadSeq || destroyed) return;
+      if (entry.kind === 'saved') {
+        const found = rows.find((r) => r.id === entry.binId);
+        if (!found) {
+          error = 'Saved bin not found';
+          retryOp = () => void openEntry(entry);
+          return;
+        }
+        loaded = true;
+        adopt(found);
+        return;
+      }
+      loaded = true;
+      if (rows.length > 0) {
+        adopt(rows[0]);
+        return;
+      }
+      const t = tools.find((x) => x.id === entry.toolId) ?? tool;
+      if (!t || t.outline.length < 3) return;
+      placements = [seedPlacement(t.id, null, t.outline, Number(margin) || 0)];
+      void request('keep', false);
+    } catch (e) {
+      if (myLoad !== loadSeq || destroyed) return;
+      error = e instanceof Error ? e.message : String(e);
+      retryOp = () => void openEntry(entry);
+    }
+  }
+
+  // Leaving the view writes any pending or in-flight edit so the library and stops stay current.
+  onDestroy(() => {
+    destroyed = true;
+    if (binResult) {
+      URL.revokeObjectURL(binResult.url);
+      binResult = null;
+    }
+    syncEntry();
+    void flushSave();
+  });
+
+  $effect(() => {
+    if (initialized || start === null) return;
+    const entry =
+      start ??
+      (tool
+        ? initialBin
+          ? { kind: 'traced', toolId: tool.id, bin: initialBin }
+          : { kind: 'tool', toolId: tool.id }
+        : null);
+    if (!entry) return;
+    initialized = true;
+    untrack(() => void openEntry(entry));
   });
 
   // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y outside a text field step the board history.
@@ -520,7 +683,7 @@
       if (!hit) return;
       event.preventDefault();
       if (hit === 'channel') {
-        if (!generating && grid) void addChannel();
+        if (loaded && !generating && grid) void addChannel();
       } else if (hit === 'snap') {
         toggleSnap();
       } else if (hit === 'shortcuts') {
@@ -548,33 +711,36 @@
     };
   }
 
-  function validateOptions(opts: BinOptions): boolean {
+  function optionsError(opts: BinOptions): string | null {
     if (!Number.isFinite(opts.height_units) || (opts.height_units ?? 0) < HEIGHT_UNITS_RANGE.min) {
-      error = `height units must be ${HEIGHT_UNITS_RANGE.min} or more`;
-      return false;
+      return `height units must be ${HEIGHT_UNITS_RANGE.min} or more`;
     }
     if (!Number.isFinite(opts.cutout_depth) || (opts.cutout_depth ?? 0) <= 0) {
-      error = 'cutout depth must be a positive number';
-      return false;
+      return 'cutout depth must be a positive number';
     }
     if (!Number.isFinite(opts.cutout_chamfer) || (opts.cutout_chamfer ?? 0) < 0) {
-      error = 'chamfer must be a number, 0 or more';
-      return false;
+      return 'chamfer must be a number, 0 or more';
     }
     if (!Number.isFinite(opts.clearance) || (opts.clearance ?? 0) < 0) {
-      error = 'clearance must be zero or more';
-      return false;
+      return 'clearance must be zero or more';
     }
     if (!Number.isFinite(opts.margin_mm) || (opts.margin_mm ?? 0) < 0) {
-      error = 'margin must be zero or more';
-      return false;
+      return 'margin must be zero or more';
     }
-    return true;
+    return null;
+  }
+
+  function validateOptions(opts: BinOptions): boolean {
+    const msg = optionsError(opts);
+    if (msg) error = msg;
+    return msg === null;
   }
 
   /** Turn the stored outline by the field's degrees and rebuild the bin around it. */
   async function turnOutline() {
-    if (!tool) return;
+    if (!loaded || !tool) return;
+    const targetId = tool.id;
+    const myCtx = ctx;
     const deg = Number(turnDeg);
     if (!Number.isFinite(deg)) {
       turnError = 'the turn must be a number of degrees';
@@ -582,14 +748,19 @@
     }
     turnBusy = true;
     try {
-      const updated = await turnTool(tool.id, deg);
+      const updated = await turnTool(targetId, deg);
       onupdated(updated);
-      turnDeg = '0';
-      turnNote = null;
-      turnError = null;
-      await request('keep');
+      if (destroyed || !myCtx.live) return;
+      if (tool?.id === targetId) {
+        turnDeg = '0';
+        turnNote = null;
+        turnError = null;
+      }
+      if (isToolInBin(placements, targetId)) await request('keep');
     } catch (e) {
-      turnError = e instanceof Error ? e.message : String(e);
+      if (!destroyed && myCtx.live && tool?.id === targetId) {
+        turnError = e instanceof Error ? e.message : String(e);
+      }
     } finally {
       turnBusy = false;
     }
@@ -597,16 +768,23 @@
 
   /** Straighten the stored outline: the API turns its long axis plumb and says by how much. */
   async function straightenOutline() {
-    if (!tool) return;
+    if (!loaded || !tool) return;
+    const targetId = tool.id;
+    const myCtx = ctx;
     turnBusy = true;
     try {
-      const res = await straightenTool(tool.id);
+      const res = await straightenTool(targetId);
       onupdated(res.tool);
-      turnNote = alignedNote(res.turned_deg);
-      turnError = null;
-      await request('keep');
+      if (destroyed || !myCtx.live) return;
+      if (tool?.id === targetId) {
+        turnNote = alignedNote(res.turned_deg);
+        turnError = null;
+      }
+      if (isToolInBin(placements, targetId)) await request('keep');
     } catch (e) {
-      turnError = e instanceof Error ? e.message : String(e);
+      if (!destroyed && myCtx.live && tool?.id === targetId) {
+        turnError = e instanceof Error ? e.message : String(e);
+      }
     } finally {
       turnBusy = false;
     }
@@ -614,15 +792,20 @@
 
   /** Post the tool's finger holes, then rebuild the board so the bin shows the notch. */
   async function saveHoles(next: Cut[], toolId = tool?.id) {
-    if (toolId === undefined) return;
+    if (!loaded || toolId === undefined) return;
+    const targetId = toolId;
+    const myCtx = ctx;
     holesBusy = true;
     holesError = null;
     try {
-      const updated = await setFingerHoles(toolId, next);
+      const updated = await setFingerHoles(targetId, next);
       onupdated(updated);
-      await request('keep');
+      if (destroyed || !myCtx.live) return;
+      if (isToolInBin(placements, targetId)) await request('keep');
     } catch (e) {
-      holesError = e instanceof Error ? e.message : String(e);
+      if (!destroyed && myCtx.live && tool?.id === targetId) {
+        holesError = e instanceof Error ? e.message : String(e);
+      }
     } finally {
       holesBusy = false;
     }
@@ -698,17 +881,9 @@
     await saveHoles(next);
   }
 
-  /** Drop a pending nudge burst: whatever action comes next posts the board itself. */
-  function flushNudge() {
-    if (nudgeTimer) {
-      clearTimeout(nudgeTimer);
-      nudgeTimer = null;
-    }
-  }
-
   /** A drag keeps the grid; a turn can need a wider one, so it fits (see modeFor). */
   async function place(next: Placement, gridHint?: Grid | null) {
-    flushNudge();
+    clearRebuildTimers();
     const prev = placements.find((p) => p.tool_id === next.tool_id);
     placements = upsertPlacement(placements, next);
     // a reset carries the grid the element was in, so the restore is exact (no refit)
@@ -718,6 +893,7 @@
 
   /** An arrow nudge moves the board at once; the request lands once the burst settles. */
   function nudge(next: Placement) {
+    ctx.dirty = true;
     placements = upsertPlacement(placements, next);
     if (nudgeTimer) clearTimeout(nudgeTimer);
     nudgeTimer = setTimeout(() => {
@@ -726,66 +902,89 @@
     }, 300);
   }
 
-  /** Add a stored tool to the board; the grid fits the group again. */
-  async function add(toolId: number) {
-    flushNudge();
-    const t = tools.find((x) => x.id === toolId);
-    if (!t || placements.some((p) => p.tool_id === toolId)) return;
-    placements = addPlacement(placements, toolId, t.outline, toolMap, grid, insetMm);
-    await request('fit');
+  /** Switch which tool the per-tool drawer settings show, without reloading the board. */
+  function switchActiveTool(id: number) {
+    if (tool?.id === id) return;
+    turnDeg = '0';
+    turnNote = null;
+    turnError = null;
+    holesError = null;
+    onselect?.(id);
+    syncEntry(ctx, id);
   }
 
-  /** Take a tool off the board; taking the last one is New bin, so Undo brings it back. */
+  /** Add a tool (checkbox tick or row click) or activate an already-placed row. */
+  async function addPlaced(toolId: number, activate: boolean) {
+    if (!loaded || (!isToolInBin(placements, toolId) && generating)) return;
+    const change = addToolToBoard(
+      placements,
+      toolId,
+      tool?.id ?? null,
+      toolMap,
+      grid,
+      insetMm,
+      activate,
+    );
+    if (change.kind === 'noop') return;
+    switchActiveTool(change.activeId);
+    if (change.kind === 'fit') {
+      clearRebuildTimers();
+      ctx.dirty = true;
+      placements = change.placements;
+      syncEntry(ctx, change.activeId);
+      await request('fit');
+    }
+  }
+
+  /** Remove a tool (shared by checkbox untick and the 2D plane); removing the last discards. */
   async function removePlaced(toolId: number) {
-    flushNudge();
-    const rest = removePlacement(placements, toolId);
-    if (rest.length === 0) {
-      await newBin();
+    if (!loaded || generating) return;
+    const change = removeToolFromBoard(placements, toolId, tool?.id ?? null);
+    if (change.kind === 'noop') return;
+    clearRebuildTimers();
+    switchActiveTool(change.activeId);
+    if (change.kind === 'discard') {
+      if (boardHistory !== null) {
+        boardHistory = recordDiscard(boardHistory);
+      }
+      await discardBoard(change.activeId);
       return;
     }
-    placements = rest;
+    ctx.dirty = true;
+    placements = change.placements;
+    syncEntry(ctx, change.activeId);
     await request('fit');
   }
 
-  /** Empty the board and delete its stored row (also what a redo of a discard does). */
-  async function discardBoard() {
-    flushNudge();
+  /** Empty the board and delete its stored row by id (also what a redo of a discard does). */
+  async function discardBoard(activeId = tool?.id ?? null) {
+    clearRebuildTimers();
     if (saveTimer) {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
-    const id = savedBinId;
-    savedBinId = null;
+    seq += 1;
+    inflightBuild = null;
+    generating = false;
+    const id = ctx.savedBinId;
+    nextCtx(true);
     binName = '';
-    lastSaved = null;
     saveState = 'idle';
-    if (id !== null) {
-      try {
-        await deleteBin(id);
-      } catch {
-        // the row is already gone
-      }
-    }
     if (binResult) URL.revokeObjectURL(binResult.url);
     binResult = null;
     placements = [];
     channels = [];
     grid = null;
     error = null;
-    retryRequest = null;
-  }
-
-  /** Discard the board as ONE undoable history entry (New bin). */
-  async function newBin() {
-    flushNudge();
-    if (boardHistory !== null) {
-      boardHistory = recordDiscard(boardHistory);
+    retryOp = null;
+    syncEntry(ctx, activeId);
+    if (id !== null) {
+      await deleteStoredBin(id);
     }
-    await discardBoard();
   }
 
   async function fit() {
-    flushNudge();
+    clearRebuildTimers();
     await request('fit');
   }
 
@@ -829,6 +1028,8 @@
 
   /** A setting rebuilds the bin once it settles, so the download is what is on screen. */
   function rebuild() {
+    if (!loaded) return;
+    ctx.dirty = true;
     if (marginTimer) clearTimeout(marginTimer);
     marginTimer = setTimeout(() => {
       marginTimer = null;
@@ -890,9 +1091,7 @@
     await request('keep');
   }
 
-  const retryBuild = $derived(
-    !marginTimer && !nudgeTimer && retryRequest !== null && placements.length > 0,
-  );
+  const retryBuild = $derived(!marginTimer && !nudgeTimer && retryOp !== null);
   const retrySave = $derived(!marginTimer && !nudgeTimer && !error && saveState === 'failed');
 
   const clearanceMm = $derived(Number(clearance));
@@ -927,23 +1126,39 @@
 
         {#if drawerOpen}
           <div class="drawer-body">
+            <fieldset class="drawer-fields" disabled={!loaded}>
               <section class="tools-group" data-testid="tool-list">
                 <h4>Tools</h4>
                 <ul>
-                  {#each tools as t (t.id)}
-                    <li>
+                  {#each toolRows as row (row.tool.id)}
+                    <li
+                      class="tool-item {row.placed ? 'placed' : ''} {row.active ? 'active' : ''}"
+                      data-testid="tool-item-{row.tool.id}"
+                    >
+                      <input
+                        type="checkbox"
+                        class="tool-check"
+                        checked={row.placed}
+                        disabled={!loaded || generating}
+                        aria-label="Include {row.tool.name} in this bin"
+                        data-testid="tool-check-{row.tool.id}"
+                        onchange={() =>
+                          void (row.placed ? removePlaced(row.tool.id) : addPlaced(row.tool.id, false))}
+                      />
                       <button
                         type="button"
-                        class={t.id === tool.id ? 'active' : ''}
-                        onclick={() => onselect?.(t.id)}
+                        class="tool-select {row.active ? 'active' : ''}"
+                        disabled={!loaded || (!row.placed && generating)}
+                        aria-current={row.active ? 'true' : undefined}
+                        onclick={() => void addPlaced(row.tool.id, true)}
                         data-testid="tool-row"
                       >
-                        <span>{t.name}</span>
-                        <span class="muted">{t.thickness_mm === null ? '—' : `${t.thickness_mm} mm`}</span>
+                        <span class="tool-name">{row.tool.name}</span>
+                        <span class="tool-meta">{row.tool.thickness_mm === null ? '—' : `${row.tool.thickness_mm} mm`}</span>
                       </button>
                     </li>
                   {:else}
-                    <li class="muted">No tools yet.</li>
+                    <li class="muted small">No tools with an outline yet.</li>
                   {/each}
                 </ul>
               </section>
@@ -1132,17 +1347,9 @@
                       · not saved
                     {/if}
                   </span>
-                  {#each unplaced as t (t.id)}
-                    <button type="button" onclick={() => add(t.id)} disabled={generating} data-testid={`add-tool-${t.id}`}>
-                      + {t.name}
-                    </button>
-                  {/each}
                   {#if placements.length > 0}
                     <button type="button" onclick={fit} disabled={generating} data-testid="fit-grid" title="Fit the grid to the placed tools">
                       Fit grid
-                    </button>
-                    <button type="button" onclick={newBin} disabled={generating} data-testid="new-bin" title="Discard this board and start a new bin">
-                      New bin
                     </button>
                   {/if}
                   <button
@@ -1442,23 +1649,21 @@
                   {/if}
                 </div>
               </details>
+            </fieldset>
 
-              {#if error}
-                <p class="error" role="alert">{error}</p>
-              {/if}
-              {#if retryBuild || retrySave}
-                <button
-                  type="button"
-                  class="ghost"
-                  onclick={() =>
-                    retryBuild && retryRequest
-                      ? void request(retryRequest.mode, retryRequest.save)
-                      : void saveNow()}
-                  disabled={generating}
-                  data-testid={retryBuild ? 'retry-bin' : 'retry-save'}
-                >{retryBuild ? 'Retry' : 'Retry save'}</button>
-              {/if}
-            </div>
+            {#if error}
+              <p class="error" role="alert">{error}</p>
+            {/if}
+            {#if retryBuild || retrySave}
+              <button
+                type="button"
+                class="ghost"
+                onclick={() => (retryBuild ? retryOp?.() : void saveNow())}
+                disabled={generating}
+                data-testid={retryBuild ? 'retry-bin' : 'retry-save'}
+              >{retryBuild ? 'Retry' : 'Retry save'}</button>
+            {/if}
+          </div>
         {/if}
       </aside>
 
@@ -1511,7 +1716,7 @@
                   {#if tool.outline.length === 0}
                     Save an outline first.
                   {:else if placements.length === 0}
-                    Add a tool from the Board section to lay out its pocket.
+                    Tick a tool in the Tools section to lay out its pocket.
                   {:else if error}
                     Check the error in the drawer to build the bin.
                   {/if}
@@ -1521,7 +1726,7 @@
             <BinPlanePill
               bind:snapStep
               helpOpen={pillHelp}
-              busy={generating}
+              busy={!loaded || generating}
               canAdd={!!grid}
               canRecenter={placements.length > 0}
               onchannel={() => void addChannel()}
@@ -1621,6 +1826,15 @@
     flex: 1;
     min-height: 0;
   }
+  .drawer-fields {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+  }
   .tools-group ul {
     list-style: none;
     padding: 0;
@@ -1629,17 +1843,66 @@
     flex-direction: column;
     gap: 0.2rem;
   }
-  .tools-group li button {
-    width: 100%;
+  .tool-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0.1rem 0.35rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+  }
+  .tool-item.placed {
+    background: var(--elevated);
+    border-color: var(--line-2);
+  }
+  .tool-item.active {
+    background: var(--accent-muted);
+    border-color: var(--accent);
+  }
+  .tool-check {
+    flex: 0 0 auto;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    padding: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .tool-check:disabled {
+    cursor: default;
+  }
+  .tool-select {
+    flex: 1 1 auto;
+    min-width: 0;
     display: flex;
     justify-content: space-between;
-    gap: 0.5rem;
+    align-items: baseline;
+    gap: var(--space-2);
     text-align: left;
     font-size: var(--text-sm);
-    padding: 0.3rem 0.55rem;
+    padding: 0.25rem 0.35rem;
+    background: none;
+    border: none;
+    color: var(--muted);
   }
-  .tools-group li button.active {
-    border-color: var(--accent);
+  .tool-item.placed .tool-select {
+    color: var(--text);
+  }
+  .tool-item.active .tool-select {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .tool-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tool-meta {
+    flex: 0 0 auto;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
   }
   .sec {
     border-top: 1px solid var(--line);
