@@ -148,6 +148,15 @@
   let dragChannel = $state<{ index: number; start: Point; startCut: Cut } | null>(null);
   let dragLabel = $state<{ index: number; start: Point; startLabel: Label } | null>(null);
   let labelPreview = $state<Label | null>(null);
+  let rotatingLabel = $state<{
+    index: number;
+    centre: Point;
+    startPt: Point;
+    startAngle: number;
+    base: number;
+    moved: boolean;
+  } | null>(null);
+  let labelRotPreview = $state<Label | null>(null);
   let channelPreview = $state<Cut | null>(null);
   /** The element the pointer is over, read from the same markup a press hits. */
   let hover = $state<PlaneTarget>(null);
@@ -387,11 +396,72 @@
     zoom = { ...IDENTITY };
   }
 
+  function startLabelRotate(e: PointerEvent, index: number) {
+    if (busy) return;
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    const l = labels[index];
+    const centre = { x: l.x_mm, y: l.y_mm };
+    const pt = toMm(e);
+    rotatingLabel = {
+      index,
+      centre,
+      startPt: pt,
+      startAngle: angleOf(pt, centre),
+      base: l.rotation_deg,
+      moved: false,
+    };
+    labelRotPreview = l;
+  }
+
+  /** A label turn: Shift snaps to 15 degree steps, Ctrl to another object's angle. */
+  function moveLabelRotate(e: PointerEvent) {
+    const r = rotatingLabel;
+    if (!r) return;
+    const pt = toMm(e);
+    const l = labels[r.index];
+    if (!l) return;
+    const moved = Math.hypot(pt.x - r.startPt.x, pt.y - r.startPt.y) > 0.4;
+    const raw = normaliseDegrees(r.base + (angleOf(pt, r.centre) - r.startAngle));
+    const notable = [
+      ...placements.map((q) => q.rotation_deg),
+      ...labels.filter((_, i) => i !== r.index).map((q) => q.rotation_deg),
+    ];
+    const deg = e.shiftKey
+      ? Math.round(raw / 15) * 15
+      : e.ctrlKey || e.metaKey
+        ? snapAngleTo(raw, notable)
+        : snapTurn(raw);
+    rotatingLabel = { ...r, moved: r.moved || moved };
+    labelRotPreview = moved ? { ...l, rotation_deg: deg } : l;
+  }
+
+  function endLabelRotate(e: PointerEvent, cancelled = false) {
+    const r = rotatingLabel;
+    if (!r) return;
+    (e.currentTarget as Element).releasePointerCapture?.(e.pointerId);
+    const preview = labelRotPreview;
+    rotatingLabel = null;
+    labelRotPreview = null;
+    if (cancelled || !preview) return;
+    const l = labels[r.index];
+    if (!l) return;
+    const next = r.moved ? preview : { ...l, rotation_deg: normaliseDegrees(l.rotation_deg + 90) };
+    if (next.rotation_deg === l.rotation_deg) return;
+    onlabel?.(labels.map((x, i) => (i === r.index ? next : x)));
+  }
+
   function labelAt(i: number): Label | null {
     return dragLabel && dragLabel.index === i && labelPreview ? labelPreview : (labels[i] ?? null);
   }
 
-  const shownLabels = $derived(labels.map((l, i) => labelAt(i) ?? l));
+  const shownLabels = $derived(
+    labels.map((l, i) => {
+      if (rotatingLabel && rotatingLabel.index === i && labelRotPreview) return labelRotPreview;
+      return labelAt(i) ?? l;
+    }),
+  );
 
   function startLabelDrag(e: PointerEvent, index: number) {
     if (busy) return;
@@ -897,6 +967,21 @@
           font-family={cur.family === 'serif' ? 'Georgia, serif' : 'Arial, sans-serif'}
           class="bin-label-text"
         >{cur.text}</text>
+        <g
+          class="rotate-handle label-rotate"
+          role="button"
+          tabindex="0"
+          aria-label="Turn the label"
+          data-testid={`label-rotate-${i}`}
+          transform={`translate(${cur.x_mm} ${cur.y_mm - cur.size_mm * 1.3}) scale(${1 / zoom.scale})`}
+          onpointerdown={(e) => startLabelRotate(e, i)}
+          onpointermove={moveLabelRotate}
+          onpointerup={(e) => endLabelRotate(e)}
+          onpointercancel={(e) => endLabelRotate(e, true)}
+        >
+          <circle r="2.8" class="rot-bg" />
+          <path d="M -0.9 1.9 A 2.1 2.1 0 1 1 1.9 -0.9" class="rot-arrow" />
+        </g>
       </g>
     {/each}
 
