@@ -14,7 +14,7 @@
 //! 16000.000000 mm³ with the cutter's top exactly at the wall top, watertight), so there is
 //! no overshoot constant.
 
-use crate::shell::{extrude, extrude_scaled};
+use crate::shell::extrude;
 use manifold_rust::cross_section::CrossSection;
 use manifold_rust::linalg::{Vec2, Vec3};
 use manifold_rust::manifold::Manifold;
@@ -230,25 +230,8 @@ pub fn cut_chamfer(
         }
     };
     let centre = to_solid(Point { x: cut.x, y: cut.y });
-    let outer = cs.offset(chamfer);
-    if outer.is_empty() || outer.area() <= 0.0 {
-        return None;
-    }
-    let ib = cs.bounds();
-    let ob = outer.bounds();
-    let iw = (ib.max.x - ib.min.x).max(1e-6);
-    let ih = (ib.max.y - ib.min.y).max(1e-6);
-    let ow = (ob.max.x - ob.min.x).max(1e-6);
-    let oh = (ob.max.y - ob.min.y).max(1e-6);
-    let polys = cs.to_polygons();
-    if polys.is_empty() {
-        return None;
-    }
-    let solid = extrude_scaled(&polys, chamfer, (ow / iw, oh / ih));
-    if solid.is_empty() {
-        return None;
-    }
-    Some(solid.translate(Vec3::new(centre.x, centre.y, wall_top_z - chamfer)))
+    let solid = crate::chamfer::bevel(&cs, chamfer, wall_top_z)?;
+    Some(solid.translate(Vec3::new(centre.x, centre.y, 0.0)))
 }
 
 /// Resolve the depth a cut is made at: its own override, else the placement's override, else

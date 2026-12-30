@@ -1379,6 +1379,44 @@ mod chamfer_tests {
     }
 
     #[test]
+    fn a_chamfer_is_the_same_width_all_the_way_round_an_outline() {
+        // an L: a 60 x 10 arm on a 20 x 20 leg. Its 2 mm bevel opens the top face by the
+        // outline's own offset (area 800 + perimeter 160 * 2 + corners ~ 1120 mm2). An affine
+        // scale of the outline — what the frustum did — opens the inner edge of the arm by
+        // nothing and gives 800 * 64/60 * 24/20 = 1024 mm2: the 0.01 mm bevel the plier showed
+        // along its sides.
+        let mut p = pocket();
+        p.points = vec![
+            Point { x: 12.0, y: 12.0 },
+            Point { x: 72.0, y: 12.0 },
+            Point { x: 72.0, y: 22.0 },
+            Point { x: 32.0, y: 22.0 },
+            Point { x: 32.0, y: 32.0 },
+            Point { x: 12.0, y: 32.0 },
+        ];
+        let s = spec(2.0);
+        let outer_w = s.grid_x * shell::GF_GRID - 0.5;
+        let outer_h = s.grid_y * shell::GF_GRID - 0.5;
+        let wall_top_z = s.height_units * shell::GF_HEIGHT_UNIT;
+        let bevel =
+            chamfer::pocket_chamfer(&p, &s, 2.0, 20.0, wall_top_z, outer_w, outer_h).unwrap();
+        // just under the top face: the opening is the outline offset by 2 mm on every side
+        let top = bevel.slice(wall_top_z - 0.05);
+        let area = top.area();
+        assert!(
+            area > 1070.0 && area < 1160.0,
+            "the bevel's top opening is the outline offset, not a scale: {area}"
+        );
+        // and at the chamfer's floor the bevel is the outline itself: 60 x 10 + 20 x 10
+        let floor = bevel.slice(wall_top_z - 2.0 + 0.05);
+        assert!(
+            (floor.area() - 800.0).abs() < 1.0,
+            "floor area {}",
+            floor.area()
+        );
+    }
+
+    #[test]
     fn a_chamfer_without_a_pocket_cuts_nothing_extra() {
         let plain = build_bin(&spec(0.0), &[]).unwrap().volume();
         let bevel = build_bin(&spec(2.0), &[]).unwrap().volume();
