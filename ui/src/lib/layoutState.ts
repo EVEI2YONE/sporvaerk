@@ -171,6 +171,8 @@ export interface BoardSnapshot {
   margin_mm: number;
   /** Bin-level finger channels: a scoop that spans several pockets, so it belongs to the board. */
   channels: Cut[];
+  /** The bin's own name in the library; empty names it after its tools. */
+  name?: string;
 }
 
 /** Two placements lists are the same when every entry matches within 0.01 mm — the API answers
@@ -202,6 +204,7 @@ export function sameBoard(a: BoardSnapshot, b: BoardSnapshot): boolean {
     a.clearance === b.clearance &&
     a.padding === b.padding &&
     a.margin_mm === b.margin_mm &&
+    (a.name ?? '') === (b.name ?? '') &&
     samePlacements(a.placements, b.placements) &&
     sameChannels(a.channels, b.channels)
   );
@@ -218,6 +221,7 @@ function sameChannels(a: Cut[], b: Cut[]): boolean {
       c.y === d.y &&
       c.radius === d.radius &&
       c.rotation === d.rotation &&
+      (c.depth_override ?? null) === (d.depth_override ?? null) &&
       (c.width ?? null) === (d.width ?? null) &&
       (c.height ?? null) === (d.height ?? null)
     );
@@ -239,6 +243,7 @@ export function binBody(s: BoardSnapshot): BinSaveBody {
     margin_mm: s.margin_mm,
     placements: s.placements,
     channels: s.channels,
+    name: s.name,
   };
 }
 

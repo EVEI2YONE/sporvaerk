@@ -3,7 +3,7 @@
 - [x] 1. Palette, light theme, phone bottom bar.
 - [x] 2. Tool library.
 - [x] 3. Photo to outline.
-- [ ] 4. Bin editor.
+- [x] 4. Bin editor.
 - [ ] 5. Tool page, foam and tray.
 - [ ] 6. Settings page; gate (`cargo test --locked`, `pnpm test`, `pnpm check`, `nix flake check`), archive.
 
@@ -16,4 +16,5 @@
 | running app | headless WebKit, test masker, 1440 and 447 px wide | upload to bin works in both themes |
 | library | headless WebKit, 13 checks (order, selection, saved bins, undo, delete asks, phone width) | all pass |
 | photo to outline | headless WebKit, 13 checks (asks before redraw, name and thickness saved, empty length) | all pass |
+| bin editor | headless WebKit, 19 checks (live rebuild, grid, name, hole fields, undo, phone width) | all pass |
 | gate | `nix flake check`, `openspec validate` | not run: no nix here |

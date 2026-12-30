@@ -23,6 +23,7 @@
   import { notchFromOutline } from '../lib/holes';
   import {
     HOLE_SHAPES,
+    cutCornerRadius,
     cutHeight,
     cutWidth,
     cutWithShape,
@@ -145,11 +146,12 @@
   let pillHelp = $state(false);
   /** An arrow-key burst coalesces into one request (trailing debounce). */
   let nudgeTimer: ReturnType<typeof setTimeout> | null = null;
-  /** A margin-slider drag coalesces into one rebuild (trailing debounce). */
+  /** A drag or typing in a setting coalesces into one rebuild (trailing debounce). */
   let marginTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** The stored bin this board is (null until the first change is written) and its write state. */
   let savedBinId = $state<number | null>(null);
+  let binName = $state('');
   let saveState = $state<'idle' | 'saving' | 'saved' | 'failed'>('idle');
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   let writeSeq = 0;
@@ -165,6 +167,14 @@
   let margin = $state('5');
   let magnets = $state(true);
   let lip = $state(true);
+
+  /** The finger-hole fields under Advanced; x and y are from the outline's centre. */
+  const HOLE_PLACE = [
+    ['x', 'Across (mm)'],
+    ['y', 'Along (mm)'],
+    ['rotation', 'Angle (°)'],
+    ['corner_radius', 'Corner (mm)'],
+  ] as const;
 
   // The tool's finger holes (the Tool group's list): a change posts the whole list.
   let holesBusy = $state(false);
@@ -226,6 +236,7 @@
       grid,
       placements,
       channels,
+      name: binName,
       height_units: opts.height_units ?? 0,
       cutout_depth: opts.cutout_depth ?? 0,
       cutout_chamfer: opts.cutout_chamfer ?? 0,
@@ -260,6 +271,7 @@
     grid = st.grid;
     placements = st.placements;
     channels = st.channels;
+    binName = st.name ?? '';
     heightUnits = String(st.height_units);
     cutoutDepth = String(st.cutout_depth);
     clearance = String(st.clearance);
@@ -327,6 +339,7 @@
       padding: opts.padding ?? 0,
       margin_mm: opts.margin_mm ?? 5,
       channels,
+      name: binName,
     };
   }
 
@@ -372,6 +385,7 @@
   /** Show a stored bin: its grid, placements and options, and the mesh rebuilt from them. */
   function adopt(row: SavedBin) {
     savedBinId = row.id;
+    binName = row.name;
     grid = { x: row.grid_x, y: row.grid_y };
     placements = row.placements;
     heightUnits = String(row.height_units);
@@ -626,6 +640,16 @@
     await saveHoles(next);
   }
 
+  /** A hole's position, angle or corner radius. */
+  async function setHoleNumber(i: number, key: 'x' | 'y' | 'rotation' | 'corner_radius', value: string) {
+    const v = Number(value);
+    if (value.trim() === '' || !Number.isFinite(v)) {
+      holesError = 'that field takes a number';
+      return;
+    }
+    await saveHoles(holes.map((h, k) => (k === i ? { ...h, [key]: v } : h)));
+  }
+
   /** Remove one hole. */
   async function removeHole(i: number) {
     await saveHoles(holes.filter((_, k) => k !== i));
@@ -701,35 +725,18 @@
     await request('fit');
   }
 
-  /** Take a tool off the board; the last one deletes the stored bin and clears the view. */
+  /** Take a tool off the board; taking the last one is New bin, so Undo brings it back. */
   async function removePlaced(toolId: number) {
     flushNudge();
-    placements = removePlacement(placements, toolId);
-    if (placements.length === 0) {
-      if (binResult) URL.revokeObjectURL(binResult.url);
-      binResult = null;
-      error = null;
-      const id = savedBinId;
-      savedBinId = null;
-      lastSaved = null;
-      if (saveTimer) {
-        clearTimeout(saveTimer);
-        saveTimer = null;
-      }
-      saveState = 'idle';
-      if (id !== null) {
-        try {
-          await deleteBin(id);
-        } catch {
-          // the row is already gone
-        }
-      }
+    const rest = removePlacement(placements, toolId);
+    if (rest.length === 0) {
+      await newBin();
       return;
     }
+    placements = rest;
     await request('fit');
   }
 
-  /** Discard the board: delete its stored row, if any, and clear the view. */
   /** Empty the board and delete its stored row (also what a redo of a discard does). */
   async function discardBoard() {
     flushNudge();
@@ -739,6 +746,7 @@
     }
     const id = savedBinId;
     savedBinId = null;
+    binName = '';
     lastSaved = null;
     saveState = 'idle';
     if (id !== null) {
@@ -794,7 +802,7 @@
   });
 
   /** The margin slider: the limit moves at once (every placed tool and channel is pulled
-   *  inside it) and the board is rebuilt once the drag settles. */
+   *  inside it). */
   function setMargin(v: string) {
     margin = v;
     const m = Number(v);
@@ -805,11 +813,23 @@
       );
       channels = channels.map((c) => clampChannelCentre(c, grid as Grid, inset));
     }
+    rebuild();
+  }
+
+  /** A setting rebuilds the bin once it settles, so the download is what is on screen. */
+  function rebuild() {
     if (marginTimer) clearTimeout(marginTimer);
     marginTimer = setTimeout(() => {
       marginTimer = null;
       void request('keep');
     }, 300);
+  }
+
+  /** A grid typed by hand holds until Fit grid, or a tool is added or taken off. */
+  async function setGrid(axis: 'x' | 'y', cells: number) {
+    if (!grid || !Number.isInteger(cells) || cells < 1) return;
+    grid = { ...grid, [axis]: cells };
+    setMargin(margin);
   }
 
   /** Remove one channel and rebuild the board. */
@@ -959,17 +979,7 @@
                       value={heightUnits}
                       range={HEIGHT_UNITS_RANGE}
                       testid="height-units"
-                      oninput={(v) => (heightUnits = v)}
-                    />
-                    <SliderField
-                      id="margin"
-                      label="Outer margin"
-                      help={PARAM_HINTS.margin}
-                      unit="mm"
-                      value={margin}
-                      range={MARGIN_RANGE}
-                      testid="margin"
-                      oninput={(v) => setMargin(v)}
+                      oninput={(v) => ((heightUnits = v), rebuild())}
                     />
                   </div>
                   <p class="readout" data-testid="grid-readout">
@@ -979,6 +989,37 @@
                       grid is fitted when the bin is generated
                     {/if}
                   </p>
+                  <details class="adv">
+                    <summary>Advanced</summary>
+                    <div class="fields">
+                      <SliderField
+                        id="margin"
+                        label="Outer margin"
+                        help={PARAM_HINTS.margin}
+                        unit="mm"
+                        value={margin}
+                        range={MARGIN_RANGE}
+                        testid="margin"
+                        oninput={(v) => setMargin(v)}
+                      />
+                      {#if grid}
+                        {#each ['x', 'y'] as const as axis (axis)}
+                          <div class="field">
+                            <label for="grid-{axis}">Grid {axis === 'x' ? 'width' : 'length'} (cells)</label>
+                            <input
+                              id="grid-{axis}"
+                              type="number"
+                              min="1"
+                              step="1"
+                              value={grid[axis]}
+                              data-testid="grid-{axis}"
+                              onchange={(e) => setGrid(axis, Number(e.currentTarget.value))}
+                            />
+                          </div>
+                        {/each}
+                      {/if}
+                    </div>
+                  </details>
                 </div>
               </details>
 
@@ -990,6 +1031,9 @@
                   </span>
                 </summary>
                 <div class="sec-body">
+                  {#if tool.thickness_mm !== null}
+                    <p class="muted small">{tool.name}'s {tool.thickness_mm} mm thickness sets its pocket depth.</p>
+                  {/if}
                   <div class="fields">
                     <SliderField
                       id="cutout-depth"
@@ -999,17 +1043,7 @@
                       value={cutoutDepth}
                       range={depthRange}
                       testid="cutout-depth"
-                      oninput={(v) => (cutoutDepth = v)}
-                    />
-                    <SliderField
-                      id="chamfer"
-                      label="Top chamfer"
-                      help={PARAM_HINTS.chamfer}
-                      unit="mm"
-                      value={chamfer}
-                      range={CHAMFER_RANGE}
-                      testid="chamfer"
-                      oninput={(v) => (chamfer = v)}
+                      oninput={(v) => ((cutoutDepth = v), rebuild())}
                     />
                     <SliderField
                       id="clearance"
@@ -1019,19 +1053,34 @@
                       value={clearance}
                       range={CLEARANCE_RANGE}
                       testid="clearance"
-                      oninput={(v) => (clearance = v)}
-                    />
-                    <SliderField
-                      id="padding"
-                      label="Padding"
-                      help={PARAM_HINTS.padding}
-                      unit="mm"
-                      value={padding}
-                      range={PADDING_RANGE}
-                      testid="padding"
-                      oninput={(v) => (padding = v)}
+                      oninput={(v) => ((clearance = v), rebuild())}
                     />
                   </div>
+                  <details class="adv">
+                    <summary>Advanced</summary>
+                    <div class="fields">
+                      <SliderField
+                        id="chamfer"
+                        label="Top chamfer"
+                        help={PARAM_HINTS.chamfer}
+                        unit="mm"
+                        value={chamfer}
+                        range={CHAMFER_RANGE}
+                        testid="chamfer"
+                        oninput={(v) => ((chamfer = v), rebuild())}
+                      />
+                      <SliderField
+                        id="padding"
+                        label="Padding"
+                        help={PARAM_HINTS.padding}
+                        unit="mm"
+                        value={padding}
+                        range={PADDING_RANGE}
+                        testid="padding"
+                        oninput={(v) => ((padding = v), rebuild())}
+                      />
+                    </div>
+                  </details>
                 </div>
               </details>
 
@@ -1051,6 +1100,7 @@
                           role="switch"
                           aria-checked={lip}
                           bind:checked={lip}
+                          onchange={rebuild}
                           data-testid="stacking-lip"
                         />
                         <span class="switch-track" aria-hidden="true"></span>
@@ -1065,6 +1115,7 @@
                           role="switch"
                           aria-checked={magnets}
                           bind:checked={magnets}
+                          onchange={rebuild}
                           data-testid="magnets"
                         />
                         <span class="switch-track" aria-hidden="true"></span>
@@ -1125,6 +1176,23 @@
                     title="Redo the last undone change (Ctrl+Shift+Z)"
                   >Redo</button>
                   </div>
+
+                  {#if placements.length > 0}
+                    <div class="field">
+                      <label for="bin-name">Bin name</label>
+                      <input
+                        id="bin-name"
+                        value={binName}
+                        placeholder="named after its tools"
+                        data-testid="bin-name"
+                        onchange={(e) => {
+                          binName = e.currentTarget.value.trim();
+                          recordBoardState();
+                          queueSave();
+                        }}
+                      />
+                    </div>
+                  {/if}
 
                   <h5 title="A finger scoop that spans several pockets">Finger channels</h5>
                   <p class="muted small" data-testid="channels-summary">
@@ -1281,6 +1349,26 @@
                           onchange={(e) => setHoleDepth(i, e.currentTarget.value)}
                         />
                       </div>
+                      <details class="adv">
+                        <summary>Advanced</summary>
+                        <div class="fields">
+                          {#each HOLE_PLACE as [key, label] (key)}
+                            {#if key !== 'corner_radius' || h.shape === 'rounded_square'}
+                              <div class="field">
+                                <label for="hole-{key}-{i}">{label}</label>
+                                <input
+                                  id="hole-{key}-{i}"
+                                  value={key === 'corner_radius' ? cutCornerRadius(h) : h[key]}
+                                  inputmode="decimal"
+                                  data-testid="hole-{key}"
+                                  disabled={holesBusy}
+                                  onchange={(e) => setHoleNumber(i, key, e.currentTarget.value)}
+                                />
+                              </div>
+                            {/if}
+                          {/each}
+                        </div>
+                      </details>
                       <button
                         type="button"
                         class="ghost"
@@ -1587,6 +1675,14 @@
     flex-direction: column;
     gap: var(--space-2);
     padding-top: var(--space-3);
+  }
+  .adv summary {
+    cursor: pointer;
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+  .adv .fields {
+    padding-top: var(--space-2);
   }
   .sec-body input {
     width: 100%;

@@ -320,6 +320,7 @@ export interface BinSaveBody {
   margin_mm: number;
   placements: Placement[];
   channels?: Cut[];
+  name?: string;
 }
 
 /** A stored bin row (`GET /api/bins`). */

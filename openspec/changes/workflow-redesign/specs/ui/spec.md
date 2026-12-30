@@ -70,6 +70,37 @@ NOT be offered.
 
 ## ADDED Requirements
 
+### Requirement: The bin follows every setting
+
+A change to any bin setting MUST rebuild the bin once it settles and store it, so that the
+downloaded STL is the bin on screen. **Generate bin** stays.
+
+#### Scenario: A setting rebuilds without a button
+
+- **WHEN** the user changes the clearance to 2
+- **THEN** the bin is rebuilt and stored with clearance 2 without pressing Generate bin
+
+### Requirement: The drawer takes the finer settings under Advanced
+
+Outer margin and a grid size in cells, top chamfer and padding, and each finger hole's position,
+angle and (rounded square) corner radius MUST sit under an Advanced section of their group. A
+typed grid holds until Fit grid or a tool is added or removed. A bin name MUST be settable and
+kept across saves.
+
+#### Scenario: A typed grid is stored
+
+- **WHEN** the user types 3 into the grid width
+- **THEN** the bin is rebuilt 3 cells wide and stored so
+
+### Requirement: Taking the last tool off the board can be undone
+
+Removing the last tool MUST behave as New bin: the stored bin is deleted and Undo restores it.
+
+#### Scenario: Undo after the last tool
+
+- **WHEN** the user removes the only tool and presses Undo
+- **THEN** the board and its name are back and stored again
+
 ### Requirement: Redrawing an edited outline asks first
 
 With hand edits on the ring, a new scale, a new trace, a smoothing change or a symmetry change
