@@ -1454,6 +1454,9 @@
                   {insetMm}
                   {interior}
                   {pocketRings}
+                  handlesIn={new Map(
+                    tools.map((t) => [t.id, (t.finger_holes ?? []).map((h) => ({ x: h.x, y: h.y }))]),
+                  )}
                   {snapStep}
                   busy={generating}
                   {channels}

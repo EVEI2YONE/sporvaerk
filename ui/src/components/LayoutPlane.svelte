@@ -12,8 +12,13 @@
     outlineCentre,
     placedPoints,
     planeCursor,
+    placedPoint,
+    alignLines,
+    alignSnap,
     ringAt,
     ringsOverlap,
+    snapAngleTo,
+    type AlignLine,
     planeViewBox,
     snapTurn,
     turnPlacement,
@@ -61,6 +66,7 @@
     onnudge,
     onremove,
     channels = [],
+    handlesIn,
     onchannel,
     onremovechannel,
   }: {
@@ -74,6 +80,8 @@
     pocketRings?: Map<number, { ring: Point[]; margin: Point[]; at: Placement }>;
     /** Bin-level finger channels, drawn as their footprints on the plane. */
     channels?: Cut[];
+    /** Each tool's handles (its finger hole centres) in the tool outline's own coordinates. */
+    handlesIn?: Map<number, Point[]>;
     /** The stored tools by id: their outlines feed the drawn pockets. */
     tools: Map<number, Point[]>;
     /** The interior inset the API reported: the keep-out a pocket must stay inside, mm. */
@@ -119,6 +127,8 @@
   /** A pointer position in the plane's millimetres (the viewBox frame). */
   let dragging = $state<{ toolId: number; start: Point; startPlacement: Placement } | null>(null);
   let dragPreview = $state<Placement | null>(null);
+  /** The alignment guides the last drag or turn lined up on (Ctrl). */
+  let alignGuides = $state<AlignLine[]>([]);
   /** A turn drag: the tool, its centre, the pointer at the start and the rotation it began at.
    *  `moved` separates a drag from a click, which still turns a quarter turn. */
   let rotating = $state<{
@@ -200,6 +210,39 @@
     return { x: p.x, y: p.y };
   }
 
+  /** Snap window for Ctrl alignment, mm. */
+  const ALIGN_MM = 3;
+
+  /** A tool's handles — its finger hole centres — in the layout frame. */
+  function handles(toolId: number, p: Placement): Point[] {
+    const outline = tools.get(toolId) ?? [];
+    return (handlesIn?.get(toolId) ?? []).map((h) => placedPoint(h, outline, p));
+  }
+
+  /** Every line the dragged tool can line up with: the other tools' centres, edges and
+   *  handles, the channels' centres and the bin's interior edges and centre. */
+  function alignTargets(skip: number): AlignLine[] {
+    const out: AlignLine[] = [
+      ...alignLines(
+        [
+          { x: inner.minX, y: inner.minY },
+          { x: inner.maxX, y: inner.minY },
+          { x: inner.maxX, y: inner.maxY },
+          { x: inner.minX, y: inner.maxY },
+        ],
+        [],
+      ),
+    ];
+    for (const it of items) {
+      if (it.p.tool_id === skip) continue;
+      out.push(...alignLines(it.pts, handles(it.p.tool_id, it.p)));
+    }
+    for (const c of channels) {
+      out.push({ axis: 'x', v: c.x }, { axis: 'y', v: c.y });
+    }
+    return out;
+  }
+
   function startDrag(e: PointerEvent, placement: Placement) {
     if (busy) return;
     e.preventDefault();
@@ -245,7 +288,15 @@
     if (!p) return;
     const moved = Math.hypot(pt.x - r.startPt.x, pt.y - r.startPt.y) > 0.4;
     const raw = normaliseDegrees(r.base + (angleOf(pt, r.centre) - r.startAngle));
-    const deg = e.shiftKey ? Math.round(raw * 100) / 100 : snapTurn(raw);
+    // Shift snaps the turn to 15 degree steps; Ctrl lines it up with another tool's angle
+    const deg = e.shiftKey
+      ? Math.round(raw / 15) * 15
+      : e.ctrlKey || e.metaKey
+        ? snapAngleTo(
+            raw,
+            placements.filter((q) => q.tool_id !== p.tool_id).map((q) => q.rotation_deg),
+          )
+        : snapTurn(raw);
     rotating = { ...r, moved: r.moved || moved };
     rotPreview = moved
       ? clampPlacement({ ...p, rotation_deg: deg }, grid, tools.get(p.tool_id) ?? [], insetMm)
@@ -341,17 +392,42 @@
       tools.get(d.toolId) ?? [],
       insetMm,
     );
+    // Shift locks the move to its dominant axis; Ctrl lines it up with the other objects
+    let cand = candidate;
+    if (e.shiftKey) {
+      const mx = cand.x_mm - d.startPlacement.x_mm;
+      const my = cand.y_mm - d.startPlacement.y_mm;
+      cand =
+        Math.abs(mx) >= Math.abs(my)
+          ? { ...cand, y_mm: d.startPlacement.y_mm }
+          : { ...cand, x_mm: d.startPlacement.x_mm };
+    }
+    let guides: AlignLine[] = [];
+    if (e.ctrlKey || e.metaKey) {
+      const ring0 = pocketRings.get(d.toolId);
+      const ring = ring0 && ring0.ring.length >= 3 ? ringAt(ring0.ring, ring0.at, cand) : [];
+      const snap = alignSnap(
+        alignLines(ring, handles(cand.tool_id, cand)),
+        alignTargets(d.toolId),
+        ALIGN_MM,
+      );
+      if (snap.dx !== 0 || snap.dy !== 0) {
+        cand = { ...cand, x_mm: cand.x_mm + snap.dx, y_mm: cand.y_mm + snap.dy };
+      }
+      guides = snap.guides;
+    }
+    alignGuides = guides;
     // the tool margin: a dragged tool stops at another tool's band
     const mine = pocketRings.get(d.toolId);
     if (mine && mine.margin.length >= 3) {
-      const halo = ringAt(mine.margin, mine.at, candidate);
+      const halo = ringAt(mine.margin, mine.at, cand);
       const blocked = items.some(
         (it) =>
           it.p.tool_id !== d.toolId && it.margin.length >= 3 && ringsOverlap(halo, it.margin),
       );
       if (blocked) return;
     }
-    dragPreview = candidate;
+    dragPreview = cand;
   }
 
   function endDrag(e: PointerEvent) {
@@ -360,6 +436,7 @@
     (e.currentTarget as Element).releasePointerCapture?.(e.pointerId);
     const released = dragPreview;
     dragging = null;
+    alignGuides = [];
     dragPreview = null;
     if (!released) return;
     // snap at the drop, then clamp: the clamp has the last word at the wall
@@ -560,6 +637,17 @@
       class="keepout"
       data-testid="keepout"
     />
+
+    {#each alignGuides as g (`${g.axis}${g.v}`)}
+      <line
+        class="align-guide"
+        data-testid="align-guide"
+        x1={g.axis === 'x' ? g.v : inner.minX}
+        y1={g.axis === 'y' ? g.v : inner.minY}
+        x2={g.axis === 'x' ? g.v : inner.maxX}
+        y2={g.axis === 'y' ? g.v : inner.maxY}
+      />
+    {/each}
 
     {#each items as it (it.p.tool_id)}
       <g class="placed" data-testid={`placed-${it.p.tool_id}`}>
@@ -791,6 +879,13 @@
     stroke: rgba(59, 158, 206, 0.45);
     stroke-width: 1;
     stroke-dasharray: 4 3;
+    vector-effect: non-scaling-stroke;
+    pointer-events: none;
+  }
+  /* The line a Ctrl drag or turn lined up on. */
+  .align-guide {
+    stroke: rgba(255, 122, 178, 0.9);
+    stroke-width: 1;
     vector-effect: non-scaling-stroke;
     pointer-events: none;
   }

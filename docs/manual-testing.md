@@ -187,7 +187,11 @@ view** on the right.
   at another tool's band and the API pushes any overlapping placement apart so two tools
   share the band (a 5 mm tool margin is a 5 mm gap). A channel is
   drawn as its footprint ring (a rounded rectangle of its shape and size) at the centre the
-  API clamped, clipped to the same rect. Each channel row's **Pinned to** select pins it to a
+  API clamped, clipped to the same rect. Dragging a tool: **Shift** locks the move to its
+  dominant axis, **Ctrl** lines the tool up with the other tools' centres, edges and handles
+  (finger holes), the channels and the bin interior, snapping within 3 mm and drawing a guide.
+  Turning: **Shift** snaps to 15 degree steps, **Ctrl** to another tool's angle. Each channel
+  row's **Pinned to** select pins it to a
   tool on the board: moving or turning that tool carries the channel (centre and rotation)
   with it, and the channel never moves the tool. Raising the **Outer margin** slider moves the keep-out at once and pulls every
   placed tool and channel inside it, then rebuilds the bin; the margin is stored with the bin. Each tool carries a centre grip, a
