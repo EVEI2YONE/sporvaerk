@@ -778,7 +778,7 @@ interior keep-out MUST be drawn. A stale answer MUST NOT replace a newer board.
 Every placed tool MUST have a turn handle and a remove handle anchored to that tool's own
 bounding box, so two tools on one board never share a handle. Dragging the turn handle MUST
 turn the tool to any angle, snapping to the nearest quarter turn (0, 90, 180, 270 degrees)
-within 7 degrees of it unless Shift is held, and MUST show the angle in degrees while the drag
+within 2 degrees of it unless Shift is held, and MUST show the angle in degrees while the drag
 runs. A click on the handle MUST turn it a quarter turn.
 
 #### Scenario: Two tools carry two handle pairs
@@ -794,8 +794,8 @@ runs. A click on the handle MUST turn it a quarter turn.
 
 #### Scenario: A turn snaps inside the 7-degree window
 
-- **WHEN** the dragged turn comes to 88 degrees
-- **THEN** the rotation is 90 degrees; at 82 degrees it stays 82; with Shift held 88 stays 88
+- **WHEN** the dragged turn comes to 89 degrees
+- **THEN** the rotation is 90 degrees; at 83 degrees it stays 83; with Shift held 89 stays 89
 
 #### Scenario: The turn reads out in degrees while dragging
 
