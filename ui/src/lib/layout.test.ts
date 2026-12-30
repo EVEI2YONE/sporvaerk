@@ -109,7 +109,10 @@ import {
   planeCursor,
   planeAnchor,
   panPlane,
+  pointInRing,
   ringAt,
+  ringsOverlap,
+  translateRing,
   planeViewBox,
   snapTurn,
   turnPlacement,
@@ -198,6 +201,46 @@ describe('ringAt', () => {
     expect(c.y).toBeCloseTo(105, 6);
     expect(Math.max(...turned.map((q) => q.x)) - Math.min(...turned.map((q) => q.x))).toBeCloseTo(30, 6);
     expect(Math.max(...turned.map((q) => q.y)) - Math.min(...turned.map((q) => q.y))).toBeCloseTo(50, 6);
+  });
+});
+
+describe('ringsOverlap', () => {
+  it('is false for rings that are apart', () => {
+    expect(ringsOverlap(box(0, 0, 10, 10), box(20, 0, 30, 10))).toBe(false);
+  });
+
+  it('is true when one ring crosses the other', () => {
+    expect(ringsOverlap(box(0, 0, 10, 10), box(5, 5, 15, 15))).toBe(true);
+  });
+
+  it('is true when one ring is inside the other', () => {
+    expect(ringsOverlap(box(2, 2, 4, 4), box(0, 0, 10, 10))).toBe(true);
+  });
+
+  it('counts touching as overlapping', () => {
+    expect(ringsOverlap(box(0, 0, 10, 10), box(10, 0, 20, 10))).toBe(true);
+  });
+
+  it('sees a gap of 5 mm between two 42 x 22 pockets', () => {
+    const a = box(0, 0, 42, 22);
+    const b = box(0, 27, 42, 49);
+    expect(ringsOverlap(a, b)).toBe(false);
+    expect(ringsOverlap(a, translateRing(b, 0, -5))).toBe(true);
+  });
+});
+
+describe('pointInRing', () => {
+  it('is inside for a point in a box and outside for one beyond it', () => {
+    expect(pointInRing({ x: 5, y: 5 }, box(0, 0, 10, 10))).toBe(true);
+    expect(pointInRing({ x: 15, y: 5 }, box(0, 0, 10, 10))).toBe(false);
+  });
+});
+
+describe('translateRing', () => {
+  it('shifts every point, and returns the same ring for no move', () => {
+    const r = box(0, 0, 10, 10);
+    expect(translateRing(r, 0, 0)).toBe(r);
+    expect(translateRing(r, 5, -2)[2]).toEqual({ x: 15, y: 8 });
   });
 });
 

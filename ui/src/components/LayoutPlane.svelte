@@ -18,6 +18,7 @@
     planeCursor,
     placementFrame,
     ringAt,
+    ringsOverlap,
     planeViewBox,
     snapCutCentre,
     snapTurn,
@@ -79,7 +80,7 @@
     interior?: Interior | null;
     /** The rings the API cut, by tool id, with the placement each was cut for: the pocket
      *  drawn is the pocket cut (outline + clearance, clipped), moved to the preview. */
-    pocketRings?: Map<number, { ring: Point[]; at: Placement }>;
+    pocketRings?: Map<number, { ring: Point[]; margin: Point[]; at: Placement }>;
     /** Bin-level finger channels, drawn as their footprints on the plane. */
     channels?: Cut[];
     /** The stored tools by id: their outlines feed the drawn pockets. */
@@ -201,8 +202,10 @@
       // outline is the fallback until an answer has arrived
       const r = pocketRings.get(p.tool_id);
       const pts = r && r.ring.length >= 3 ? ringAt(r.ring, r.at, p) : placedPoints(outline, p);
+      // the tool's margin band: the ring the API keeps clear around it, moved with the preview
+      const margin = r && r.margin.length >= 3 ? ringAt(r.margin, r.at, p) : [];
       const a = anchors(pts);
-      return { p, frame: placementFrame(outline, p), clip: clipToInterior(pts, inner), c: a.c, rot: a.rot, reset: a.reset, rem: a.rem };
+      return { p, margin, frame: placementFrame(outline, p), clip: clipToInterior(pts, inner), c: a.c, rot: a.rot, reset: a.reset, rem: a.rem };
     }),
   );
 
@@ -351,7 +354,7 @@
     const now = toMm(e);
     const dx = now.x - d.start.x;
     const dy = now.y - d.start.y;
-    dragPreview = dragPlacement(
+    const candidate = dragPlacement(
       d.startPlacement,
       dx,
       dy,
@@ -359,6 +362,17 @@
       tools.get(d.toolId) ?? [],
       insetMm,
     );
+    // the tool margin: a dragged tool stops at another tool's band
+    const mine = pocketRings.get(d.toolId);
+    if (mine && mine.margin.length >= 3) {
+      const halo = ringAt(mine.margin, mine.at, candidate);
+      const blocked = items.some(
+        (it) =>
+          it.p.tool_id !== d.toolId && it.margin.length >= 3 && ringsOverlap(halo, it.margin),
+      );
+      if (blocked) return;
+    }
+    dragPreview = candidate;
   }
 
   function endDrag(e: PointerEvent) {
@@ -653,6 +667,10 @@
 
     {#each items as it (it.p.tool_id)}
       <g class="placed" data-testid={`placed-${it.p.tool_id}`}>
+        {#if it.margin.length >= 3}
+          <!-- the tool's margin band: no other tool or channel may enter it -->
+          <path d={ringPath(it.margin)} class="margin-halo" data-testid={`margin-${it.p.tool_id}`} />
+        {/if}
         {#if it.clip.length >= 3}
           <path
             d={ringPath(it.clip)}
@@ -902,6 +920,15 @@
     stroke: rgba(59, 158, 206, 0.45);
     stroke-width: 1;
     stroke-dasharray: 4 3;
+    vector-effect: non-scaling-stroke;
+    pointer-events: none;
+  }
+  /* A tool's margin band: fainter than the wall keep-out, dashed, never a target. */
+  .margin-halo {
+    fill: none;
+    stroke: rgba(59, 158, 206, 0.28);
+    stroke-width: 1;
+    stroke-dasharray: 2 3;
     vector-effect: non-scaling-stroke;
     pointer-events: none;
   }

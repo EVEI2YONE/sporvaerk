@@ -133,7 +133,9 @@
   let binResult = $state<BinResult | null>(null);
   /** The rings the API cut, by tool id, with the placement each was cut for. The plane draws
    *  these, so a pocket is drawn grown by its clearance and clipped, not as the outline. */
-  let pocketRings = $state<Map<number, { ring: Point[]; at: Placement }>>(new Map());
+  let pocketRings = $state<
+    Map<number, { ring: Point[]; margin: Point[]; at: Placement }>
+  >(new Map());
   let generating = $state(false);
 
   /** The settings drawer: collapsible to a narrow rail so the panes take the full width. */
@@ -291,6 +293,7 @@
             r.tool_id,
             {
               ring: r.outer.map(([x, y]) => ({ x, y })),
+              margin: (r.margin ?? []).map(([x, y]) => ({ x, y })),
               at: answer.placements[i] ?? placements[i],
             },
           ]),
