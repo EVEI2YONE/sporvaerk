@@ -27,9 +27,11 @@ Advanced.
 - Stage 6: the library ends with Server settings, which builds the start command from the
   values the server reads only at start.
 
+- Stage 7: finger holes are drawn on the plane and dragged there, and Undo covers them.
+
 ## Left for later
 
-- Dragging finger holes on the plane, a point editor for a saved tool, hand placement for tray
+- Undo for turning a tool's outline, a point editor for a saved tool, hand placement for tray
   and foam, fit warnings, an export dialog and a separate tool page.
 - Needs a server route: a saved tool's thickness, magnet size and wall thickness in the bin
   view, positions from auto-arrange, stored trays and foam sheets.

@@ -184,6 +184,7 @@
 
   const outline = $derived(tool?.outline ?? []);
   const toolMap = $derived(new Map(tools.map((t) => [t.id, t.outline])));
+  const holeMap = $derived(new Map(tools.map((t) => [t.id, t.finger_holes ?? []])));
   /** The interior the plane draws and the clamps use: the API's last answered inset, or the
    *  margin the slider now names when that is larger (the wall/lip rule is the API's floor). */
   const insetMm = $derived(Math.max(parseInset(binResult?.inset) ?? 0, Number(margin) || 0));
@@ -238,6 +239,7 @@
       placements,
       channels,
       name: binName,
+      holes: placements.map((p) => [p.tool_id, holeMap.get(p.tool_id) ?? []]),
       height_units: opts.height_units ?? 0,
       cutout_depth: opts.cutout_depth ?? 0,
       cutout_chamfer: opts.cutout_chamfer ?? 0,
@@ -273,6 +275,11 @@
     placements = st.placements;
     channels = st.channels;
     binName = st.name ?? '';
+    for (const [id, held] of st.holes ?? []) {
+      if (JSON.stringify(held) !== JSON.stringify(holeMap.get(id) ?? [])) {
+        onupdated(await setFingerHoles(id, held));
+      }
+    }
     heightUnits = String(st.height_units);
     cutoutDepth = String(st.cutout_depth);
     clearance = String(st.clearance);
@@ -604,12 +611,12 @@
   }
 
   /** Post the tool's finger holes, then rebuild the board so the bin shows the notch. */
-  async function saveHoles(next: Cut[]) {
-    if (!tool) return;
+  async function saveHoles(next: Cut[], toolId = tool?.id) {
+    if (toolId === undefined) return;
     holesBusy = true;
     holesError = null;
     try {
-      const updated = await setFingerHoles(tool.id, next);
+      const updated = await setFingerHoles(toolId, next);
       onupdated(updated);
       await request('keep');
     } catch (e) {
@@ -1513,6 +1520,8 @@
                   onremove={removePlaced}
                   onchannel={moveChannel}
                   onremovechannel={(i) => void removeChannel(i)}
+                  holes={holeMap}
+                  onholes={(id, next) => void saveHoles(next, id)}
                 />
               {:else}
                 <p class="muted placeholder">Generate a bin to lay out its pocket.</p>

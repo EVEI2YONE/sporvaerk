@@ -110,6 +110,17 @@ depth step are edited as rows under Advanced.
 
 ## ADDED Requirements
 
+### Requirement: Finger holes are moved on the plane
+
+The plane MUST draw each placed tool's finger holes, turned and shifted with the tool and
+clipped to the interior. Dragging one MUST post that tool's hole list and rebuild the bin, and
+Undo MUST put it back.
+
+#### Scenario: A drag and its undo
+
+- **WHEN** the user drags a finger hole and presses Undo
+- **THEN** the tool's hole is back where it was and the bin is rebuilt
+
 ### Requirement: Server settings are shown as the start command
 
 The library MUST offer a closed Server settings section that builds the server's start command

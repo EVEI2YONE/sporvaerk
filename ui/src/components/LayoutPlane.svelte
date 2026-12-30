@@ -61,6 +61,8 @@
     channels = [],
     onchannel,
     onremovechannel,
+    holes = new Map(),
+    onholes,
   }: {
     grid: Grid;
     placements: Placement[];
@@ -85,6 +87,10 @@
     onchannel?: (channels: Cut[]) => void;
     /** A channel's remove handle: take that channel off the board. */
     onremovechannel?: (index: number) => void;
+    /** Each tool's finger holes, in its own outline's frame. */
+    holes?: Map<number, Cut[]>;
+    /** A finger hole was dragged: that tool's next hole list. */
+    onholes?: (toolId: number, holes: Cut[]) => void;
   } = $props();
 
   const { width, height } = $derived(gridMm(grid));
@@ -358,6 +364,67 @@
       lastTools = rememberMove(lastTools, d.toolId, { p: d.startPlacement, grid });
       onplace(final);
     }
+  }
+
+  /** A finger-hole drag: which hole, the pointer start and the offset in the tool's frame. */
+  let dragHole = $state<{ toolId: number; index: number; start: Point; dx: number; dy: number } | null>(
+    null,
+  );
+
+  const turned = (p: Point, deg: number): Point => {
+    const a = (deg * Math.PI) / 180;
+    return { x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) };
+  };
+
+  /** A hole as the dragged pointer has it, still in the tool's frame. */
+  function heldHole(toolId: number, h: Cut, i: number): Cut {
+    const d = dragHole;
+    return d && d.toolId === toolId && d.index === i ? { ...h, x: h.x + d.dx, y: h.y + d.dy } : h;
+  }
+
+  /** The holes follow their tool: the same turn and shift that placed its outline. */
+  const shownHoles = $derived(
+    items.flatMap(({ p, pts }) => {
+      const first = tools.get(p.tool_id)?.[0];
+      if (!first) return [];
+      const r = turned(first, p.rotation_deg);
+      return (holes.get(p.tool_id) ?? []).map((h, i) => {
+        const held = heldHole(p.tool_id, h, i);
+        const at = turned(held, p.rotation_deg);
+        const cut = {
+          ...held,
+          x: at.x + pts[0].x - r.x,
+          y: at.y + pts[0].y - r.y,
+          rotation: (held.rotation ?? 0) + p.rotation_deg,
+        };
+        return { toolId: p.tool_id, i, rotation: p.rotation_deg, ring: clipToInterior(cutFootprint(cut), inner) };
+      });
+    }),
+  );
+
+  function startHoleDrag(e: PointerEvent, toolId: number, index: number) {
+    if (busy) return;
+    e.preventDefault();
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    dragHole = { toolId, index, start: toMm(e), dx: 0, dy: 0 };
+  }
+
+  function moveHoleDrag(e: PointerEvent, rotation: number) {
+    if (!dragHole) return;
+    const now = toMm(e);
+    const d = turned({ x: now.x - dragHole.start.x, y: now.y - dragHole.start.y }, -rotation);
+    dragHole = { ...dragHole, dx: d.x, dy: d.y };
+  }
+
+  function endHoleDrag(e: PointerEvent) {
+    const d = dragHole;
+    if (!d) return;
+    (e.currentTarget as Element).releasePointerCapture?.(e.pointerId);
+    const next = (holes.get(d.toolId) ?? []).map((h, i) => heldHole(d.toolId, h, i));
+    // a hole dropped wholly outside the bin would be gone from the plane: it stays put
+    const lost = shownHoles.some((h) => h.toolId === d.toolId && h.i === d.index && h.ring.length < 3);
+    dragHole = null;
+    if (e.type !== 'pointercancel' && !lost && Math.hypot(d.dx, d.dy) > 0.4) onholes?.(d.toolId, next);
   }
 
   /** The channel list as drawn, with its footprint: the dragged one follows the pointer. */
@@ -650,6 +717,24 @@
       </g>
     {/each}
 
+    <!-- finger holes, above their pockets; the path stays when dragged off the bin so the
+         release still reaches it -->
+    {#each shownHoles as h (`${h.toolId}-${h.i}`)}
+      <path
+        d={h.ring.length >= 3 ? ringPath(h.ring) : ''}
+        class="hole"
+        role="button"
+        tabindex="-1"
+        aria-label="Move the finger hole"
+        data-plane-role="channel"
+        data-testid={`hole-${h.toolId}-${h.i}`}
+        onpointerdown={(e) => startHoleDrag(e, h.toolId, h.i)}
+        onpointermove={(e) => moveHoleDrag(e, h.rotation)}
+        onpointerup={endHoleDrag}
+        onpointercancel={endHoleDrag}
+      />
+    {/each}
+
     <!-- the channels sit above the pockets, so a press on an overlap grabs the channel -->
     {#each shownChannels as { ch, half, ring }, i (i)}
       <g class="channel" data-testid={`channel-${i}`}>
@@ -791,6 +876,13 @@
   /* Every stroke keeps one screen width: the plane is drawn in millimetres, so a stroke in
      mm would grow with the pane (0.6 mm was 2.4 px at 1920 and about 5 px on a wider
      monitor). The legacy app drew 1.5 px outlines. */
+  .hole {
+    fill: var(--accent-muted);
+    stroke: var(--accent);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+    cursor: move;
+  }
   .floor {
     fill: var(--elevated);
     stroke: var(--line-2);

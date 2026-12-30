@@ -18,7 +18,8 @@ import type { Grid } from './layout';
 import type { BoardSnapshot } from './layoutState';
 
 /** The board as an undoable snapshot: every field the stored bin carries. */
-export type BoardState = BoardSnapshot;
+/** A board as Undo restores it: with each placed tool's finger holes, which live on the tool. */
+export type BoardState = BoardSnapshot & { holes?: [number, Cut[]][] };
 
 export type BoardHistory = History<BoardState | null>;
 
@@ -68,6 +69,7 @@ export function sameBoardState(a: BoardState, b: BoardState): boolean {
   if (a.magnets !== b.magnets || a.stacking_lip !== b.stacking_lip) return false;
   if (a.clearance !== b.clearance || a.padding !== b.padding) return false;
   if (a.margin_mm !== b.margin_mm || (a.name ?? '') !== (b.name ?? '')) return false;
+  if (JSON.stringify(a.holes) !== JSON.stringify(b.holes)) return false;
   return sameCuts(a.placements, b.placements) && sameChannels(a.channels, b.channels);
 }
 
