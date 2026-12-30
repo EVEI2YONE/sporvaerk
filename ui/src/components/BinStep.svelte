@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Label } from '../lib/api';
   import {
     createBin,
     deleteBin,
@@ -135,6 +136,7 @@
   let placements = $state<Placement[]>([]);
   /** Bin-level finger channels: a scoop that spans several pockets, so it sits on the board. */
   let channels = $state<Cut[]>([]);
+  let labels = $state<Label[]>([]);
   /** Undo/redo over the board: one snapshot per committed change (grid, placements, channels, options). */
   let boardHistory = $state<BoardHistory | null>(null);
   let historyBusy = $state(false);
@@ -288,6 +290,7 @@
     grid = st.grid;
     placements = st.placements;
     channels = st.channels;
+    labels = st.labels ?? [];
     heightUnits = String(st.height_units);
     cutoutDepth = String(st.cutout_depth);
     clearance = String(st.clearance);
@@ -355,6 +358,7 @@
       padding: opts.padding ?? 0,
       margin_mm: opts.margin_mm ?? 5,
       channels,
+      labels,
     };
   }
 
