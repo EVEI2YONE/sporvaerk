@@ -135,10 +135,13 @@ pub fn profile_bands(
     stations.sort_by(|a, b| a.u.partial_cmp(&b.u).unwrap());
     let bands = depth_bands(&stations, profile.t_max, profile.step_mm);
     let ceiling = resolve_pocket_depth(p.depth_override, None, spec.cutout_depth, max_depth);
-    let capped = cap_bands(&bands, ceiling, profile.step_mm);
+    let mut capped = cap_bands(&bands, ceiling, profile.step_mm);
     if capped.len() <= 1 && (capped[0].depth_mm - ceiling).abs() < 1e-9 {
         return None;
     }
+    // the end bands run 1 mm past the pocket, so rounding leaves no sliver at an end
+    capped.first_mut()?.u0 = u_min - 1.0;
+    capped.last_mut()?.u1 = u_max + 1.0;
     Some(capped)
 }
 
