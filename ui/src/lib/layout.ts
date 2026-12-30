@@ -73,6 +73,32 @@ export function placedPoints(outline: Point[], placement: Placement): Point[] {
   }));
 }
 
+/** The API's cut ring for a placement, moved to where the plane is drawing it: a preview
+ *  placement differs from the one the ring was cut for by a turn and a shift, so the ring
+ *  turns about its own bounding-box centre and then shifts — the rule the geometry places a
+ *  pocket by. */
+export function ringAt(ring: Point[], from: Placement, to: Placement): Point[] {
+  if (ring.length === 0) return ring;
+  const dRot = normaliseDegrees(to.rotation_deg - from.rotation_deg);
+  const dx = to.x_mm - from.x_mm;
+  const dy = to.y_mm - from.y_mm;
+  if (dRot === 0 && dx === 0 && dy === 0) return ring;
+  let pts = ring;
+  if (dRot !== 0) {
+    const c = outlineCentre(ring);
+    const rad = (dRot * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    pts = pts.map((p) => {
+      const x = p.x - c.x;
+      const y = p.y - c.y;
+      return { x: c.x + x * cos - y * sin, y: c.y + x * sin + y * cos };
+    });
+  }
+  if (dx !== 0 || dy !== 0) pts = pts.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+  return pts;
+}
+
 /** A normalised angle in [0, 360). */
 export function normaliseDegrees(deg: number): number {
   return ((deg % 360) + 360) % 360;

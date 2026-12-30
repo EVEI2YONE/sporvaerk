@@ -306,6 +306,37 @@ export function layoutBin(
   return stl('/api/bins/layout', { ...(grid ?? {}), ...opts, placements });
 }
 
+/** One placed pocket's ring as the layout cut it: the outline grown by the fit clearance and
+ *  clipped to the interior, in the layout frame (mm from the bin's top-left, y down). */
+export interface PocketRing {
+  tool_id: number;
+  outer: [number, number][];
+  holes: [number, number][][];
+}
+
+/** What the layout cut, as the 2D plane draws it: the rings, the interior rect, the resolved
+ *  placements and the clamped channels. */
+export interface RingsResult {
+  grid: string;
+  interior: [number, number, number, number];
+  placements: Placement[];
+  pockets: PocketRing[];
+  channels: Cut[];
+}
+
+/** The same layout the STL answer cuts, reported as rings: the plane draws these, so a
+ *  pocket is drawn grown by its clearance and clipped, not as the traced outline. */
+export function layoutRings(
+  grid: { grid_x: number; grid_y: number } | null,
+  placements: Placement[],
+  opts: BinOptions = {},
+): Promise<RingsResult> {
+  return request<RingsResult>('/api/bins/layout?rings=1', {
+    method: 'POST',
+    body: JSON.stringify({ ...(grid ?? {}), ...opts, placements }),
+  });
+}
+
 /** The body a stored bin is saved with: numeric grid, options and placements. */
 export interface BinSaveBody {
   grid_x: number;

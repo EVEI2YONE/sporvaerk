@@ -750,6 +750,24 @@ pub struct Placement {
     pub rotation_deg: f64,
 }
 
+/// The query of `POST /api/bins/layout`: `rings=1` answers the rings the cut makes as JSON
+/// (what the 2D plane draws) instead of the STL.
+#[derive(Deserialize)]
+pub struct LayoutQuery {
+    #[serde(default)]
+    pub rings: Option<String>,
+}
+
+impl LayoutQuery {
+    /// `rings=1` or `rings=true` (or a bare `rings`): answer the rings, not the STL.
+    pub fn wants_rings(&self) -> bool {
+        matches!(
+            self.rings.as_deref(),
+            Some("1") | Some("true") | Some("") | Some("yes")
+        )
+    }
+}
+
 /// A bin the caller lays out: the grid and options, plus one placement per pocket.
 #[derive(Deserialize)]
 pub struct LayoutRequest {
@@ -800,6 +818,52 @@ fn default_margin() -> f64 {
 
 /// The interior the answer's cut was clipped to, in the layout frame, as
 /// `min_x:min_y:max_x:max_y` — the rectangle the UI draws as the keep-out and clips to.
+/// Three decimals: the plane draws in millimetres and a ring of 150 points stays small.
+fn round3(v: f64) -> f64 {
+    (v * 1000.0).round() / 1000.0
+}
+
+/// The rings the layout cut, as the 2D plane draws them: each pocket's cross-section grown
+/// by the fit clearance and clipped to the interior, in the layout frame (mm from the bin's
+/// top-left, y down), with the clamped channels, the interior rect and the resolved
+/// placements.
+fn rings_answer(
+    spec: &BinSpec,
+    resolved: &[(i64, f64, f64, f64)],
+    pockets: &[Pocket],
+) -> serde_json::Value {
+    let (min_x, min_y, max_x, max_y) = interior_layout_rect(spec);
+    let pockets_json: Vec<serde_json::Value> = resolved
+        .iter()
+        .zip(pockets.iter())
+        .map(
+            |((id, _, _, _), p)| match sporvaerk_geom::pocket_rings(p, spec) {
+                Some((outer, holes)) => serde_json::json!({
+                    "tool_id": id,
+                    "outer": outer.iter().map(|q| [round3(q.x), round3(q.y)]).collect::<Vec<_>>(),
+                    "holes": holes
+                        .iter()
+                        .map(|r| r.iter().map(|q| [round3(q.x), round3(q.y)]).collect::<Vec<_>>())
+                        .collect::<Vec<_>>(),
+                }),
+                None => serde_json::json!({ "tool_id": id, "outer": [], "holes": [] }),
+            },
+        )
+        .collect();
+    serde_json::json!({
+        "grid": format!("{}x{}", spec.grid_x, spec.grid_y),
+        "interior": [round3(min_x), round3(min_y), round3(max_x), round3(max_y)],
+        "placements": resolved
+            .iter()
+            .map(|(id, x, y, rot)| serde_json::json!({
+                "tool_id": id, "x_mm": round3(*x), "y_mm": round3(*y), "rotation_deg": rot,
+            }))
+            .collect::<Vec<_>>(),
+        "pockets": pockets_json,
+        "channels": spec.channels,
+    })
+}
+
 fn interior_header(spec: &BinSpec) -> String {
     let (min_x, min_y, max_x, max_y) = interior_layout_rect(spec);
     format!("{min_x:.4}:{min_y:.4}:{max_x:.4}:{max_y:.4}")
@@ -1046,6 +1110,7 @@ fn check_channel_depths(channels: &[sporvaerk_core::Cut]) -> Result<(), ApiError
 
 async fn layout_bin(
     State(state): State<AppState>,
+    Query(q): Query<LayoutQuery>,
     Json(body): Json<LayoutRequest>,
 ) -> Result<Response, ApiError> {
     if body.height_units <= 0.0 {
@@ -1239,6 +1304,9 @@ async fn layout_bin(
         channels,
         ..BinSpec::default()
     };
+    if q.wants_rings() {
+        return Ok(Json(rings_answer(&spec, &resolved, &pockets)).into_response());
+    }
     let bin = build_bin(&spec, &pockets).map_err(|e| ApiError::Internal(e.to_string()))?;
     let (stl, watertight) = bin
         .export()
@@ -2970,6 +3038,70 @@ mod tests {
             "5.2500:5.2500:78.7500:36.7500",
             "the single-tool route reports its clip rect"
         );
+    }
+
+    #[tokio::test]
+    async fn the_rings_answer_is_the_pocket_the_cut_makes() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        // a 5 mm clearance grows the 40 x 20 outline to 50 x 30: the plane draws that ring,
+        // not the 40 x 20 outline
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/layout?rings=1")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "grid_x": 2.0, "grid_y": 1.0, "stacking_lip": false, "margin_mm": 5.0,
+                            "clearance": 5.0,
+                            "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let outer = v["pockets"][0]["outer"].as_array().unwrap();
+        let xs: Vec<f64> = outer.iter().map(|q| q[0].as_f64().unwrap()).collect();
+        let ys: Vec<f64> = outer.iter().map(|q| q[1].as_f64().unwrap()).collect();
+        let (min_x, max_x) = (
+            xs.iter().cloned().fold(f64::INFINITY, f64::min),
+            xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+        );
+        let (min_y, max_y) = (
+            ys.iter().cloned().fold(f64::INFINITY, f64::min),
+            ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+        );
+        assert!(
+            (max_x - min_x - 50.0).abs() < 1e-3,
+            "grown width {}",
+            max_x - min_x
+        );
+        assert!(
+            (max_y - min_y - 30.0).abs() < 1e-3,
+            "grown height {}",
+            max_y - min_y
+        );
+        assert!(
+            ((min_x + max_x) / 2.0 - 42.0).abs() < 1e-3,
+            "centred x {}",
+            (min_x + max_x) / 2.0
+        );
+        assert!(
+            ((min_y + max_y) / 2.0 - 21.0).abs() < 1e-3,
+            "centred y {}",
+            (min_y + max_y) / 2.0
+        );
+        assert_eq!(v["pockets"][0]["tool_id"].as_i64(), Some(a));
+        assert_eq!(v["interior"].as_array().unwrap().len(), 4);
+        assert_eq!(v["grid"].as_str(), Some("2x1"));
     }
 
     #[tokio::test]
