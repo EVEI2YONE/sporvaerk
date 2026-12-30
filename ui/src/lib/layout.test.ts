@@ -12,6 +12,7 @@ import {
   parseGrid,
   placedPoints,
   planeCursor,
+  snapTurn,
   turnPlacement,
   channelHalfExtent,
   type Placement,
@@ -111,11 +112,62 @@ describe('turns and drags', () => {
     expect(turned.y_mm).toBe(21);
   });
 
+  it('placedPoints centres the turned outline on the placement', () => {
+    // an L shape: at 30 degrees the turned bounding box is centred on neither of the original
+    // corners, and the drawn outline still has to sit on the placement's centre
+    const L = [
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 40, y: 10 },
+      { x: 10, y: 10 },
+      { x: 10, y: 30 },
+      { x: 0, y: 30 },
+    ];
+    const pts = placedPoints(L, { tool_id: 1, x_mm: 50, y_mm: 60, rotation_deg: 30 });
+    const c = outlineCentre(pts);
+    expect(c.x).toBeCloseTo(50, 6);
+    expect(c.y).toBeCloseTo(60, 6);
+  });
+
   it('halfExtent swaps the extents for a quarter turn', () => {
     expect(halfExtent(rect(40, 20), 0)).toEqual({ x: 20, y: 10 });
     expect(halfExtent(rect(40, 20), 90)).toEqual({ x: 10, y: 20 });
     expect(halfExtent(rect(40, 20), 270)).toEqual({ x: 10, y: 20 });
     expect(halfExtent([], 0)).toEqual({ x: 0, y: 0 });
+  });
+
+  it('halfExtent turns with a free angle', () => {
+    // a 40 x 20 bar at 45 degrees: (20 + 10) / sqrt(2) = 21.21 on both axes
+    const h = halfExtent(rect(40, 20), 45);
+    expect(h.x).toBeCloseTo(21.21, 2);
+    expect(h.y).toBeCloseTo(21.21, 2);
+    // at 30 degrees: 20 cos 30 + 10 sin 30 = 22.32 wide, 20 sin 30 + 10 cos 30 = 18.66 tall
+    const t = halfExtent(rect(40, 20), 30);
+    expect(t.x).toBeCloseTo(22.32, 2);
+    expect(t.y).toBeCloseTo(18.66, 2);
+  });
+});
+
+describe('snapTurn', () => {
+  it('snaps a turn to the nearest quarter turn inside the 7-degree window', () => {
+    expect(snapTurn(88)).toBe(90);
+    expect(snapTurn(82)).toBe(82);
+    expect(snapTurn(1.7)).toBe(0);
+    expect(snapTurn(358)).toBe(0);
+    expect(snapTurn(182)).toBe(180);
+    expect(snapTurn(271.7)).toBe(270);
+  });
+
+  it('keeps an angle outside the window and normalises it', () => {
+    expect(snapTurn(11.3)).toBe(11.3);
+    expect(snapTurn(45)).toBe(45);
+    expect(snapTurn(-90)).toBe(270);
+    expect(snapTurn(-8)).toBe(352);
+  });
+
+  it('takes its own window', () => {
+    expect(snapTurn(80, 0)).toBe(80);
+    expect(snapTurn(80, 12)).toBe(90);
   });
 });
 

@@ -52,46 +52,61 @@ export function outlineCentre(points: Point[]): { x: number; y: number } {
   return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
 }
 
-/** A tool outline drawn on the plane: rotated by the quarter turn about its own centre and
- *  placed so that centre lands on the placement's centre. */
+/** A tool outline drawn on the plane: turned by the placement's rotation about its own centre,
+ *  then shifted so the turned outline's bounding box is centred on the placement's centre —
+ *  the same rule `placed_pocket` cuts the pocket by, so the drawing lands where the API cut. */
 export function placedPoints(outline: Point[], placement: Placement): Point[] {
   const c = outlineCentre(outline);
   const rad = (placement.rotation_deg * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
-  return outline.map((p) => {
+  const turned = outline.map((p) => {
     const dx = p.x - c.x;
     const dy = p.y - c.y;
-    return {
-      x: placement.x_mm + dx * cos - dy * sin,
-      y: placement.y_mm + dx * sin + dy * cos,
-    };
+    return { x: dx * cos - dy * sin, y: dx * sin + dy * cos };
   });
+  const b = outlineCentre(turned);
+  return turned.map((p) => ({
+    x: placement.x_mm + p.x - b.x,
+    y: placement.y_mm + p.y - b.y,
+  }));
 }
 
-/** A normalised quarter turn in [0, 360). */
+/** A normalised angle in [0, 360). */
 export function normaliseDegrees(deg: number): number {
   return ((deg % 360) + 360) % 360;
 }
 
-/** Half the drawn bounding box of an outline at a quarter turn: the room a placement needs
- *  around its centre so the whole outline stays on the board. */
+/** The snap window in degrees: within this of a quarter turn a dragged turn lands on it. */
+export const TURN_SNAP_DEG = 7;
+
+/** Snap a turn to the nearest quarter turn (0, 90, 180, 270) when it is within `toleranceDeg`
+ *  of it; outside the window the angle is kept. Always normalised into [0, 360). */
+export function snapTurn(deg: number, toleranceDeg = TURN_SNAP_DEG): number {
+  const q = normaliseDegrees(deg);
+  const target = normaliseDegrees(Math.round(q / 90) * 90);
+  const diff = Math.abs(q - target);
+  const gap = Math.min(diff, 360 - diff);
+  return gap <= toleranceDeg ? target : Math.round(q * 100) / 100;
+}
+
+/** Half the drawn bounding box of an outline at a rotation: the room a placement needs around
+ *  its centre so the whole outline stays on the board, at any angle. */
 export function halfExtent(outline: Point[], rotationDeg: number): { x: number; y: number } {
   if (outline.length === 0) return { x: 0, y: 0 };
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
+  const c = outlineCentre(outline);
+  const rad = (rotationDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  let maxX = 0;
+  let maxY = 0;
   for (const p of outline) {
-    minX = Math.min(minX, p.x);
-    maxX = Math.max(maxX, p.x);
-    minY = Math.min(minY, p.y);
-    maxY = Math.max(maxY, p.y);
+    const dx = p.x - c.x;
+    const dy = p.y - c.y;
+    maxX = Math.max(maxX, Math.abs(dx * cos - dy * sin));
+    maxY = Math.max(maxY, Math.abs(dx * sin + dy * cos));
   }
-  const w = (maxX - minX) / 2;
-  const h = (maxY - minY) / 2;
-  const q = normaliseDegrees(rotationDeg);
-  return q === 90 || q === 270 ? { x: h, y: w } : { x: w, y: h };
+  return { x: round(maxX), y: round(maxY) };
 }
 
 /** The pocket keep-out the API reported: the grid shrunk by the wall/lip inset it cut

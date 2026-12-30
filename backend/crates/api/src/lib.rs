@@ -990,10 +990,9 @@ async fn layout_bin(
         return Err(ApiError::Conflict("placements must not be empty".into()));
     }
     for p in &body.placements {
-        let q = p.rotation_deg.rem_euclid(360.0);
-        if (q - (q / 90.0).round() * 90.0).abs() > 1e-6 {
+        if !p.rotation_deg.is_finite() {
             return Err(ApiError::Conflict(format!(
-                "placement of tool {}: rotation_deg {} is not a whole quarter turn",
+                "placement of tool {}: rotation_deg {} is not a finite angle",
                 p.tool_id, p.rotation_deg
             )));
         }
@@ -1258,10 +1257,9 @@ fn bin_draft(body: &BinBody) -> Result<BinDraft, ApiError> {
     }
     let mut placements = Vec::with_capacity(body.placements.len());
     for p in &body.placements {
-        let q = p.rotation_deg.rem_euclid(360.0);
-        if (q - (q / 90.0).round() * 90.0).abs() > 1e-6 {
+        if !p.rotation_deg.is_finite() {
             return Err(ApiError::Conflict(format!(
-                "placement of tool {}: rotation_deg {} is not a whole quarter turn",
+                "placement of tool {}: rotation_deg {} is not a finite angle",
                 p.tool_id, p.rotation_deg
             )));
         }
@@ -1269,7 +1267,7 @@ fn bin_draft(body: &BinBody) -> Result<BinDraft, ApiError> {
             tool_id: p.tool_id,
             x_mm: p.x_mm,
             y_mm: p.y_mm,
-            rotation_deg: q,
+            rotation_deg: p.rotation_deg.rem_euclid(360.0),
         });
     }
     Ok(BinDraft {
@@ -2799,8 +2797,6 @@ mod tests {
             serde_json::json!({"name": "x", "grid_x": 3.0, "grid_y": 4.0, "placements": []}),
             serde_json::json!({"name": "x", "grid_x": 0.0, "grid_y": 4.0,
                 "placements": [{"tool_id": a, "x_mm": 1.0, "y_mm": 1.0, "rotation_deg": 0.0}]}),
-            serde_json::json!({"name": "x", "grid_x": 3.0, "grid_y": 4.0,
-                "placements": [{"tool_id": a, "x_mm": 1.0, "y_mm": 1.0, "rotation_deg": 45.0}]}),
         ] {
             let (status, _) = send(&app, "POST", "/api/bins", Some(body)).await;
             assert_eq!(status, StatusCode::CONFLICT);
@@ -2871,10 +2867,6 @@ mod tests {
         let app = app();
         let a = create_outlined(&app, "a", 40.0, 20.0).await;
         for body in [
-            serde_json::json!({
-                "grid_x": 2.0, "grid_y": 1.0,
-                "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 45.0}]
-            }),
             serde_json::json!({
                 "grid_x": 0.0, "grid_y": 1.0,
                 "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}]
@@ -4649,6 +4641,81 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn a_free_angle_placement_builds_a_watertight_bin() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        // 30 degrees: off the quarter turns, the angle is kept as sent
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/layout")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "grid_x": 2.0, "grid_y": 2.0, "height_units": 4.0,
+                            "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 42.0, "rotation_deg": 30.0}]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers()
+                .get("x-sporvaerk-watertight")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "true"
+        );
+        let rotations = res
+            .headers()
+            .get("x-sporvaerk-rotations")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            rotations.contains(":30"),
+            "the angle is kept as sent: {rotations}"
+        );
+        let placed = res
+            .headers()
+            .get("x-sporvaerk-placements")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(placed.contains(":30"), "placements header: {placed}");
+    }
+
+    #[tokio::test]
+    async fn a_stored_bin_keeps_a_free_angle() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        let (status, created) = send(
+            &app,
+            "POST",
+            "/api/bins",
+            Some(serde_json::json!({
+                "name": "turned", "grid_x": 2.0, "grid_y": 2.0, "height_units": 4.0,
+                "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 42.0, "rotation_deg": 30.0}]
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let id = created["id"].as_i64().unwrap();
+        let (status, read) = send(&app, "GET", &format!("/api/bins/{id}"), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            read["placements"][0]["rotation_deg"].as_f64().unwrap(),
+            30.0
+        );
     }
 
     async fn post_json(

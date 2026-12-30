@@ -3,12 +3,15 @@
   import {
     GRID_PITCH_MM,
     channelHalfExtent,
+    clampPlacement,
     dragPlacement,
     gridMm,
     interiorBounds,
+    normaliseDegrees,
     outlineCentre,
     placedPoints,
     planeCursor,
+    snapTurn,
     turnPlacement,
     type Grid,
     type PlaneTarget,
@@ -75,6 +78,17 @@
   /** A pointer position in the plane's millimetres (the viewBox frame). */
   let dragging = $state<{ toolId: number; start: Point; startPlacement: Placement } | null>(null);
   let dragPreview = $state<Placement | null>(null);
+  /** A turn drag: the tool, its centre, the pointer at the start and the rotation it began at.
+   *  `moved` separates a drag from a click, which still turns a quarter turn. */
+  let rotating = $state<{
+    toolId: number;
+    centre: Point;
+    startPt: Point;
+    startAngle: number;
+    base: number;
+    moved: boolean;
+  } | null>(null);
+  let rotPreview = $state<Placement | null>(null);
   /** A channel drag: its index, the pointer start and the channel at the start. */
   let dragChannel = $state<{ index: number; start: Point; startCut: Cut } | null>(null);
   let channelPreview = $state<Cut | null>(null);
@@ -87,7 +101,7 @@
   const nudgedAt: Record<string, number> = {};
   // A drag wins over the target, and a generating bin promises nothing (busy -> default).
   const cursor = $derived(
-    planeCursor(hover, dragging !== null || dragChannel !== null, busy),
+    planeCursor(hover, dragging !== null || dragChannel !== null || rotating !== null, busy),
   );
 
   function hoverAt(e: PointerEvent) {
@@ -104,7 +118,11 @@
   }
 
   const shown = $derived(
-    placements.map((p) => (dragging && dragging.toolId === p.tool_id && dragPreview ? dragPreview : p)),
+    placements.map((p) => {
+      if (dragging && dragging.toolId === p.tool_id && dragPreview) return dragPreview;
+      if (rotating && rotating.toolId === p.tool_id && rotPreview) return rotPreview;
+      return p;
+    }),
   );
   // Every placed tool's drawn geometry, computed once per change (a draw-time const tag is
   // deprecated in runes mode).
@@ -138,6 +156,67 @@
       startPlacement: placement,
     };
     dragPreview = placement;
+  }
+
+  /** The pointer's bearing around a centre, degrees from +x (y down, clockwise positive). */
+  function angleOf(pt: Point, c: Point): number {
+    return (Math.atan2(pt.y - c.y, pt.x - c.x) * 180) / Math.PI;
+  }
+
+  function startRotate(e: PointerEvent, p: Placement) {
+    if (busy) return;
+    e.preventDefault();
+    (e.currentTarget as SVGElement).focus?.();
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    const centre = { x: p.x_mm, y: p.y_mm };
+    const pt = toMm(e);
+    rotating = {
+      toolId: p.tool_id,
+      centre,
+      startPt: pt,
+      startAngle: angleOf(pt, centre),
+      base: p.rotation_deg,
+      moved: false,
+    };
+    rotPreview = p;
+  }
+
+  /** A turn drag: any angle, snapped to a quarter turn within the window (Shift keeps it raw). */
+  function moveRotate(e: PointerEvent) {
+    const r = rotating;
+    if (!r) return;
+    const pt = toMm(e);
+    const p = placements.find((q) => q.tool_id === r.toolId);
+    if (!p) return;
+    const moved = Math.hypot(pt.x - r.startPt.x, pt.y - r.startPt.y) > 0.4;
+    const raw = normaliseDegrees(r.base + (angleOf(pt, r.centre) - r.startAngle));
+    const deg = e.shiftKey ? Math.round(raw * 100) / 100 : snapTurn(raw);
+    rotating = { ...r, moved: r.moved || moved };
+    rotPreview = moved
+      ? clampPlacement({ ...p, rotation_deg: deg }, grid, tools.get(p.tool_id) ?? [], insetMm)
+      : p;
+  }
+
+  function endRotate(e: PointerEvent, cancelled = false) {
+    const r = rotating;
+    if (!r) return;
+    (e.currentTarget as Element).releasePointerCapture?.(e.pointerId);
+    const preview = rotPreview;
+    rotating = null;
+    rotPreview = null;
+    if (cancelled) return;
+    const p = placements.find((q) => q.tool_id === r.toolId);
+    if (!p) return;
+    if (!r.moved) {
+      // a click: the quarter turn the handle always gave
+      const turned = turnPlacement(p, 90, grid, tools.get(p.tool_id) ?? [], insetMm);
+      lastTools = rememberMove(lastTools, p.tool_id, { p, grid });
+      onplace(turned);
+      return;
+    }
+    if (!preview || preview.rotation_deg === p.rotation_deg) return;
+    lastTools = rememberMove(lastTools, p.tool_id, { p, grid });
+    onplace(preview);
   }
 
   function moveDrag(e: PointerEvent) {
@@ -358,27 +437,34 @@
         {/if}
         <!-- the grip: the whole pocket is the handle, this marks its centre -->
         <circle cx={it.c.x} cy={it.c.y} r="1.6" class="grip" pointer-events="none" />
-        <!-- the quarter-turn handle, on the tool's right edge -->
+        <!-- the turn handle: drag to any angle (it snaps near a quarter turn), click for 90° -->
         <g
           transform={`translate(${it.rot.x} ${it.rot.y})`}
           class="rotate-handle"
           role="button"
           tabindex="0"
-          aria-label="Turn the placed tool a quarter turn"
+          aria-label="Turn the placed tool: drag to any angle, click for a quarter turn"
           data-plane-role="rotate"
           data-testid={`rotate-${it.p.tool_id}`}
-          onpointerdown={(e) => {
-            e.preventDefault();
-            if (!busy) {
-              const turned = turnPlacement(it.p, 90, grid, tools.get(it.p.tool_id) ?? [], insetMm);
-              lastTools = rememberMove(lastTools, it.p.tool_id, { p: it.p, grid });
-              onplace(turned);
-            }
-          }}
+          onpointerdown={(e) => startRotate(e, it.p)}
+          onpointermove={moveRotate}
+          onpointerup={(e) => endRotate(e)}
+          onpointercancel={(e) => endRotate(e, true)}
         >
           <circle r="2.8" class="rot-bg" />
           <path d="M -0.9 1.9 A 2.1 2.1 0 1 1 1.9 -0.9" class="rot-arrow" />
         </g>
+        {#if rotating && rotating.toolId === it.p.tool_id}
+          <text
+            class="rot-readout"
+            x={it.rot.x}
+            y={it.rot.y - 5}
+            text-anchor="middle"
+            data-testid={`turn-readout-${it.p.tool_id}`}
+          >
+            {Math.round(it.p.rotation_deg)}°
+          </text>
+        {/if}
         {#if lastTools[it.p.tool_id]}
           <!-- the reset handle: back to where the tool was before its last move -->
           <g
@@ -562,6 +648,12 @@
   .reset-handle:focus-visible .reset-bg,
   .remove-handle:focus-visible .rem-bg {
     stroke-width: 2.5;
+  }
+  .rot-readout {
+    fill: var(--text);
+    font-size: 3px;
+    pointer-events: none;
+    user-select: none;
   }
   .grip {
     fill: var(--accent);
