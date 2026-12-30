@@ -542,6 +542,27 @@
   .pocket.dragging {
     fill: rgba(59, 158, 206, 0.3);
   }
+  /* The browser's default focus ring on an SVG control is drawn in user units — 3 mm here,
+     about 12 px — as a thick dark box around the element's bounding box. The plane marks
+     keyboard focus with the element's own dotted outline instead. */
+  .pocket:focus,
+  .channel-rect:focus,
+  .rotate-handle:focus,
+  .reset-handle:focus,
+  .remove-handle:focus {
+    outline: none;
+  }
+  .pocket:focus-visible {
+    stroke: var(--accent);
+  }
+  .channel-rect:focus-visible {
+    stroke: rgb(245, 158, 11);
+  }
+  .rotate-handle:focus-visible .rot-bg,
+  .reset-handle:focus-visible .reset-bg,
+  .remove-handle:focus-visible .rem-bg {
+    stroke-width: 2.5;
+  }
   .grip {
     fill: var(--accent);
   }

@@ -112,7 +112,9 @@ while a photo is still on the workbench.
    channels, Fit grid, New bin and Undo/Redo. The plane's strokes keep one screen width, whatever
    the pane size: the keep-out, floor and grid lines 1 px, and a placed tool's pocket and a
    channel a 1 px dotted line at 55% of their colour over a 16% fill, so the outline reads as a
-   hairline rather than a border. Each group closes to a summary of what it decided, so an unused group
+   hairline rather than a border. Clicking a pocket, a channel or a handle leaves no focus box
+   (the browser draws its default ring in millimetres on an SVG control); keyboard focus shows
+   through the element's own dotted outline instead. Each group closes to a summary of what it decided, so an unused group
    takes one line; the drawer itself collapses to a rail with the ◀ toggle so the panes take
    the width. To the right: the tool meta line, the volume / triangle count / grid /
    watertightness, the STL link, and the 2D layout beside the 3D view. **Generate bin** sits
