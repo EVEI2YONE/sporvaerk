@@ -1146,7 +1146,8 @@ The bin view MUST render a **Bin settings** drawer on the left of the 2D layout 
 view, collapsing to a narrow rail by one toggle, holding the bin's parameters as collapsible
 groups (Tools, Dimensions, Cutout, Base, Board, Tool). Each group's summary MUST state its
 resolved value while collapsed, and the drawer MUST NOT show a group's controls while that
-group is closed.
+group is closed. It MUST NOT carry a textarea of raw outline points, thickness stations or a
+depth step.
 
 #### Scenario: One toggle collapses the drawer and frees the panes
 
@@ -1168,9 +1169,10 @@ group is closed.
 
 #### Scenario: The drawer carries the tool's other parameters
 
-- **WHEN** the user opens the Tool group and saves a thickness profile
-- **THEN** the stations save through `/api/tools/{id}/thickness-profile`, the pocket depths
-  show, and the group's summary reads the station count
+- **WHEN** the user opens the Tool group
+- **THEN** it carries the finger-hole list, the Outline turn and straighten controls and a
+  read-only thickness line (`2 stations · 13–33 mm · step 0.1 mm`, or that none is set), with
+  no stations textarea, no depth step and no outline points editor
 
 #### Scenario: A tool is picked from the drawer's list
 
