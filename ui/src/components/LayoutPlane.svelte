@@ -792,13 +792,13 @@
      mm would grow with the pane (0.6 mm was 2.4 px at 1920 and about 5 px on a wider
      monitor). The legacy app drew 1.5 px outlines. */
   .floor {
-    fill: #1b2534;
-    stroke: rgba(255, 255, 255, 0.12);
+    fill: var(--elevated);
+    stroke: var(--line-2);
     stroke-width: 1;
     vector-effect: non-scaling-stroke;
   }
   .grid-line {
-    stroke: rgba(255, 255, 255, 0.08);
+    stroke: var(--line);
     stroke-width: 1;
     vector-effect: non-scaling-stroke;
   }

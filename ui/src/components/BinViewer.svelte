@@ -241,7 +241,7 @@
   .toolbar button {
     font-size: 0.8rem;
     padding: 0.25rem 0.5rem;
-    background: rgba(32, 34, 38, 0.85);
+    background: var(--panel);
   }
   .toolbar button.active {
     border-color: var(--accent);

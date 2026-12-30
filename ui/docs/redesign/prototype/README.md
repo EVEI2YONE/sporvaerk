@@ -44,5 +44,5 @@ Turn on **Notes** in the header to see these on the controls.
 - Saving tray and foam layouts.
 - Changing start-up settings from the app.
 
-Manual grid size, tray size in cells, finger-hole position and angle, channel angle, thickness
+Manual grid size, tray size in cells, finger-hole position and angle, thickness
 profiles and bin names are already accepted by the server and only lack a screen today.

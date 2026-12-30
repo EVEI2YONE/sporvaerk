@@ -4,6 +4,7 @@
   import { cleanName, filterTools, shouldRename, toolCardMeta, trashLabel } from '../lib/home';
   import Icon from './Icon.svelte';
   import ToolThumb from './ToolThumb.svelte';
+  import ThemeToggle from './ThemeToggle.svelte';
 
   let {
     tools,
@@ -121,6 +122,7 @@
         ← Return to the trace in play
       </button>
     {/if}
+    <ThemeToggle />
   </header>
 
   <main class="inner">
@@ -147,9 +149,9 @@
         <svg viewBox="0 0 280 170">
           <defs>
             <linearGradient id="scan" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#3b9ece" stop-opacity="0" />
-              <stop offset="0.5" stop-color="#3b9ece" stop-opacity="0.25" />
-              <stop offset="1" stop-color="#3b9ece" stop-opacity="0" />
+              <stop offset="0" stop-color="var(--accent)" stop-opacity="0" />
+              <stop offset="0.5" stop-color="var(--accent)" stop-opacity="0.25" />
+              <stop offset="1" stop-color="var(--accent)" stop-opacity="0" />
             </linearGradient>
           </defs>
           <rect width="280" height="170" rx="8" fill="#0f1218" />
@@ -165,7 +167,7 @@
             <path
               d="M400 60 L418 150 L440 230 L470 300 L520 330 L545 420 L560 560 L545 700 L505 720 L480 560 L455 420 L430 380 L400 390 L370 380 L345 420 L320 560 L295 720 L255 700 L240 560 L255 420 L280 330 L330 300 L360 230 L382 150 Z"
               fill="none"
-              stroke="#3b9ece"
+              stroke="var(--accent)"
               stroke-width="18"
               stroke-linejoin="round"
             />
@@ -379,7 +381,9 @@
     min-height: 0;
   }
   .bar {
-    height: 46px;
+    min-height: 46px;
+    gap: 0.4rem;
+    flex-wrap: wrap;
     display: flex;
     align-items: center;
     padding: 0 1rem;
@@ -500,7 +504,7 @@
   .primary:not(:disabled) {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--accent-ink);
     font-weight: 600;
   }
   .primary:hover:not(:disabled) {

@@ -165,7 +165,7 @@
     padding: 0.4rem;
   }
   .pick {
-    border: 1px solid var(--border, #ccc);
+    border: 1px solid var(--line);
     border-radius: 6px;
     padding: 0.5rem 0.75rem;
   }
@@ -180,9 +180,9 @@
     align-items: center;
   }
   .muted {
-    color: #666;
+    color: var(--muted);
   }
   .error {
-    color: #b00020;
+    color: var(--danger);
   }
 </style>

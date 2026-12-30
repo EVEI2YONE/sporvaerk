@@ -5,8 +5,8 @@
   /** A tool outline as a filled-and-stroked shape, fitted to its own bounding box. */
   let {
     points,
-    stroke = '#3b9ece',
-    fill = 'rgba(59, 158, 206, 0.14)',
+    stroke = 'var(--accent)',
+    fill = 'var(--accent-muted)',
     empty = 'no outline',
   }: { points: Point[]; stroke?: string; fill?: string; empty?: string } = $props();
 
@@ -34,7 +34,7 @@
 
 {#if box}
   <svg viewBox="{box.x} {box.y} {box.w} {box.h}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="tool outline">
-    <path {d} {fill} {stroke} stroke-width={Math.max(box.w, box.h) * 0.018} stroke-linejoin="round" />
+    <path {d} style:fill style:stroke stroke-width={Math.max(box.w, box.h) * 0.018} stroke-linejoin="round" />
   </svg>
 {:else}
   <span class="empty">{empty}</span>

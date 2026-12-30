@@ -34,6 +34,7 @@
   import BinStep from './components/BinStep.svelte';
   import FoamStep from './components/FoamStep.svelte';
   import TrayStep from './components/TrayStep.svelte';
+  import ThemeToggle from './components/ThemeToggle.svelte';
   import {
     backFrom,
     backLabel,
@@ -404,7 +405,7 @@
       <span class="mark" aria-hidden="true">◈</span>
       <h1>sporvaerk</h1>
     </button>
-    <span class="muted">tool storage pipeline</span>
+    <span class="muted tagline">tool storage pipeline</span>
     {#if backTo}
       <button class="back" onclick={goBack} data-testid="nav-back" title="Go back">
         {backLabel(backTo)}
@@ -425,6 +426,7 @@
         {/each}
       </nav>
     {/if}
+    <ThemeToggle />
   </header>
 
   {#if libraryError}
@@ -556,9 +558,28 @@
     gap: 1rem;
     min-width: 0;
   }
-  @media (max-width: 700px) {
+  /* A phone: the stops become a bottom bar within thumb's reach. */
+  @media (max-width: 800px) {
+    .tagline {
+      display: none;
+    }
+    .back {
+      margin-left: auto;
+    }
+    .stops {
+      position: fixed;
+      inset: auto 0 0;
+      z-index: 5;
+      justify-content: space-around;
+      padding: 0.6rem 0.45rem calc(0.6rem + env(safe-area-inset-bottom));
+      background: var(--panel);
+      border-top: 1px solid var(--line);
+    }
+    .stops .stop + .stop::before {
+      content: none;
+    }
     main {
-      grid-template-columns: 1fr;
+      padding-bottom: 4rem;
     }
   }
 </style>

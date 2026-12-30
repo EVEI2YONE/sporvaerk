@@ -1742,7 +1742,7 @@
   .cta-primary:not(:disabled) {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--accent-ink);
     font-weight: 600;
   }
   .cta-primary:hover:not(:disabled) {

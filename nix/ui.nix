@@ -153,7 +153,7 @@ in
       grep -Fq "Drop a photo of your tools" ${ui}/assets/*.js
       grep -Fq "Upload photo" ${ui}/assets/*.js
       grep -Fq "No tools yet" ${ui}/assets/*.js
-      grep -rq -- "--accent: #3b9ece" ${ui}/assets/*.css
+      grep -rq -- "--accent: #ff8a3d" ${ui}/assets/*.css
       grep -rq "/api/tools" ${ui}/assets/*.js
       grep -rq "/outline" ${ui}/assets/*.js
       grep -rq "/api/traces" ${ui}/assets/*.js

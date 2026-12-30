@@ -94,7 +94,7 @@ W092,7,Pocket shaping,7.2,Finger channels (saved on the bin),Move a channel,x;y,
 W093,7,Pocket shaping,7.2,Finger channels (saved on the bin),Channel shape,shape,dropdown,stadium,circle; cylinder; square; rectangle; stadium; rounded square; filleted rectangle,screen + backend,at once,advanced,finger access,settings;select,
 W094,7,Pocket shaping,7.2,Finger channels (saved on the bin),Channel width and height,width;height,text fields (mm),40 x 12,above 0,screen + backend,at once,advanced,finger access,input;units,"Circle, cylinder and square show their size but cannot change it"
 W095,7,Pocket shaping,7.2,Finger channels (saved on the bin),Channel depth,depth_override,text field (mm),blank = bin depth,above 0; cut no shallower than 5 mm,screen + backend,at once,advanced,finger access,input;units,
-W096,7,Pocket shaping,7.2,Finger channels (saved on the bin),Channel angle,rotation,none,0,degrees,backend only,,advanced,finger access,settings,
+W096,7,Pocket shaping,7.2,Finger channels (saved on the bin),Channel angle,rotation,turn handle,0,any angle; a click turns a quarter,screen + backend,on release,advanced,finger access,settings;manipulation,
 W097,7,Pocket shaping,7.2,Finger channels (saved on the bin),Remove one channel / Clear channels,,buttons; X handle,,,screen,,supporting,finger access,destructive,
 W098,7,Pocket shaping,7.3,Turn the saved outline,Turn outline,deg,"slider + field, then Turn",0,"-45 to 45 deg, step 0.1",screen + backend,on button press,supporting,geometry,settings;slider,"Turns the tool itself, so every bin using it changes"
 W099,7,Pocket shaping,7.3,Turn the saved outline,Straighten outline,,button,,,screen + backend,,supporting,geometry,action,
