@@ -59,7 +59,7 @@
   } from '../lib/zoom';
   import { outlineActionRow, scaleViewLabel, showCandidatePicker } from '../lib/outlineActions';
   import { EDITOR_TOOL_GROUPS, ariaShortcut, chordLabel, type EditorToolId } from '../lib/editorTools';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import Icon from './Icon.svelte';
 
   let {
@@ -260,6 +260,11 @@
     void commitSmooth(value);
   }
 
+  // No paper found and nothing scaled yet: the step starts on the caliper.
+  const noPaper = $derived(
+    !!uploaded && !uploaded.paper && (session?.mode ?? 'none') === 'none' && (session?.corners ?? null) === null,
+  );
+
   // A new upload seeds the handles from what the backend detected and resets the view.
   $effect(() => {
     const up = uploaded;
@@ -279,7 +284,8 @@
     refStart = { x: cx - half, y: cy };
     refEnd = { x: cx + half, y: cy };
     paper = up.paper ?? 'a4';
-    mode = up.trace.mode === 'reference' ? 'reference' : 'sheet';
+    // untracked, so applying a scale does not re-run this effect and re-seed the handles
+    mode = up.trace.mode === 'reference' || untrack(() => noPaper) ? 'reference' : 'sheet';
     zoomPhoto = { ...IDENTITY };
     zoomResult = { ...IDENTITY };
     // The auto path traces before this step mounts: keep the result view it arrived in.
@@ -1206,6 +1212,9 @@
                 {tracing ? 'Scaling & tracing…' : 'Apply paper scale'}
               </button>
             {:else}
+              {#if noPaper}
+                <p class="small" role="status" data-testid="no-paper">No paper found. Mark a length you know.</p>
+              {/if}
               <label for="ref-length">Measured length (mm)</label>
               <input id="ref-length" bind:value={refLength} inputmode="decimal" data-testid="ref-length" />
               <p class="muted small">Drag the two handles onto the ends of the part you measured with a caliper.</p>
