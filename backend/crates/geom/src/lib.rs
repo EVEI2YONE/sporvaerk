@@ -261,7 +261,7 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
 
     // raised labels stand on the top face: union them into the finished body
     for solid in &raised {
-        body = body + solid;
+        body += solid;
     }
 
     let solid = body.translate(Vec3::new(0.0, 0.0, 0.0));
