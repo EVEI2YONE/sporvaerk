@@ -1317,26 +1317,30 @@
 
         <div class="split">
           <div class="pane pane-2d" data-testid="layout-pane">
-            {#if grid && placements.length > 0}
-              <LayoutPlane
-                {grid}
-                {placements}
-                tools={toolMap}
-                {insetMm}
-                {snapStep}
-                busy={generating}
-                {channels}
-                onplace={place}
-                onnudge={nudge}
-                onremove={removePlaced}
-                onchannel={moveChannel}
-              />
-            {:else}
-              <p class="muted placeholder">Generate a bin to lay out its pocket.</p>
-            {/if}
+            <div class="fill">
+              {#if grid && placements.length > 0}
+                <LayoutPlane
+                  {grid}
+                  {placements}
+                  tools={toolMap}
+                  {insetMm}
+                  {snapStep}
+                  busy={generating}
+                  {channels}
+                  onplace={place}
+                  onnudge={nudge}
+                  onremove={removePlaced}
+                  onchannel={moveChannel}
+                />
+              {:else}
+                <p class="muted placeholder">Generate a bin to lay out its pocket.</p>
+              {/if}
+            </div>
           </div>
           <div class="pane pane-3d">
-            <BinViewer url={binResult?.url ?? null} />
+            <div class="fill">
+              <BinViewer url={binResult?.url ?? null} />
+            </div>
           </div>
         </div>
       </div>
@@ -1737,12 +1741,20 @@
     flex: 1;
     min-height: 0;
   }
+  /* The panes take the height the drawer leaves: the plane and the 3D view fill their pane
+     instead of sizing it (an SVG with a viewBox would otherwise grow to its own aspect). */
   .pane {
+    position: relative;
     min-width: 0;
     min-height: 460px;
   }
+  .fill {
+    position: absolute;
+    inset: 0;
+    display: grid;
+  }
   .placeholder {
-    margin: 0;
+    margin: auto;
   }
   @media (max-width: 900px) {
     .layout,
