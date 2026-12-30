@@ -248,7 +248,7 @@ in
 
           # A top-edge chamfer on the pocket: the same pocket without a bevel is one volume;
           # with cutout_chamfer=2 the bevel is the outline's own 2 mm offset taper (a stack of
-          # 0.1 mm slabs, each the outline offset at its own depth), removing 250.3198 mm3 and
+          # 0.1 mm slabs with miter joins, each the outline offset at its own depth), removing 253.08 mm3 and
           # staying watertight. The old affine-scale frustum removed 266.6667 mm3: that scale
           # was not an offset on anything but a rectangle, so it is gone.
           POCKET='{"grid_x":2,"grid_y":1,"height_units":4,"magnets":false,"stacking_lip":false,"cutout_depth":20,"pockets":[{"points":[{"x":21,"y":10},{"x":63,"y":10},{"x":63,"y":32},{"x":21,"y":32}]}]}'
@@ -261,7 +261,7 @@ in
           curl -sS -D ch2.headers -o ch2.stl -X POST "$base/api/bins/generate" -H 'content-type: application/json' -d "$BEVEL"
           grep -qi '^x-sporvaerk-watertight: true' ch2.headers
           p2=$(sed -n 's/^[Xx]-[Ss]porvaerk-[Vv]olume-[Mm][Mm]3: //p' ch2.headers | tr -d '\r' | head -1)
-          jq -ne --argjson a "$p0" --argjson b "$p2" '((($a - $b) - 250.3198) | fabs) < 0.01' || {
+          jq -ne --argjson a "$p0" --argjson b "$p2" '((($a - $b) - 253.08) | fabs) < 0.01' || {
             echo "chamfer bevel: plain $p0 chamfered $p2" >&2
             exit 1
           }
