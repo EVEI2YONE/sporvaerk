@@ -43,3 +43,16 @@ Notes to go with `rust-foundation-changes.csv`. Compared `rust-foundation` at `7
 ## Not confirmed
 - Nothing was built or tested. "Clean" means git applied it, not that it works.
 - "Rework" and "conflicts" come from the trial merge and reading the code.
+
+## Outcome
+All of `7e594bf` is now merged into `fixes-port-redesign` on the EVEI2YONE fork (Phases 2 to 11).
+The CSV above describes the state before that.
+
+Where it differs from `rust-foundation`:
+- No add-tool buttons (r94): the single tool list already adds tools.
+- A pinned channel is not moved again after the server answers; `rust-foundation` appears to move it
+  twice when the server shifts a tool (read from code, not run).
+- Tool margin stays under **Advanced**, and the pin dropdown is in the shared hole and channel rows.
+
+Not tested: the server code was not compiled and the app was not built or run. The helper unit
+tests passed (337) with a stand-in runner; `viewer.test.ts` could not load.
