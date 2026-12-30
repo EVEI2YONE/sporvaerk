@@ -1100,6 +1100,7 @@ dependencies = [
  "serde",
  "sporvaerk-core",
  "thiserror",
+ "ttf-parser",
 ]
 
 [[package]]
