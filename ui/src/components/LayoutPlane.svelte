@@ -518,25 +518,29 @@
     vector-effect: non-scaling-stroke;
     pointer-events: none;
   }
+  /* A placed element reads as a dotted hairline: a solid outline was too loud. */
   .pocket {
-    fill: rgba(59, 158, 206, 0.22);
-    stroke: var(--accent);
-    stroke-width: 1.5;
+    fill: rgba(59, 158, 206, 0.16);
+    stroke: rgba(59, 158, 206, 0.55);
+    stroke-width: 1;
+    stroke-dasharray: 1 3;
+    stroke-linecap: round;
     vector-effect: non-scaling-stroke;
   }
   .channel-rect {
-    fill: rgba(245, 158, 11, 0.22);
-    stroke: #f59e0b;
-    stroke-width: 1.5;
-    stroke-dasharray: 4 3;
+    fill: rgba(245, 158, 11, 0.16);
+    stroke: rgba(245, 158, 11, 0.55);
+    stroke-width: 1;
+    stroke-dasharray: 1 3;
+    stroke-linecap: round;
     vector-effect: non-scaling-stroke;
   }
   .channel-rect.dragging {
-    fill: rgba(245, 158, 11, 0.36);
+    fill: rgba(245, 158, 11, 0.3);
     stroke-dasharray: none;
   }
   .pocket.dragging {
-    fill: rgba(59, 158, 206, 0.34);
+    fill: rgba(59, 158, 206, 0.3);
   }
   .grip {
     fill: var(--accent);
