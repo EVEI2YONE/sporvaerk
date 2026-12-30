@@ -97,7 +97,8 @@ while a photo is still on the workbench.
    with the defaults and opens the bin view on the result.
 4. **Bin & 3D** — the bin view opens on the new tool with its bin already built. On the left
    a collapsible **Bin settings** drawer holds the parameters: the **Tools** list — each row
-   draws the tool's own outline as a small trace beside its name — then the
+   draws the tool's own outline as a small trace beside its name, and the Board group's add
+   buttons carry the same trace — then the
    groups **Dimensions** (height units and outer margin as sliders beside their fields, grid
    readout; the outer margin is the dotted keep-out — default 5 mm, 1–20 mm in 0.5 mm steps,
    and the summary names it), **Cutout**

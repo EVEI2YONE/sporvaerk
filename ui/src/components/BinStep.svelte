@@ -1093,7 +1093,15 @@
                     {/if}
                   </span>
                   {#each unplaced as t (t.id)}
-                    <button type="button" onclick={() => add(t.id)} disabled={generating} data-testid={`add-tool-${t.id}`}>
+                    <button
+                      type="button"
+                      onclick={() => add(t.id)}
+                      disabled={generating}
+                      data-testid={`add-tool-${t.id}`}
+                    >
+                      <span class="btn-thumb" data-testid="add-thumb">
+                        <ToolThumb points={t.outline} strokePx={1} />
+                      </span>
                       + {t.name}
                     </button>
                   {/each}
@@ -1617,6 +1625,18 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+  }
+  .btn-row button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  /* The tool's own trace inside its add button, the same trace the Tools list draws. */
+  .btn-thumb {
+    flex: 0 0 20px;
+    width: 20px;
+    height: 20px;
+    display: block;
   }
   .readout {
     margin: 0;
