@@ -787,6 +787,41 @@
   }
 
   /** Add a channel scoop at the bin's centre and rebuild the board. */
+  function addLabel() {
+    const g = grid;
+    const x = g ? (g.x * 42) / 2 : 21;
+    const y = g ? (g.y * 42) / 2 : 21;
+    labels = [
+      ...labels,
+      {
+        text: 'Label',
+        x_mm: x,
+        y_mm: y,
+        rotation_deg: 0,
+        size_mm: 6,
+        depth_mm: 0.6,
+        family: 'sans',
+        mode: 'raised',
+      },
+    ];
+    void request('keep');
+  }
+
+  function setLabel(i: number, patch: Partial<Label>) {
+    labels = labels.map((l, k) => (k === i ? { ...l, ...patch } : l));
+    void request('keep');
+  }
+
+  function removeLabel(i: number) {
+    labels = labels.filter((_, k) => k !== i);
+    void request('keep');
+  }
+
+  async function setLabels(next: Label[]) {
+    labels = next;
+    await request('keep');
+  }
+
   async function addChannel() {
     const cut = channelAtBinCentre(grid);
     if (!cut) return;
@@ -1425,7 +1460,64 @@
             </div>
           </form>
         {/if}
-      </aside>
+                <section class="group" data-testid="labels-group">
+            <h5 title="Text on the bin's top face, raised or engraved">Labels</h5>
+            {#each labels as l, i (i)}
+              <div class="label-row" data-testid={`label-row-${i}`}>
+                <input
+                  type="text"
+                  data-testid="label-text"
+                  placeholder="Text"
+                  value={l.text}
+                  oninput={(e) => setLabel(i, { text: e.currentTarget.value })}
+                />
+                <select
+                  data-testid="label-family"
+                  value={l.family}
+                  onchange={(e) => setLabel(i, { family: e.currentTarget.value as Label['family'] })}
+                >
+                  <option value="sans">Sans</option>
+                  <option value="serif">Serif</option>
+                </select>
+                <select
+                  data-testid="label-mode"
+                  value={l.mode}
+                  onchange={(e) => setLabel(i, { mode: e.currentTarget.value as Label['mode'] })}
+                >
+                  <option value="raised">Raised</option>
+                  <option value="engraved">Engraved</option>
+                </select>
+                <input
+                  type="number"
+                  data-testid="label-size"
+                  value={l.size_mm}
+                  step="0.5"
+                  min="1"
+                  max="40"
+                  oninput={(e) => setLabel(i, { size_mm: Number(e.currentTarget.value) })}
+                />
+                <input
+                  type="number"
+                  data-testid="label-depth"
+                  value={l.depth_mm}
+                  step="0.1"
+                  min="0.2"
+                  max="5"
+                  oninput={(e) => setLabel(i, { depth_mm: Number(e.currentTarget.value) })}
+                />
+                <input
+                  type="number"
+                  data-testid="label-rotation"
+                  value={l.rotation_deg}
+                  step="15"
+                  oninput={(e) => setLabel(i, { rotation_deg: Number(e.currentTarget.value) })}
+                />
+                <button type="button" data-testid="label-remove" onclick={() => removeLabel(i)}>×</button>
+              </div>
+            {/each}
+            <button type="button" data-testid="label-add" onclick={() => addLabel()}>Add label</button>
+          </section>
+</aside>
 
       <div class="workspace">
         <div class="ws-head">
@@ -1464,6 +1556,8 @@
                   {snapStep}
                   busy={generating}
                   {channels}
+                  {labels}
+                  onlabel={(next) => void setLabels(next)}
                   onplace={place}
                   onnudge={nudge}
                   onremove={removePlaced}

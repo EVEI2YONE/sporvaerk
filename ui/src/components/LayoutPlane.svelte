@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Cut, Placement, Point } from '../lib/api';
+  import type { Cut, Placement, Point, Label } from '../lib/api';
   import {
     GRID_PITCH_MM,
     channelHalfExtent,
@@ -66,8 +66,10 @@
     onnudge,
     onremove,
     channels = [],
+    labels = [],
     handlesIn,
     onchannel,
+    onlabel,
     onremovechannel,
   }: {
     grid: Grid;
@@ -80,6 +82,7 @@
     pocketRings?: Map<number, { ring: Point[]; margin: Point[]; at: Placement }>;
     /** Bin-level finger channels, drawn as their footprints on the plane. */
     channels?: Cut[];
+    labels?: Label[];
     /** Each tool's handles (its finger hole centres) in the tool outline's own coordinates. */
     handlesIn?: Map<number, Point[]>;
     /** The stored tools by id: their outlines feed the drawn pockets. */
@@ -96,6 +99,7 @@
     onremove?: (toolId: number) => void;
     /** A channel moved (drag or arrow key): the next channel list. */
     onchannel?: (channels: Cut[]) => void;
+    onlabel?: (labels: Label[]) => void;
     /** A channel's remove handle: take that channel off the board. */
     onremovechannel?: (index: number) => void;
   } = $props();
@@ -142,6 +146,8 @@
   let rotPreview = $state<Placement | null>(null);
   /** A channel drag: its index, the pointer start and the channel at the start. */
   let dragChannel = $state<{ index: number; start: Point; startCut: Cut } | null>(null);
+  let dragLabel = $state<{ index: number; start: Point; startLabel: Label } | null>(null);
+  let labelPreview = $state<Label | null>(null);
   let channelPreview = $state<Cut | null>(null);
   /** The element the pointer is over, read from the same markup a press hits. */
   let hover = $state<PlaneTarget>(null);
@@ -239,6 +245,9 @@
     }
     for (const c of channels) {
       out.push({ axis: 'x', v: c.x }, { axis: 'y', v: c.y });
+    }
+    for (const l of labels) {
+      out.push({ axis: 'x', v: l.x_mm }, { axis: 'y', v: l.y_mm });
     }
     return out;
   }
@@ -376,6 +385,62 @@
 
   function resetZoom() {
     zoom = { ...IDENTITY };
+  }
+
+  function labelAt(i: number): Label | null {
+    return dragLabel && dragLabel.index === i && labelPreview ? labelPreview : (labels[i] ?? null);
+  }
+
+  const shownLabels = $derived(labels.map((l, i) => labelAt(i) ?? l));
+
+  function startLabelDrag(e: PointerEvent, index: number) {
+    if (busy) return;
+    e.preventDefault();
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    const l = labels[index];
+    dragLabel = { index, start: toMm(e), startLabel: l };
+    labelPreview = l;
+  }
+
+  function moveLabelDrag(e: PointerEvent) {
+    const d = dragLabel;
+    if (!d) return;
+    const pt = toMm(e);
+    let x = d.startLabel.x_mm + (pt.x - d.start.x);
+    let y = d.startLabel.y_mm + (pt.y - d.start.y);
+    let guides: AlignLine[] = [];
+    if (e.shiftKey) {
+      const dx = x - d.startLabel.x_mm;
+      const dy = y - d.startLabel.y_mm;
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        y = d.startLabel.y_mm;
+        guides = [{ axis: 'y', v: y }];
+      } else {
+        x = d.startLabel.x_mm;
+        guides = [{ axis: 'x', v: x }];
+      }
+    }
+    if (e.ctrlKey || e.metaKey) {
+      const snap = alignSnap(alignLines([{ x, y }], []), alignTargets(-1), ALIGN_MM);
+      x += snap.dx;
+      y += snap.dy;
+      guides = snap.guides;
+    }
+    alignGuides = guides;
+    labelPreview = { ...d.startLabel, x_mm: x, y_mm: y };
+  }
+
+  function endLabelDrag(e: PointerEvent) {
+    const d = dragLabel;
+    if (!d) return;
+    (e.currentTarget as Element).releasePointerCapture?.(e.pointerId);
+    const released = labelPreview;
+    dragLabel = null;
+    labelPreview = null;
+    alignGuides = [];
+    if (released && (released.x_mm !== d.startLabel.x_mm || released.y_mm !== d.startLabel.y_mm)) {
+      onlabel?.(labels.map((l, i) => (i === d.index ? released : l)));
+    }
   }
 
   function moveDrag(e: PointerEvent) {
@@ -810,6 +875,31 @@
       {/if}
     {/each}
 
+    {#each shownLabels as cur, i (i)}
+      <g
+        class="bin-label"
+        role="button"
+        tabindex="-1"
+        data-testid={`label-${i}`}
+        transform={`rotate(${cur.rotation_deg} ${cur.x_mm} ${cur.y_mm})`}
+        onpointerdown={(e) => startLabelDrag(e, i)}
+        onpointermove={moveLabelDrag}
+        onpointerup={endLabelDrag}
+        onpointercancel={endLabelDrag}
+      >
+        <text
+          x={cur.x_mm}
+          y={cur.y_mm}
+          text-anchor="middle"
+          dominant-baseline="central"
+          font-size={cur.size_mm}
+          font-weight="700"
+          font-family={cur.family === 'serif' ? 'Georgia, serif' : 'Arial, sans-serif'}
+          class="bin-label-text"
+        >{cur.text}</text>
+      </g>
+    {/each}
+
     {#each alignGuides as g (`${g.axis}${g.v}`)}
       <g data-testid="align-guide">
         <line
@@ -895,6 +985,14 @@
     pointer-events: none;
   }
   /* The line a Ctrl drag or turn lined up on. */
+  .bin-label {
+    cursor: move;
+  }
+  .bin-label-text {
+    fill: rgba(232, 238, 246, 0.92);
+    user-select: none;
+    pointer-events: auto;
+  }
   .align-guide {
     stroke: rgba(255, 122, 178, 1);
     stroke-width: 1.25;
