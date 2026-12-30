@@ -421,11 +421,11 @@ whose ring cannot be enforced MUST be refused, never silently un-symmetrised.
 
 ### Requirement: A placed layout is built from centres the caller names
 
-`placed_pocket` MUST build a tool's pocket at a caller-named centre and quarter turn: the tool's
-outline is smoothed as its row asks, grown by the fit clearance, rotated about its own bounding
-centre, and translated so the grown pocket's bounding-box centre lands on `(x, y)` in the bin's
-layout frame (millimetres from the bin's top-left, y down). The wall inset and the grid stay the
-auto-size rule's; the rule lives in `sporvaerk-core`/`sporvaerk-geom`, never in the UI.
+`placed_pocket` MUST build a tool's pocket at a caller-named centre and rotation: the outline
+is smoothed as its row asks, grown by the fit clearance, rotated about its own bounding centre
+by any angle, and translated so the grown pocket's bounding-box centre lands on `(x, y)` in the
+bin's layout frame (millimetres from the bin's top-left, y down). The wall inset and the grid
+stay the auto-size rule's; the rule lives in `sporvaerk-core`/`sporvaerk-geom`, never in the UI.
 
 #### Scenario: A centred tool lands where it was told
 
@@ -437,14 +437,20 @@ auto-size rule's; the rule lives in `sporvaerk-core`/`sporvaerk-geom`, never in 
 - **WHEN** the same outline is placed at rotation 90
 - **THEN** the pocket's bounding box is 32 × 52 mm and its centre is still the placed centre
 
+#### Scenario: A free angle turns the pocket
+
+- **WHEN** the same outline is placed at rotation 30
+- **THEN** the pocket's bounding box is wider and taller than at rotation 0 and its centre is
+  still the placed centre
+
 ### Requirement: The API builds a bin from a placed layout
 
-`POST /api/bins/layout` MUST accept the bin options and a list of placements
-`{ tool_id, x_mm, y_mm, rotation_deg }`, build each pocket at its placement and return the STL
-with `x-sporvaerk-grid`, `-rotations`, `-volume-mm3`, `-triangles`, `-watertight` and
-`-placements`. With no grid named the grid is `auto_size` over the placed pockets and the group
-is centred in it; a named `grid_x`/`grid_y` is kept as sent. A rotation off a quarter turn, an
-outline-free tool or an unfit grid MUST be 409.
+`POST /api/bins/layout` MUST accept the bin options and placements `{ tool_id, x_mm, y_mm,
+rotation_deg }`, build each pocket at its placement and return the STL with `x-sporvaerk-grid`,
+`-rotations`, `-volume-mm3`, `-triangles`, `-watertight`, `-placements`. With no grid named the
+grid is `auto_size` over the pockets and the group is centred in it; a named `grid_x`/`grid_y`
+is kept as sent. A rotation is any finite angle, normalised into [0, 360); an outline-free
+tool or an unfit grid is 409.
 
 #### Scenario: One placed tool becomes a bin
 
@@ -454,7 +460,7 @@ outline-free tool or an unfit grid MUST be 409.
 
 #### Scenario: A bad placement is refused
 
-- **WHEN** the rotation is 45, or the tool has no outline, or the grid is 0
+- **WHEN** the tool has no outline, or the grid is 0, or the grid is unfit
 - **THEN** the answer is 409 and no STL is returned
 
 #### Scenario: Two placed tools fit a grid with no grid named
@@ -477,6 +483,11 @@ outline-free tool or an unfit grid MUST be 409.
 
 - **WHEN** only `grid_x` is sent without `grid_y`
 - **THEN** the answer is 409
+
+#### Scenario: A free angle builds a watertight bin
+
+- **WHEN** a stored 40 × 20 tool is placed at rotation 30 in a named grid
+- **THEN** the answer is `model/stl`, watertight, and `x-sporvaerk-rotations` carries the angle 30
 
 ### Requirement: A placed layout answer names where every pocket landed
 
