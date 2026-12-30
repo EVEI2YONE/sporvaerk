@@ -277,6 +277,32 @@ pub fn layout_to_solid(p: Point, outer_w: f64, outer_h: f64) -> Point {
     }
 }
 
+/// The pocket's cross-section as the cut makes it — grown by the fit clearance and clipped
+/// to the bin interior — as rings in the layout frame (mm from the bin's top-left, y down):
+/// the outer ring and any holes. None when nothing of the pocket survives the clip.
+pub fn pocket_rings(p: &Pocket, spec: &BinSpec) -> Option<(Vec<Point>, Vec<Vec<Point>>)> {
+    let outer_w = spec.grid_x * shell::GF_GRID - 0.5;
+    let outer_h = spec.grid_y * shell::GF_GRID - 0.5;
+    let clip = pocket::interior_rect(spec);
+    let cs = pocket::pocket_section(p, outer_w, outer_h, &clip)?;
+    let polys = cs.to_polygons();
+    let mut it = polys.into_iter();
+    let outer = it.next()?;
+    let back = |v: &manifold_rust::linalg::Vec2| Point {
+        x: v.x + outer_w / 2.0 + 0.25,
+        y: -v.y + outer_h / 2.0 + 0.25,
+    };
+    let outer_pts: Vec<Point> = outer.iter().map(back).collect();
+    if outer_pts.len() < 3 {
+        return None;
+    }
+    let holes: Vec<Vec<Point>> = it
+        .filter(|h| h.len() >= 3)
+        .map(|h| h.iter().map(back).collect())
+        .collect();
+    Some((outer_pts, holes))
+}
+
 /// Property tests. The geometry is specified on its own terms: a cut removes exactly its own
 /// prism (or the inscribed mesh of its own curve, within the tessellation tolerance), every
 /// solid is watertight, and every clamp holds. No test names an old implementation as the
@@ -810,6 +836,70 @@ mod bridge_tests {
         assert!((max_x - 63.0).abs() < 1e-6, "max x {max_x}");
         assert!((min_y - 10.0).abs() < 1e-6, "min y {min_y}");
         assert!((max_y - 32.0).abs() < 1e-6, "max y {max_y}");
+    }
+
+    #[test]
+    fn the_ring_a_pocket_reports_is_the_pocket_the_cut_makes() {
+        // a thin neck: a 7 mm wide outline with a 5 mm clearance is cut 17 mm wide
+        let outline = rect(7.0, 20.0);
+        let t = tool(&outline, 5.0);
+        let pocket = pocket_for_tool(&t, 2.0, 1.0).unwrap();
+        let spec = spec_2x1();
+        let (outer, holes) = pocket_rings(&pocket, &spec).unwrap();
+        assert!(holes.is_empty(), "a plain outline has no holes");
+        let xs: Vec<f64> = outer.iter().map(|p| p.x).collect();
+        let ys: Vec<f64> = outer.iter().map(|p| p.y).collect();
+        let (min_x, max_x) = (
+            xs.iter().cloned().fold(f64::INFINITY, f64::min),
+            xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+        );
+        let (min_y, max_y) = (
+            ys.iter().cloned().fold(f64::INFINITY, f64::min),
+            ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+        );
+        assert!(
+            (max_x - min_x - 17.0).abs() < 1e-6,
+            "neck width {}",
+            max_x - min_x
+        );
+        assert!(
+            (max_y - min_y - 30.0).abs() < 1e-6,
+            "length {}",
+            max_y - min_y
+        );
+        // the bin loses that ring at 20 mm: 17 x 30 x 20 mm3
+        let shell = build_bin(&spec, &[]).unwrap();
+        let bin = build_bin(&spec, &[pocket]).unwrap();
+        assert_close(
+            shell.volume() - bin.volume(),
+            17.0 * 30.0 * 20.0,
+            1e-6,
+            "ring cut",
+        );
+    }
+
+    #[test]
+    fn a_ring_taller_than_the_interior_is_reported_clipped() {
+        // 2 x 1 at margin 5: interior 31.5 mm high; a 40 x 60 outline with clearance 1
+        let outline = rect(40.0, 60.0);
+        let t = tool(&outline, 1.0);
+        let pocket = pocket_for_tool(&t, 2.0, 1.0).unwrap();
+        let spec = BinSpec {
+            margin_mm: 5.0,
+            ..spec_2x1()
+        };
+        let (outer, _) = pocket_rings(&pocket, &spec).unwrap();
+        let ys: Vec<f64> = outer.iter().map(|p| p.y).collect();
+        let (min_y, max_y) = (
+            ys.iter().cloned().fold(f64::INFINITY, f64::min),
+            ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+        );
+        assert!(
+            (max_y - min_y - 31.5).abs() < 1e-6,
+            "clipped height {}",
+            max_y - min_y
+        );
+        assert!((min_y - 5.25).abs() < 1e-6, "top on the interior {}", min_y);
     }
 
     #[test]

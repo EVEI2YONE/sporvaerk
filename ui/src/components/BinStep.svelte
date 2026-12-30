@@ -4,6 +4,7 @@
     createBin,
     deleteBin,
     layoutBin,
+    layoutRings,
     listBins,
     setFingerHoles,
     straightenTool,
@@ -129,6 +130,9 @@
   let turnError = $state<string | null>(null);
   let error = $state<string | null>(null);
   let binResult = $state<BinResult | null>(null);
+  /** The rings the API cut, by tool id, with the placement each was cut for. The plane draws
+   *  these, so a pocket is drawn grown by its clearance and clipped, not as the outline. */
+  let pocketRings = $state<Map<number, { ring: Point[]; at: Placement }>>(new Map());
   let generating = $state(false);
 
   /** The settings drawer: collapsible to a narrow rail so the panes take the full width. */
@@ -272,11 +276,26 @@
     let run: Promise<boolean> | null = null;
     run = (async (): Promise<boolean> => {
       try {
-        const res = await layoutBin(gridFor(mode, grid), placements, opts);
+        const asked = gridFor(mode, grid);
+        const [res, answer] = await Promise.all([
+          layoutBin(asked, placements, opts),
+          layoutRings(asked, placements, opts),
+        ]);
         if (mine !== seq || !myCtx.live) {
           URL.revokeObjectURL(res.url);
           return false;
         }
+        pocketRings = new Map(
+          answer.pockets.map((r, i) => [
+            r.tool_id,
+            {
+              ring: r.outer.map(([x, y]) => ({ x, y })),
+              at: answer.placements[i] ?? placements[i],
+            },
+          ]),
+        );
+        // the API clamps a channel's centre into the wall keep-out: adopt where it cut
+        if (answer.channels.length === channels.length) channels = answer.channels;
         const g = parseGrid(res.grid);
         if (g) grid = g;
         // adopt where the API actually cut: after a fit the group has been re-centred
@@ -1579,6 +1598,7 @@
                   tools={toolMap}
                   {insetMm}
                   {interior}
+                  {pocketRings}
                   {snapStep}
                   busy={planeBusy}
                   {channels}

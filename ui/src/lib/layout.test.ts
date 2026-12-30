@@ -109,6 +109,7 @@ import {
   planeCursor,
   planeAnchor,
   panPlane,
+  ringAt,
   planeViewBox,
   snapTurn,
   turnPlacement,
@@ -170,6 +171,33 @@ describe('placedPoints', () => {
     expect(c.y).toBeCloseTo(84, 6);
     expect(Math.max(...pts.map((q) => q.x)) - Math.min(...pts.map((q) => q.x))).toBeCloseTo(20, 6);
     expect(Math.max(...pts.map((q) => q.y)) - Math.min(...pts.map((q) => q.y))).toBeCloseTo(40, 6);
+  });
+});
+
+describe('ringAt', () => {
+  const from: Placement = { tool_id: 1, x_mm: 42, y_mm: 105, rotation_deg: 0 };
+  // the ring the API cut for `from`: 50 x 30 centred on the placement
+  const ring = box(17, 90, 67, 120);
+
+  it('is the ring itself when the placement has not moved', () => {
+    expect(ringAt(ring, from, from)).toBe(ring);
+  });
+
+  it('shifts the ring with a drag preview', () => {
+    const moved = ringAt(ring, from, { ...from, x_mm: 47, y_mm: 100 });
+    const c = outlineCentre(moved);
+    expect(c.x).toBeCloseTo(47, 6);
+    expect(c.y).toBeCloseTo(100, 6);
+    expect(Math.max(...moved.map((q) => q.x)) - Math.min(...moved.map((q) => q.x))).toBeCloseTo(50, 6);
+  });
+
+  it('turns the ring a quarter about its own centre, keeping the centre', () => {
+    const turned = ringAt(ring, from, { ...from, rotation_deg: 90 });
+    const c = outlineCentre(turned);
+    expect(c.x).toBeCloseTo(42, 6);
+    expect(c.y).toBeCloseTo(105, 6);
+    expect(Math.max(...turned.map((q) => q.x)) - Math.min(...turned.map((q) => q.x))).toBeCloseTo(30, 6);
+    expect(Math.max(...turned.map((q) => q.y)) - Math.min(...turned.map((q) => q.y))).toBeCloseTo(50, 6);
   });
 });
 

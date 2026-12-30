@@ -17,6 +17,7 @@
     planeAnchor,
     planeCursor,
     placementFrame,
+    ringAt,
     planeViewBox,
     snapCutCentre,
     snapTurn,
@@ -59,6 +60,7 @@
     tools,
     insetMm = 0,
     interior = null,
+    pocketRings = new Map(),
     snapStep = 0,
     busy = false,
     onplace,
@@ -75,6 +77,9 @@
     /** The interior rect the API clipped to: the keep-out drawn, and the ring every drawn
      *  pocket and channel is clipped to. Falls back to the grid shrunk by `insetMm`. */
     interior?: Interior | null;
+    /** The rings the API cut, by tool id, with the placement each was cut for: the pocket
+     *  drawn is the pocket cut (outline + clearance, clipped), moved to the preview. */
+    pocketRings?: Map<number, { ring: Point[]; at: Placement }>;
     /** Bin-level finger channels, drawn as their footprints on the plane. */
     channels?: Cut[];
     /** The stored tools by id: their outlines feed the drawn pockets. */
@@ -192,9 +197,12 @@
   const items = $derived(
     shown.map((p) => {
       const outline = tools.get(p.tool_id) ?? [];
-      const pts = placedPoints(outline, p);
+      // the ring the API cut for this tool, moved to where the plane draws it; the traced
+      // outline is the fallback until an answer has arrived
+      const r = pocketRings.get(p.tool_id);
+      const pts = r && r.ring.length >= 3 ? ringAt(r.ring, r.at, p) : placedPoints(outline, p);
       const a = anchors(pts);
-      return { p, frame: placementFrame(outline, p, pts), clip: clipToInterior(pts, inner), c: a.c, rot: a.rot, reset: a.reset, rem: a.rem };
+      return { p, frame: placementFrame(outline, p), clip: clipToInterior(pts, inner), c: a.c, rot: a.rot, reset: a.reset, rem: a.rem };
     }),
   );
 
