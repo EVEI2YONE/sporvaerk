@@ -90,6 +90,29 @@ export function outlineBox(points: Point[]): { width: number; height: number } {
   return { width: maxX - minX, height: maxY - minY };
 }
 
+/** The viewBox a trace is drawn in: the outline's bounding box plus a pad of this fraction of
+ *  its longer side, so the stroke never clips. Null for an outline with no points. */
+export function outlineViewBox(
+  points: Point[],
+  padFraction = 0.1,
+): { x: number; y: number; w: number; h: number } | null {
+  if (points.length === 0) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of points) {
+    minX = Math.min(minX, p.x);
+    minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x);
+    maxY = Math.max(maxY, p.y);
+  }
+  const w = Math.max(maxX - minX, 1e-6);
+  const h = Math.max(maxY - minY, 1e-6);
+  const pad = Math.max(w, h) * padFraction;
+  return { x: minX - pad, y: minY - pad, w: w + pad * 2, h: h + pad * 2 };
+}
+
 /** Format the volume and triangle count a generated STL reported, for the status line. */
 export function formatBinInfo(volume: number, triangles: number, grid: string | null): string {
   const cells = grid ? ` in a ${grid} grid` : '';

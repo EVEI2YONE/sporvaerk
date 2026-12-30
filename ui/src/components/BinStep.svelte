@@ -97,6 +97,7 @@
   import HelpTip from './HelpTip.svelte';
   import LayoutPlane from './LayoutPlane.svelte';
   import ProfileEditor from './ProfileEditor.svelte';
+  import ToolThumb from './ToolThumb.svelte';
   import SliderField from './SliderField.svelte';
 
   let {
@@ -1238,6 +1239,9 @@
                         onclick={() => void addPlaced(row.tool.id, true)}
                         data-testid="tool-row"
                       >
+                        <span class="tool-thumb" data-testid="tool-thumb">
+                          <ToolThumb points={row.tool.outline} strokePx={1.1} />
+                        </span>
                         <span class="tool-name">{row.tool.name}</span>
                         <span class="tool-meta">{row.tool.thickness_mm === null ? '—' : `${row.tool.thickness_mm} mm`}</span>
                       </button>
@@ -1791,8 +1795,8 @@
     flex: 1 1 auto;
     min-width: 0;
     display: flex;
+    align-items: center;
     justify-content: space-between;
-    align-items: baseline;
     gap: var(--space-2);
     text-align: left;
     font-size: var(--text-sm);
@@ -1808,7 +1812,15 @@
     color: var(--text);
     font-weight: 600;
   }
+  /* The tool's own trace beside its name: a small square the outline fits inside. */
+  .tool-thumb {
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+  }
   .tool-name {
+    flex: 1 1 auto;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

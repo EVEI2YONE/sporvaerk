@@ -98,7 +98,7 @@ while a photo is still on the workbench.
    only that new tool ticked and active.
 4. **Bin & 3D** — the bin view opens on the new tool with its bin already built and saved. On
    the left a collapsible **Bin settings** drawer holds the shared **Tools** list (add, remove,
-   or switch the active tool — see section 4) and the
+   or switch the active tool — see section 4; each row draws the tool's own outline) and the
    groups **Dimensions** (height units and outer margin as sliders beside their fields, grid
    readout; the outer margin is the dotted keep-out — default 5 mm, 1–20 mm in 0.5 mm steps,
    and the summary names it), **Cutout**
