@@ -24,6 +24,15 @@ Advanced.
 - Stage 5: thickness stations are edited in the Tool group; foam and tray preview what will be
   cut, take finer settings under Advanced and drop old files when a setting changes; the tray
   takes a size in cells.
+- Stage 6: the library ends with Server settings, which builds the start command from the
+  values the server reads only at start.
+
+## Left for later
+
+- Dragging finger holes on the plane, a point editor for a saved tool, hand placement for tray
+  and foam, fit warnings, an export dialog and a separate tool page.
+- Needs a server route: a saved tool's thickness, magnet size and wall thickness in the bin
+  view, positions from auto-arrange, stored trays and foam sheets.
 
 ## Non-goals
 

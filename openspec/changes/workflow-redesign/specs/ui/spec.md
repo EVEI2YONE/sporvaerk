@@ -110,10 +110,23 @@ depth step are edited as rows under Advanced.
 
 ## ADDED Requirements
 
+### Requirement: Server settings are shown as the start command
+
+The library MUST offer a closed Server settings section that builds the server's start command
+from the port, database, models folder, screen files folder, model runtime library and default
+model for API calls. It MUST
+NOT claim to change a running server.
+
+#### Scenario: A port changes the command
+
+- **WHEN** the user types 9000 as the port
+- **THEN** the command shows `--port 9000`
+
 ### Requirement: A thickness profile is edited as stations
 
 The Tool group MUST edit a stored tool's thickness profile as rows of position (percent of the
-outline's length along its longer side) and thickness, with a depth step, save them through
+outline's length) and thickness, with a direction (the longer side until one is stored) and a
+depth step, save them through
 `POST /api/tools/{id}/thickness-profile`, show the depths the API returned and rebuild the bin.
 
 #### Scenario: Two stations are saved

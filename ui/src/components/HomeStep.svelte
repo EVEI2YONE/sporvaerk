@@ -5,6 +5,7 @@
   import Icon from './Icon.svelte';
   import ToolThumb from './ToolThumb.svelte';
   import ThemeToggle from './ThemeToggle.svelte';
+  import ServerSettings from './ServerSettings.svelte';
 
   let {
     tools,
@@ -443,6 +444,8 @@
         </ul>
       {/if}
     </section>
+
+    <ServerSettings />
   </main>
 </div>
 
