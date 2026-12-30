@@ -488,7 +488,12 @@ async fn bin_for_tool(
     let auto = opts.grid_x.is_none() || opts.grid_y.is_none();
     if auto {
         let (min_x, max_x, min_y, max_y) = outline_bounds(&tool.outline);
-        let (gx, gy) = auto_size(max_x - min_x, max_y - min_y, inset, 0.0);
+        let (gx, gy) = auto_size(
+            max_x - min_x,
+            max_y - min_y,
+            inset,
+            opts.padding.unwrap_or(0.0),
+        );
         if !grid_fits(gx, gy) {
             return Err(ApiError::Conflict(format!(
                 "the tool needs a {gx}x{gy} grid, larger than the generator supports"
@@ -600,6 +605,8 @@ pub struct BinForToolQuery {
     pub stacking_lip: Option<bool>,
     pub cutout_depth: Option<f64>,
     pub clearance: Option<f64>,
+    /// Material kept between pockets and to the wall, mm. Defaults to 0.
+    pub padding: Option<f64>,
     /// The top-edge chamfer width in millimetres (0 = no bevel). Defaults to 0.
     pub cutout_chamfer: Option<f64>,
 }
@@ -662,6 +669,9 @@ pub struct LayoutRequest {
     pub cutout_depth: Option<f64>,
     #[serde(default)]
     pub clearance: Option<f64>,
+    /// Material kept between pockets and to the wall, mm. Defaults to 0.
+    #[serde(default)]
+    pub padding: f64,
     #[serde(default)]
     pub cutout_chamfer: f64,
     /// Bin-level finger channels, in bin-layout millimetres; each centre is clamped into
@@ -709,6 +719,7 @@ async fn nest_bin(
 
     let clearance = body.clearance.unwrap_or(1.0);
     let cutout_depth = body.cutout_depth.unwrap_or(20.0);
+    check_padding(body.padding)?;
     // the inset rule: the wall, or the stacking lip's 2.6 mm reach when the bin has one
     let inset = sporvaerk_core::bin_interior_inset(1.6, body.stacking_lip);
 
@@ -852,6 +863,17 @@ pub struct GenerateBin {
 /// Build a bin from placements the caller names: every pocket at its own centre and quarter
 /// turn. The rule (clearance, inset, grid) stays in core/geom; this route only carries the
 /// named positions into the generator and returns the STL with what was proven in the headers.
+/// Refuse a padding that is negative or not finite: padding is material kept around the
+/// pockets, so it cannot be a debt.
+fn check_padding(padding: f64) -> Result<(), ApiError> {
+    if !padding.is_finite() || padding < 0.0 {
+        return Err(ApiError::Conflict(format!(
+            "padding must be zero or more, got {padding}"
+        )));
+    }
+    Ok(())
+}
+
 /// Refuse a channel whose depth override is not a positive finite number. The geometry would
 /// otherwise floor it silently at 5 mm (clamp_pocket_depth), which is a wrong depth, not a
 /// refusal — the same rule `set_finger_holes` applies to a finger hole's override.
@@ -875,6 +897,7 @@ async fn layout_bin(
     if body.height_units <= 0.0 {
         return Err(ApiError::Conflict("height_units must be positive".into()));
     }
+    check_padding(body.padding)?;
     if body.placements.is_empty() {
         return Err(ApiError::Conflict("placements must not be empty".into()));
     }
@@ -984,7 +1007,7 @@ async fn layout_bin(
         Some((gx, gy)) => (gx, gy, build(&resolved)?),
         None => {
             // Fit the grid to the placed pockets with the same rule the nest route uses
-            // (auto_size over the pocket bounds, with the interior inset and no padding).
+            // (auto_size over the pocket bounds, with the interior inset and the padding).
             let first = build(&resolved)?;
             let (mut min_x, mut min_y) = (f64::INFINITY, f64::INFINITY);
             let (mut max_x, mut max_y) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
@@ -996,7 +1019,7 @@ async fn layout_bin(
                     max_y = max_y.max(pt.y);
                 }
             }
-            let (gx, gy) = auto_size(max_x - min_x, max_y - min_y, inset, 0.0);
+            let (gx, gy) = auto_size(max_x - min_x, max_y - min_y, inset, body.padding);
             if !sporvaerk_core::grid_fits(gx, gy) {
                 return Err(ApiError::Conflict(format!(
                     "the placed tools need a {}x{} grid, larger than the generator supports",
@@ -1018,13 +1041,14 @@ async fn layout_bin(
     check_channel_depths(&body.channels)?;
     // a channel belongs to the bin, not a tool: clamp each centre into the wall keep-out
     // with the same rule the nest route applies, so a channel cannot breach the wall
+    let margin = inset + clearance + body.padding;
     let channels: Vec<sporvaerk_core::Cut> = body
         .channels
         .iter()
         .map(|c| {
             let extent = c.half_extents();
             let (lo_x, hi_x, lo_y, hi_y) =
-                sporvaerk_core::channel_centre_bounds(extent.0, extent.1, grid_x, grid_y, inset);
+                sporvaerk_core::channel_centre_bounds(extent.0, extent.1, grid_x, grid_y, margin);
             let mut shifted = c.clone();
             shifted.x = sporvaerk_core::clamp_channel_centre(c.x, lo_x, hi_x);
             shifted.y = sporvaerk_core::clamp_channel_centre(c.y, lo_y, hi_y);
@@ -1107,6 +1131,9 @@ pub struct BinBody {
     pub cutout_depth: Option<f64>,
     #[serde(default)]
     pub clearance: Option<f64>,
+    /// Material kept between pockets and to the wall, mm. Defaults to 0.
+    #[serde(default)]
+    pub padding: f64,
     #[serde(default)]
     pub cutout_chamfer: f64,
     /// Bin-level finger channels, in bin-layout millimetres; each centre is clamped into
@@ -1137,6 +1164,7 @@ fn bin_draft(body: &BinBody) -> Result<BinDraft, ApiError> {
             grid_x, grid_y
         )));
     }
+    check_padding(body.padding)?;
     if body.placements.is_empty() {
         return Err(ApiError::Conflict("placements must not be empty".into()));
     }
@@ -1166,6 +1194,7 @@ fn bin_draft(body: &BinBody) -> Result<BinDraft, ApiError> {
         cutout_depth: body.cutout_depth.unwrap_or(20.0),
         clearance: body.clearance.unwrap_or(1.0),
         cutout_chamfer: body.cutout_chamfer,
+        padding: body.padding,
         placements,
         channels: body.channels.clone(),
     })
@@ -2408,6 +2437,111 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_layout_fit_takes_the_padding() {
+        let app = app();
+        // a 70 x 20 tool fits a 2x1 grid at padding 0; 5 mm of padding on each side needs 3x1
+        let a = create_outlined(&app, "a", 70.0, 20.0).await;
+        for (padding, want) in [(0.0, "2x1"), (5.0, "3x1")] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::post("/api/bins/layout")
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            serde_json::json!({
+                                "padding": padding,
+                                "placements": [{"tool_id": a, "x_mm": 0.0, "y_mm": 0.0, "rotation_deg": 0.0}]
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            assert_eq!(
+                res.headers()
+                    .get("x-sporvaerk-grid")
+                    .unwrap()
+                    .to_str()
+                    .unwrap(),
+                want,
+                "padding {padding}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_channel_keeps_the_padding_from_the_wall() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        let volume = |padding: f64| {
+            let app = app.clone();
+            async move {
+                let res = app
+                    .oneshot(
+                        Request::post("/api/bins/layout")
+                            .header("content-type", "application/json")
+                            .body(Body::from(
+                                serde_json::json!({
+                                    "grid_x": 2.0, "grid_y": 2.0, "height_units": 4.0,
+                                    "magnets": false, "stacking_lip": false, "padding": padding,
+                                    "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}],
+                                    // same row as the pocket: the padding pushes the scoop further
+                                    // into the pocket, so the two cuts remove different material
+                                    "channels": [{"x": 0.0, "y": 21.0, "radius": 6.0, "shape": "stadium",
+                                                  "width": 40.0, "height": 12.0, "rotation": 0.0}]
+                                })
+                                .to_string(),
+                            ))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(res.status(), StatusCode::OK);
+                res.headers()
+                    .get("x-sporvaerk-volume-mm3")
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .parse::<f64>()
+                    .unwrap()
+            }
+        };
+        let none = volume(0.0).await;
+        let padded = volume(5.0).await;
+        assert!(
+            (none - padded).abs() > 100.0,
+            "padding must move the channel keep-out: {none} vs {padded}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_negative_padding_is_refused() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        let (status, body) = send(
+            &app,
+            "POST",
+            "/api/bins/layout",
+            Some(serde_json::json!({
+                "padding": -1.0,
+                "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}]
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "layout: {body}");
+        let (status, body) = send(
+            &app,
+            "POST",
+            "/api/bins/nest",
+            Some(serde_json::json!({"tool_ids": [a], "padding": -1.0})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "nest: {body}");
+    }
+
+    #[tokio::test]
     async fn a_bin_answer_reports_the_pocket_depth_ceiling() {
         let app = app();
         let a = create_outlined(&app, "a", 40.0, 20.0).await;
@@ -2589,7 +2723,7 @@ mod tests {
         let a = create_outlined(&app, "a", 40.0, 20.0).await;
         let body = serde_json::json!({
             "grid_x": 3.0, "grid_y": 4.0, "height_units": 4.0, "magnets": true, "stacking_lip": true,
-            "cutout_depth": 20.0, "clearance": 1.0, "cutout_chamfer": 0.0,
+            "cutout_depth": 20.0, "clearance": 1.0, "cutout_chamfer": 0.0, "padding": 2.0,
             "placements": [{"tool_id": a, "x_mm": 63.0, "y_mm": 84.0, "rotation_deg": 0.0}]
         });
         let direct = app
@@ -2606,11 +2740,16 @@ mod tests {
         let (_, made) = send(&app, "POST", "/api/bins", Some(body)).await;
         let id = made["id"].as_i64().unwrap();
         let (_, restored) = send(&app, "GET", &format!("/api/bins/{id}"), None).await;
+        assert_eq!(
+            restored["padding"], 2.0,
+            "a stored bin keeps its padding: {restored}"
+        );
         let replay = serde_json::json!({
             "grid_x": restored["grid_x"], "grid_y": restored["grid_y"],
             "height_units": restored["height_units"], "magnets": restored["magnets"],
             "stacking_lip": restored["stacking_lip"], "cutout_depth": restored["cutout_depth"],
             "clearance": restored["clearance"], "cutout_chamfer": restored["cutout_chamfer"],
+            "padding": restored["padding"],
             "placements": restored["placements"]
         });
         let again = app

@@ -131,6 +131,9 @@ pub struct BinDraft {
     pub cutout_depth: f64,
     pub clearance: f64,
     pub cutout_chamfer: f64,
+    /// Material kept between pockets and to the wall, mm (0 for a row stored before it).
+    #[serde(default)]
+    pub padding: f64,
     pub placements: Vec<StoredPlacement>,
     /// Bin-level finger channels (a scoop that spans several pockets), a JSON Cut array.
     #[serde(default)]
@@ -150,6 +153,9 @@ pub struct Bin {
     pub cutout_depth: f64,
     pub clearance: f64,
     pub cutout_chamfer: f64,
+    /// Material kept between pockets and to the wall, mm (0 for a row stored before it).
+    #[serde(default)]
+    pub padding: f64,
     pub placements: Vec<StoredPlacement>,
     /// Bin-level finger channels, a JSON Cut array.
     #[serde(default)]
@@ -265,6 +271,10 @@ const MIGRATIONS: &[&str] = &[
     // 11 -> 12: a stored bin keeps its bin-level finger channels (a JSON array of Cut).
     "
     ALTER TABLE bins ADD COLUMN channels TEXT;
+    ",
+    // 12 -> 13: a stored bin keeps its padding (material kept around the pockets, mm).
+    "
+    ALTER TABLE bins ADD COLUMN padding REAL NOT NULL DEFAULT 0;
     ",
 ];
 
@@ -815,11 +825,13 @@ impl Store {
             placements,
             channels,
             created_at: row.get(12)?,
+            padding: row.get(13)?,
         })
     }
 
     const BIN_COLUMNS: &'static str = "id, name, grid_x, grid_y, height_units, magnets, \
-        stacking_lip, cutout_depth, clearance, cutout_chamfer, placements, channels, created_at";
+        stacking_lip, cutout_depth, clearance, cutout_chamfer, placements, channels, created_at, \
+        padding";
 
     /// Store a new bin from its draft; its placements keep the order given.
     pub fn create_bin(&mut self, draft: &BinDraft) -> Result<Bin, StoreError> {
@@ -827,8 +839,8 @@ impl Store {
         let channels = serde_json::to_string(&draft.channels).unwrap_or_else(|_| "[]".into());
         self.conn.execute(
             "INSERT INTO bins (name, grid_x, grid_y, height_units, magnets, stacking_lip, \
-             cutout_depth, clearance, cutout_chamfer, placements, channels) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+             cutout_depth, clearance, cutout_chamfer, placements, channels, padding) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             rusqlite::params![
                 draft.name,
                 draft.grid_x,
@@ -840,7 +852,8 @@ impl Store {
                 draft.clearance,
                 draft.cutout_chamfer,
                 placements,
-                channels
+                channels,
+                draft.padding
             ],
         )?;
         let id = self.conn.last_insert_rowid();
@@ -883,7 +896,8 @@ impl Store {
         let n = self.conn.execute(
             "UPDATE bins SET name = ?1, grid_x = ?2, grid_y = ?3, height_units = ?4, \
              magnets = ?5, stacking_lip = ?6, cutout_depth = ?7, clearance = ?8, \
-             cutout_chamfer = ?9, placements = ?10, channels = ?11 WHERE id = ?12",
+             cutout_chamfer = ?9, placements = ?10, channels = ?11, padding = ?12 \
+             WHERE id = ?13",
             rusqlite::params![
                 draft.name,
                 draft.grid_x,
@@ -896,6 +910,7 @@ impl Store {
                 draft.cutout_chamfer,
                 placements,
                 channels,
+                draft.padding,
                 id
             ],
         )?;
@@ -1307,7 +1322,8 @@ mod tests {
                 .execute_batch(
                     "ALTER TABLE tools DROP COLUMN deleted_at; \
                      ALTER TABLE traces DROP COLUMN aligned_deg; \
-                     ALTER TABLE bins DROP COLUMN channels; PRAGMA user_version = 9;",
+                     ALTER TABLE bins DROP COLUMN channels; \
+                     ALTER TABLE bins DROP COLUMN padding; PRAGMA user_version = 9;",
                 )
                 .unwrap();
         }
@@ -1488,6 +1504,7 @@ mod tests {
             cutout_depth: 20.0,
             clearance: 1.0,
             cutout_chamfer: 0.0,
+            padding: 0.0,
             placements,
             channels: Vec::new(),
         }

@@ -4,6 +4,7 @@ import {
   CLEARANCE_PRESETS,
   CLEARANCE_RANGE,
   HEIGHT_UNITS_RANGE,
+  PADDING_RANGE,
   activeClearancePreset,
   baseSummary,
   boardSummary,
@@ -124,5 +125,18 @@ describe('parametric controls', () => {
     expect(sliderValue('0', { min: 1, max: 20 })).toBe(1);
     expect(sliderValue('', { min: 1, max: 20 })).toBe(1);
     expect(sliderValue('2.5', { min: 0, max: 5 })).toBe(2.5);
+  });
+});
+
+describe('padding', () => {
+  it('spans 0..10 mm in half-millimetre steps', () => {
+    expect(PADDING_RANGE).toEqual({ min: 0, max: 10, step: 0.5 });
+  });
+
+  it('reads the padding in the cutout summary only when it is above zero', () => {
+    expect(cutoutSummary(20, 1, 0)).toBe('20 mm deep · clearance 1 mm · no chamfer');
+    expect(cutoutSummary(20, 1, 0, 2)).toBe(
+      '20 mm deep · clearance 1 mm · no chamfer · padding 2 mm',
+    );
   });
 });

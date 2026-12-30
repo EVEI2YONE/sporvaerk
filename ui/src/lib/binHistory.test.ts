@@ -29,6 +29,7 @@ const state = (placements: Placement[], channels: Cut[] = []): BoardState => ({
   magnets: true,
   stacking_lip: true,
   clearance: 1,
+  padding: 0,
 });
 
 const channel: Cut = {

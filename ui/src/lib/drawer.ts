@@ -27,6 +27,10 @@ export const CLEARANCE_RANGE = { min: 0, max: 5, step: 0.05 } as const;
 /** Top chamfer slider: 0 to 5 mm in 0.25 mm steps. */
 export const CHAMFER_RANGE = { min: 0, max: 5, step: 0.25 } as const;
 
+/** Padding slider: material kept around the pockets, 0 to 10 mm in 0.5 mm steps (the
+ *  legacy sidebar's range). */
+export const PADDING_RANGE = { min: 0, max: 10, step: 0.5 } as const;
+
 /** The pocket depth ceiling the API reported (x-sporvaerk-max-depth-mm), mm, or null. */
 export function parseMaxDepth(raw: string | null | undefined): number | null {
   if (raw === null || raw === undefined || raw.trim() === '') return null;
@@ -62,12 +66,18 @@ export function dimensionsSummary(heightUnits: number, grid: Grid | null, hasToo
   return `${h} · ${grid.x}×${grid.y} · ${mm(w)} × ${mm(d)} mm`;
 }
 
-/** Cutout section summary: depth, clearance and the top chamfer. */
-export function cutoutSummary(depth: number, clearance: number, chamfer: number): string {
+/** Cutout section summary: depth, clearance, the top chamfer and any padding. */
+export function cutoutSummary(
+  depth: number,
+  clearance: number,
+  chamfer: number,
+  padding = 0,
+): string {
   const d = Number.isFinite(depth) ? `${mm(depth)} mm deep` : 'depth ?';
   const c = Number.isFinite(clearance) ? `clearance ${mm(clearance)} mm` : 'clearance ?';
   const ch = !Number.isFinite(chamfer) || chamfer <= 0 ? 'no chamfer' : `chamfer ${mm(chamfer)} mm`;
-  return `${d} · ${c} · ${ch}`;
+  const pad = !Number.isFinite(padding) || padding <= 0 ? '' : ` · padding ${mm(padding)} mm`;
+  return `${d} · ${c} · ${ch}${pad}`;
 }
 
 /** Base section summary: the stacking lip and the magnets. */

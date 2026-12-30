@@ -71,6 +71,8 @@ export interface BinOptions {
   cutout_depth?: number;
   clearance?: number;
   cutout_chamfer?: number;
+  /** Material kept between pockets and to the wall, mm (0 when omitted). */
+  padding?: number;
   /** Bin-level finger channels (bin-layout millimetres): each centre is clamped by the API. */
   channels?: Cut[];
 }
@@ -293,6 +295,7 @@ export interface BinSaveBody {
   cutout_depth: number;
   clearance: number;
   cutout_chamfer: number;
+  padding: number;
   placements: Placement[];
   channels?: Cut[];
 }

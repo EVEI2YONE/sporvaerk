@@ -232,6 +232,7 @@ const board = (): BoardSnapshot => ({
   magnets: true,
   stacking_lip: true,
   clearance: 1,
+  padding: 0,
   channels: [],
 });
 
@@ -374,5 +375,13 @@ describe('channel drag helpers', () => {
     expect(snapAndClampChannel({ ...ch(), x: 63.2 }, grid, 2.6, 5).x).toBe(61.4);
     // Snap off (0) keeps the released value clamped
     expect(snapAndClampChannel({ ...ch(), x: 43.2 }, grid, 2.6, 0).x).toBe(43.2);
+  });
+});
+
+describe('padding', () => {
+  it('carries the padding into the stored body and sees a padding change', () => {
+    const s = { ...board(), padding: 2.5 };
+    expect(binBody(s).padding).toBe(2.5);
+    expect(sameBoard(board(), s)).toBe(false);
   });
 });

@@ -165,6 +165,8 @@ export interface BoardSnapshot {
   magnets: boolean;
   stacking_lip: boolean;
   clearance: number;
+  /** Material kept between pockets and to the wall, mm. */
+  padding: number;
   /** Bin-level finger channels: a scoop that spans several pockets, so it belongs to the board. */
   channels: Cut[];
 }
@@ -196,6 +198,7 @@ export function sameBoard(a: BoardSnapshot, b: BoardSnapshot): boolean {
     a.magnets === b.magnets &&
     a.stacking_lip === b.stacking_lip &&
     a.clearance === b.clearance &&
+    a.padding === b.padding &&
     samePlacements(a.placements, b.placements) &&
     sameChannels(a.channels, b.channels)
   );
@@ -229,6 +232,7 @@ export function binBody(s: BoardSnapshot): BinSaveBody {
     cutout_depth: s.cutout_depth,
     clearance: s.clearance,
     cutout_chamfer: s.cutout_chamfer,
+    padding: s.padding,
     placements: s.placements,
     channels: s.channels,
   };

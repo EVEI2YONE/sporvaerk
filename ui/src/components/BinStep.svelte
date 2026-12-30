@@ -69,6 +69,7 @@
     CLEARANCE_PRESETS,
     CLEARANCE_RANGE,
     HEIGHT_UNITS_RANGE,
+    PADDING_RANGE,
     activeClearancePreset,
     baseSummary,
     boardSummary,
@@ -138,6 +139,7 @@
   let cutoutDepth = $state('20');
   let clearance = $state('1');
   let chamfer = $state('0');
+  let padding = $state('0');
   let magnets = $state(true);
   let lip = $state(true);
 
@@ -210,6 +212,7 @@
       magnets: opts.magnets ?? true,
       stacking_lip: opts.stacking_lip ?? true,
       clearance: opts.clearance ?? 1,
+      padding: opts.padding ?? 0,
     };
   }
 
@@ -242,6 +245,7 @@
     chamfer = String(st.cutout_chamfer);
     magnets = st.magnets;
     lip = st.stacking_lip;
+    padding = String(st.padding);
     await request('keep', false);
     queueSave();
   }
@@ -298,6 +302,7 @@
       magnets: opts.magnets ?? true,
       stacking_lip: opts.stacking_lip ?? true,
       clearance: opts.clearance ?? 1,
+      padding: opts.padding ?? 0,
       channels,
     };
   }
@@ -352,6 +357,7 @@
     chamfer = String(row.cutout_chamfer);
     magnets = row.magnets;
     lip = row.stacking_lip;
+    padding = String(row.padding ?? 0);
     channels = row.channels ?? [];
     saveState = 'idle';
     lastSaved = snapshot();
@@ -448,6 +454,7 @@
       cutout_depth: Number(cutoutDepth),
       clearance: Number(clearance),
       cutout_chamfer: Number(chamfer),
+      padding: Number(padding),
       magnets,
       stacking_lip: lip,
       channels,
@@ -874,7 +881,7 @@
                 <summary>
                   <span class="sec-name">Cutout</span>
                   <span class="sec-val" data-testid="summary-cutout">
-                    {cutoutSummary(Number(cutoutDepth), clearanceMm, Number(chamfer))}
+                    {cutoutSummary(Number(cutoutDepth), clearanceMm, Number(chamfer), Number(padding))}
                   </span>
                 </summary>
                 <div class="sec-body">
@@ -905,6 +912,15 @@
                       range={CLEARANCE_RANGE}
                       testid="clearance"
                       oninput={(v) => (clearance = v)}
+                    />
+                    <SliderField
+                      id="padding"
+                      label="Padding"
+                      unit="mm"
+                      value={padding}
+                      range={PADDING_RANGE}
+                      testid="padding"
+                      oninput={(v) => (padding = v)}
                     />
                   </div>
                   <div class="chips" role="group" aria-label="Clearance presets">
