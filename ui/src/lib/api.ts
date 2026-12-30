@@ -312,6 +312,8 @@ export interface PocketRing {
   tool_id: number;
   outer: [number, number][];
   holes: [number, number][][];
+  /** The tool's margin footprint (the pocket grown by half the padding) in the layout frame. */
+  margin: [number, number][];
 }
 
 /** What the layout cut, as the 2D plane draws it: the rings, the interior rect, the resolved

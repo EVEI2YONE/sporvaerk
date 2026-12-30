@@ -99,6 +99,67 @@ export function ringAt(ring: Point[], from: Placement, to: Placement): Point[] {
   return pts;
 }
 
+/** Whether two closed rings overlap: an edge of one crosses the other's, or one lies inside
+ *  the other. Touching counts as overlapping (a shared edge or vertex). */
+export function ringsOverlap(a: Point[], b: Point[]): boolean {
+  if (a.length < 3 || b.length < 3) return false;
+  for (let i = 0; i < a.length; i++) {
+    const p1 = a[i];
+    const p2 = a[(i + 1) % a.length];
+    for (let j = 0; j < b.length; j++) {
+      const q1 = b[j];
+      const q2 = b[(j + 1) % b.length];
+      if (segmentsCross(p1, p2, q1, q2)) return true;
+    }
+  }
+  return pointInRing(a[0], b) || pointInRing(b[0], a);
+}
+
+function cross(o: Point, a: Point, b: Point): number {
+  return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+}
+
+/** Two segments cross or touch. */
+function segmentsCross(p1: Point, p2: Point, q1: Point, q2: Point): boolean {
+  const d1 = cross(q1, q2, p1);
+  const d2 = cross(q1, q2, p2);
+  const d3 = cross(p1, p2, q1);
+  const d4 = cross(p1, p2, q2);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+    return true;
+  }
+  const on = (a: Point, b: Point, p: Point) =>
+    Math.min(a.x, b.x) - 1e-9 <= p.x &&
+    p.x <= Math.max(a.x, b.x) + 1e-9 &&
+    Math.min(a.y, b.y) - 1e-9 <= p.y &&
+    p.y <= Math.max(a.y, b.y) + 1e-9;
+  if (Math.abs(d1) < 1e-9 && on(q1, q2, p1)) return true;
+  if (Math.abs(d2) < 1e-9 && on(q1, q2, p2)) return true;
+  if (Math.abs(d3) < 1e-9 && on(p1, p2, q1)) return true;
+  if (Math.abs(d4) < 1e-9 && on(p1, p2, q2)) return true;
+  return false;
+}
+
+/** Ray casting: whether a point is inside a closed ring. */
+export function pointInRing(p: Point, ring: Point[]): boolean {
+  let inside = false;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    if (a.y > p.y !== b.y > p.y) {
+      const x = a.x + ((p.y - a.y) / (b.y - a.y)) * (b.x - a.x);
+      if (x > p.x) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/** A ring shifted by a drag delta, mm. */
+export function translateRing(ring: Point[], dx: number, dy: number): Point[] {
+  if (dx === 0 && dy === 0) return ring;
+  return ring.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+}
+
 /** A normalised angle in [0, 360). */
 export function normaliseDegrees(deg: number): number {
   return ((deg % 360) + 360) % 360;

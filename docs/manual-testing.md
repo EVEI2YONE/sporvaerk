@@ -182,7 +182,10 @@ view** on the right.
   margin leaves (5 mm by default; the wall/lip rule is its floor) — drawn from the interior
   rectangle the API reports, so it is the rect the cut was clipped to — and one pocket per placed tool drawn as the ring the
   API cut for it (`/api/bins/layout?rings=1`) — grown by the fit clearance and clipped to the
-  keep-out, so a 7 mm neck cut at clearance 5 is drawn 17 mm wide, as it is cut. A channel is
+  keep-out, so a 7 mm neck cut at clearance 5 is drawn 17 mm wide, as it is cut — with its
+  **margin band** (the padding / 2 around it) drawn dashed under it; a dragged tool stops at
+  another tool's band and the API pushes any overlapping placement apart so two tools share
+  the band (a 5 mm padding is a 5 mm gap). A channel is
   drawn as its footprint ring (a rounded rectangle of its shape and size) at the centre the
   API clamped, clipped to the same rect. Raising the **Outer margin** slider moves the keep-out at once and pulls every
   placed tool and channel inside it, then rebuilds the bin; the margin is stored with the bin. Each tool carries a centre grip, a

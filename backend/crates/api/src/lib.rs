@@ -15,7 +15,7 @@ use sporvaerk_core::{
 };
 use sporvaerk_geom::{
     BinSpec, NestTool, Pocket, ToolPocket, ToolProfile, build_bin, interior_layout_rect,
-    nest_placed_tools, placed_pocket, pocket_for_tool,
+    nest_placed_tools, placed_pocket, pocket_for_tool, tool_margin_shifts,
 };
 use sporvaerk_store::{Bin, BinDraft, Station, Store, StoreError, StoredPlacement};
 use std::path::{Component, PathBuf};
@@ -831,6 +831,7 @@ fn rings_answer(
     spec: &BinSpec,
     resolved: &[(i64, f64, f64, f64)],
     pockets: &[Pocket],
+    padding: f64,
 ) -> serde_json::Value {
     let (min_x, min_y, max_x, max_y) = interior_layout_rect(spec);
     let pockets_json: Vec<serde_json::Value> = resolved
@@ -845,8 +846,13 @@ fn rings_answer(
                         .iter()
                         .map(|r| r.iter().map(|q| [round3(q.x), round3(q.y)]).collect::<Vec<_>>())
                         .collect::<Vec<_>>(),
+                    "margin": sporvaerk_geom::margin_ring(&p.points, padding.max(0.0) / 2.0)
+                        .map(|r| r.iter().map(|q| [round3(q.x), round3(q.y)]).collect::<Vec<_>>())
+                        .unwrap_or_default(),
                 }),
-                None => serde_json::json!({ "tool_id": id, "outer": [], "holes": [] }),
+                None => {
+                    serde_json::json!({ "tool_id": id, "outer": [], "holes": [], "margin": [] })
+                }
             },
         )
         .collect();
@@ -1239,12 +1245,38 @@ async fn layout_bin(
                 r.1 += dx;
                 r.2 += dy;
             }
+            // the tool margin: each pocket's footprint (grown by half the padding) stays
+            // inside the interior and no two footprints overlap — two tools share the band
+            let clamped = build(&resolved)?;
+            let shifts =
+                tool_margin_shifts(&clamped, body.padding, Some(interior)).ok_or_else(|| {
+                    ApiError::Conflict(format!(
+                        "the tools cannot keep a {} mm margin in this bin",
+                        body.padding
+                    ))
+                })?;
+            for (r, (dx, dy)) in resolved.iter_mut().zip(shifts.iter()) {
+                r.1 += dx;
+                r.2 += dy;
+            }
             let pockets = build(&resolved)?;
             (gx, gy, pockets)
         }
         None => {
             // Fit the grid to the placed pockets with the same rule the nest route uses
             // (auto_size over the pocket bounds, with the interior inset and the padding).
+            let first = build(&resolved)?;
+            // separate the pockets by the tool margin before the grid is fitted to them
+            let shifts = tool_margin_shifts(&first, body.padding, None).ok_or_else(|| {
+                ApiError::Conflict(format!(
+                    "the tools cannot keep a {} mm margin",
+                    body.padding
+                ))
+            })?;
+            for (r, (dx, dy)) in resolved.iter_mut().zip(shifts.iter()) {
+                r.1 += dx;
+                r.2 += dy;
+            }
             let first = build(&resolved)?;
             let (mut min_x, mut min_y) = (f64::INFINITY, f64::INFINITY);
             let (mut max_x, mut max_y) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
@@ -1305,7 +1337,7 @@ async fn layout_bin(
         ..BinSpec::default()
     };
     if q.wants_rings() {
-        return Ok(Json(rings_answer(&spec, &resolved, &pockets)).into_response());
+        return Ok(Json(rings_answer(&spec, &resolved, &pockets, body.padding)).into_response());
     }
     let bin = build_bin(&spec, &pockets).map_err(|e| ApiError::Internal(e.to_string()))?;
     let (stl, watertight) = bin
@@ -3102,6 +3134,99 @@ mod tests {
         assert_eq!(v["pockets"][0]["tool_id"].as_i64(), Some(a));
         assert_eq!(v["interior"].as_array().unwrap().len(), 4);
         assert_eq!(v["grid"].as_str(), Some("2x1"));
+    }
+
+    #[tokio::test]
+    async fn two_tools_closer_than_the_margin_are_pushed_to_the_margin() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        let b = create_outlined(&app, "b", 40.0, 20.0).await;
+        // 2 x 2 grid, padding 5: the pockets (clearance 1 -> 42 x 22) touch at y 21 and 43,
+        // and the margin pushes the second one down by 5 so the gap is the margin
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/layout")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "grid_x": 2.0, "grid_y": 2.0, "stacking_lip": false,
+                            "margin_mm": 5.0, "padding": 5.0,
+                            "placements": [
+                                {"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0},
+                                {"tool_id": b, "x_mm": 42.0, "y_mm": 43.0, "rotation_deg": 0.0}
+                            ]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let placed = placement_header(&res);
+        assert!((placed[0][2].parse::<f64>().unwrap() - 21.0).abs() < 0.05);
+        assert!(
+            (placed[1][2].parse::<f64>().unwrap() - 48.0).abs() < 0.05,
+            "the second tool gives way: {:?}",
+            placed
+        );
+    }
+
+    #[tokio::test]
+    async fn the_margin_holds_the_tools_off_the_wall_keep_out() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        // at padding 5 the footprint (the pocket grown by 2.5) stays inside the interior: the
+        // pocket's left edge is 5.25 + 2.5 = 7.75, so a 42 mm pocket centres at 28.75
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/layout")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "grid_x": 2.0, "grid_y": 1.0, "stacking_lip": false,
+                            "margin_mm": 5.0, "padding": 5.0,
+                            "placements": [{"tool_id": a, "x_mm": 2.0, "y_mm": 21.0, "rotation_deg": 0.0}]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let placed = placement_header(&res);
+        assert!(
+            (placed[0][1].parse::<f64>().unwrap() - 28.75).abs() < 0.05,
+            "pulled in by the margin: {:?}",
+            placed
+        );
+    }
+
+    #[tokio::test]
+    async fn a_margin_that_cannot_fit_is_refused() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        let b = create_outlined(&app, "b", 40.0, 20.0).await;
+        // a 1 x 1 bin's interior is 31.5 mm square: two 47 x 27 footprints cannot both keep
+        // their margin there
+        let (status, _) = send(
+            &app,
+            "POST",
+            "/api/bins/layout",
+            Some(serde_json::json!({
+                "grid_x": 1.0, "grid_y": 1.0, "stacking_lip": false,
+                "margin_mm": 5.0, "padding": 5.0,
+                "placements": [
+                    {"tool_id": a, "x_mm": 21.0, "y_mm": 21.0, "rotation_deg": 0.0},
+                    {"tool_id": b, "x_mm": 21.0, "y_mm": 21.0, "rotation_deg": 0.0}
+                ]
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
     }
 
     #[tokio::test]
