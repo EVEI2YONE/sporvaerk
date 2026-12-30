@@ -330,6 +330,8 @@ describe('channelHalfExtent', () => {
 
   it('is the radius for a round shape', () => {
     expect(channelHalfExtent(cut({ shape: 'circle', radius: 5 }))).toEqual({ x: 5, y: 5 });
+    const turned = channelHalfExtent(cut({ shape: 'square', radius: 5, width: 40, rotation: 45 }));
+    expect(turned.x).toBeCloseTo(7.07, 2);
   });
 
   it('is half the sides for a stadium at rotation 0', () => {

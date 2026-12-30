@@ -51,3 +51,15 @@ The bin view MUST refuse a chamfer that is not a number of 0 or more, with a mes
 
 - **WHEN** the chamfer field holds `abc`
 - **THEN** no request is posted and the message names the chamfer
+
+### Requirement: A channel can be turned on the plane
+
+A channel that has a direction (every shape but circle and cylinder) MUST carry a turn handle
+(`data-testid` `channel-rotate-<i>`): a drag turns it to any angle, snapped near a quarter turn
+unless Shift is held, and a click turns it 90 degrees. The reset handles MUST NOT look like a
+turn handle.
+
+#### Scenario: A click turns a channel a quarter
+
+- **WHEN** the user presses a channel's turn handle without dragging
+- **THEN** the posted channel keeps its centre, clamped, and its rotation grows by 90

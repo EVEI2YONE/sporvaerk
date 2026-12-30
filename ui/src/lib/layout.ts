@@ -316,14 +316,16 @@ export function planeCursor(
 }
 
 /** A channel's footprint half-extent (x, y) — the same rule as the Rust `Cut::half_extents`:
- *  radius for a volumetric shape (circle, cylinder, square) and half the rotated sides for
- *  the rectangular family (sides defaulting to twice the radius). */
+ *  radius for a volumetric shape (circle, cylinder) and half the rotated sides otherwise
+ *  (sides defaulting to twice the radius). */
 export function channelHalfExtent(cut: Cut): { x: number; y: number } {
-  if (cut.shape === 'circle' || cut.shape === 'cylinder' || cut.shape === 'square') {
+  if (cut.shape === 'circle' || cut.shape === 'cylinder') {
     return { x: cut.radius, y: cut.radius };
   }
-  const w = cut.width && cut.width > 0 ? cut.width : cut.radius * 2;
-  const h = cut.height && cut.height > 0 ? cut.height : cut.radius * 2;
+  // a square is cut from its radius alone, but it still turns
+  const square = cut.shape === 'square';
+  const w = !square && cut.width && cut.width > 0 ? cut.width : cut.radius * 2;
+  const h = !square && cut.height && cut.height > 0 ? cut.height : cut.radius * 2;
   const r = ((cut.rotation ?? 0) * Math.PI) / 180;
   const c = Math.abs(Math.cos(r));
   const s = Math.abs(Math.sin(r));

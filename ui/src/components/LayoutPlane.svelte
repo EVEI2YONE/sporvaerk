@@ -124,8 +124,15 @@
     moved: boolean;
   } | null>(null);
   let rotPreview = $state<Placement | null>(null);
-  /** A channel drag: its index, the pointer start and the channel at the start. */
-  let dragChannel = $state<{ index: number; start: Point; startCut: Cut } | null>(null);
+  /** A channel drag or turn: its index, the pointer start and the channel at the start.
+   *  `moved` separates a turn drag from a click, which turns a quarter turn. */
+  let dragChannel = $state<{
+    index: number;
+    start: Point;
+    startCut: Cut;
+    turn: boolean;
+    moved: boolean;
+  } | null>(null);
   let channelPreview = $state<Cut | null>(null);
   /** The element the pointer is over, read from the same markup a press hits. */
   let hover = $state<PlaneTarget>(null);
@@ -361,12 +368,12 @@
     }),
   );
 
-  function startChannelDrag(e: PointerEvent, index: number) {
+  function startChannelDrag(e: PointerEvent, index: number, turn = false) {
     if (busy) return;
     e.preventDefault();
     (e.currentTarget as SVGElement).focus?.();
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-    dragChannel = { index, start: toMm(e), startCut: channels[index] };
+    dragChannel = { index, start: toMm(e), startCut: channels[index], turn, moved: false };
     channelPreview = channels[index];
   }
 
@@ -374,11 +381,18 @@
     const d = dragChannel;
     if (!d) return;
     const now = toMm(e);
-    const moved = {
+    let moved = {
       ...d.startCut,
       x: d.startCut.x + (now.x - d.start.x),
       y: d.startCut.y + (now.y - d.start.y),
     };
+    if (d.turn) {
+      d.moved ||= Math.hypot(now.x - d.start.x, now.y - d.start.y) > 0.4;
+      if (!d.moved) return;
+      const c = d.startCut;
+      const raw = normaliseDegrees((c.rotation ?? 0) + angleOf(now, c) - angleOf(d.start, c));
+      moved = { ...c, rotation: e.shiftKey ? Math.round(raw * 100) / 100 : snapTurn(raw) };
+    }
     // live preview clamped to the keep-out (the API's rule)
     channelPreview = snapAndClampChannel(moved, grid, insetMm, 0);
   }
@@ -387,13 +401,18 @@
     const d = dragChannel;
     if (!d) return;
     (e.currentTarget as Element).releasePointerCapture?.(e.pointerId);
-    const released = channelPreview;
+    let released = channelPreview;
     dragChannel = null;
     channelPreview = null;
-    if (!released) return;
-    const final = snapAndClampChannel(released, grid, insetMm, snapStep);
+    if (!released || (d.turn && e.type === 'pointercancel')) return;
+    if (d.turn && !d.moved) {
+      released = { ...released, rotation: normaliseDegrees((released.rotation ?? 0) + 90) };
+    }
+    // the Snap step is for positions: a turn leaves the centre where it is
+    const final = snapAndClampChannel(released, grid, insetMm, d.turn ? 0 : snapStep);
     const next = channels.map((c, i) => (i === d.index ? final : c));
-    if (final.x !== d.startCut.x || final.y !== d.startCut.y) {
+    const { x, y, rotation } = d.startCut;
+    if (final.x !== x || final.y !== y || final.rotation !== rotation) {
       lastChannels = rememberMove(lastChannels, d.index, d.startCut);
       onchannel?.(next);
     }
@@ -603,7 +622,8 @@
             }}
           >
             <circle r="2.8" class="reset-bg" />
-            <path d="M 0.9 1.9 A 2.1 2.1 0 1 0 -1.9 -0.9" class="reset-arrow" />
+            <title>Move back to where it was</title>
+            <path d="M 1.4 1.5 V 0.6 A 1.2 1.2 0 0 0 0.2 -0.6 H -1.6 M -0.4 -1.8 L -1.6 -0.6 L -0.4 0.6" class="reset-arrow" />
           </g>
         {/if}
         <!-- the remove handle, below the turn handle on the same edge -->
@@ -660,6 +680,25 @@
           />
         </g>
       </g>
+      <!-- the turn handle: drag to any angle (it snaps near a quarter turn), click for 90° -->
+      {#if ch.shape !== 'circle' && ch.shape !== 'cylinder'}
+        <g
+          transform={`translate(${ch.x + half.x + 5} ${ch.y - 9}) scale(${1 / zoom.scale})`}
+          class="rotate-handle"
+          role="button"
+          tabindex="0"
+          aria-label="Turn the channel: drag to any angle, click for a quarter turn"
+          data-plane-role="rotate"
+          data-testid={`channel-rotate-${i}`}
+          onpointerdown={(e) => startChannelDrag(e, i, true)}
+          onpointermove={moveChannelDrag}
+          onpointerup={endChannelDrag}
+          onpointercancel={endChannelDrag}
+        >
+          <circle r="2.8" class="rot-bg" />
+          <path d="M -0.9 1.9 A 2.1 2.1 0 1 1 1.9 -0.9" class="rot-arrow" />
+        </g>
+      {/if}
       <!-- the remove handle: take the channel off the board -->
       <g
         transform={`translate(${ch.x + half.x + 5} ${ch.y + 9}) scale(${1 / zoom.scale})`}
@@ -695,7 +734,8 @@
           }}
         >
           <circle r="2.8" class="reset-bg" />
-          <path d="M 0.9 1.9 A 2.1 2.1 0 1 0 -1.9 -0.9" class="reset-arrow" />
+          <title>Move back to where it was</title>
+          <path d="M 1.4 1.5 V 0.6 A 1.2 1.2 0 0 0 0.2 -0.6 H -1.6 M -0.4 -1.8 L -1.6 -0.6 L -0.4 0.6" class="reset-arrow" />
         </g>
       {/if}
     {/each}
