@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import type { Tool } from '../lib/api';
-  import { cleanName, filterTools, shouldRename, toolCardMeta, trashLabel } from '../lib/home';
+  import type { SavedBin, Tool } from '../lib/api';
+  import { binLabel, cleanName, filterTools, shouldRename, toolCardMeta, trashLabel } from '../lib/home';
   import Icon from './Icon.svelte';
   import ToolThumb from './ToolThumb.svelte';
   import ThemeToggle from './ThemeToggle.svelte';
@@ -9,6 +9,7 @@
   let {
     tools,
     trashed = [],
+    bins = [],
     busy,
     error,
     hasTrace = false,
@@ -22,18 +23,23 @@
     onemptied,
     onrename,
     onresume,
+    onopenbin,
+    ondeletebin,
+    onnewbin,
   }: {
     tools: Tool[];
     /** The tools waiting in the trash: recoverable until emptied. */
     trashed?: Tool[];
+    /** The stored bins, oldest first. */
+    bins?: SavedBin[];
     busy: boolean;
     error: string | null;
     /** A photo in play is still on the trace workbench: offer the way back to it. */
     hasTrace?: boolean;
-    /** A way into the drawer foam cut sheet (only offered when there are tools to place). */
-    onfoam?: () => void;
+    /** A way into the drawer foam cut sheet, with any tools already chosen. */
+    onfoam?: (ids: number[]) => void;
     /** A way into the Gridfinity tray generator. */
-    ontray?: () => void;
+    ontray?: (ids: number[]) => void;
     onfile: (file: File) => void;
     onopen: (id: number) => void;
     ontrash?: (id: number) => void;
@@ -42,15 +48,22 @@
     onemptied?: () => void;
     onrename?: (id: number, name: string) => void;
     onresume?: () => void;
+    onopenbin?: (bin: SavedBin) => void;
+    ondeletebin?: (id: number) => void;
+    /** A fresh bin holding the chosen tools. */
+    onnewbin?: (ids: number[]) => void;
   } = $props();
 
   let over = $state(false);
   let inputEl = $state<HTMLInputElement | undefined>();
   let query = $state('');
-  let sort = $state<'recent' | 'name'>('recent');
-  // The trash panel: shown in place of the library grid, with one inline confirm for the
-  // permanent action.
-  let showTrash = $state(false);
+  let sort = $state<'new' | 'old' | 'name'>('new');
+  // The library's three lists. Permanent actions ask first.
+  let tab = $state<'tools' | 'bins' | 'trash'>('tools');
+  let picked = $state<number[]>([]);
+  const chosen = $derived(picked.filter((id) => tools.some((t) => t.id === id)));
+  /** The tool just trashed, while its Undo is offered. */
+  let undo = $state<Tool | null>(null);
   let confirmingEmpty = $state(false);
   // One card's name at a time is an editable field: the draft lives here, not on the tool.
   let editingId = $state<number | null>(null);
@@ -58,8 +71,10 @@
   let nameEl = $state<HTMLInputElement | undefined>();
 
   const visible = $derived.by(() => {
-    const list = filterTools(tools, query);
-    return sort === 'name' ? [...list].sort((a, b) => a.name.localeCompare(b.name)) : list;
+    // the API lists oldest first
+    const list = [...filterTools(tools, query)];
+    if (sort === 'name') return list.sort((a, b) => a.name.localeCompare(b.name));
+    return sort === 'new' ? list.reverse() : list;
   });
 
   function pick(event: Event) {
@@ -108,12 +123,12 @@
     </div>
     <span class="grow"></span>
     {#if tools.length > 0 && onfoam}
-      <button type="button" class="resume" onclick={onfoam} data-testid="open-foam">
+      <button type="button" class="resume" onclick={() => onfoam([])} data-testid="open-foam">
         Foam cut sheet
       </button>
     {/if}
     {#if tools.length > 0 && ontray}
-      <button type="button" class="resume" onclick={ontray} data-testid="open-tray">
+      <button type="button" class="resume" onclick={() => ontray([])} data-testid="open-tray">
         Gridfinity tray
       </button>
     {/if}
@@ -206,71 +221,95 @@
     </section>
 
     <section class="tools">
-      <div class="sec-head">
-        <h2>{showTrash ? 'Trash' : 'Tools'}</h2>
-        <span class="count">{showTrash ? trashed.length : tools.length}</span>
+      <div class="sec-head" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'tools'}
+          onclick={() => (tab = 'tools')}
+          data-testid="close-trash">Tools ({tools.length})</button
+        >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'bins'}
+          onclick={() => (tab = 'bins')}
+          data-testid="tab-bins">Saved bins ({bins.length})</button
+        >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'trash'}
+          onclick={() => (tab = 'trash')}
+          data-testid="open-trash">{trashLabel(trashed.length)}</button
+        >
         <span class="grow"></span>
-        {#if showTrash}
-          {#if trashed.length > 0 && onemptied}
-            {#if confirmingEmpty}
-              <span class="confirm-q">Delete all {trashed.length} forever?</span>
-              <button
-                type="button"
-                class="danger"
-                onclick={() => {
-                  confirmingEmpty = false;
-                  onemptied();
-                }}
-                data-testid="empty-trash-confirm">Delete forever</button
-              >
-              <button
-                type="button"
-                onclick={() => (confirmingEmpty = false)}
-                data-testid="empty-trash-cancel">Cancel</button
-              >
-            {:else}
-              <button
-                type="button"
-                class="danger-quiet"
-                onclick={() => (confirmingEmpty = true)}
-                data-testid="empty-trash">Empty trash</button
-              >
-            {/if}
-          {/if}
-          <button
-            type="button"
-            onclick={() => (showTrash = false)}
-            data-testid="close-trash">← Library</button
-          >
-        {:else}
-          {#if tools.length > 0}
-            <input
-              class="search"
-              type="search"
-              placeholder="Filter by name"
-              bind:value={query}
-              aria-label="Filter tools by name"
-              data-testid="tool-filter"
-            />
+        {#if tab === 'trash' && trashed.length > 0 && onemptied}
+          {#if confirmingEmpty}
+            <span class="confirm-q">Delete all {trashed.length} forever?</span>
             <button
               type="button"
-              onclick={() => (sort = sort === 'recent' ? 'name' : 'recent')}
-              data-testid="tool-sort">{sort === 'name' ? 'A–Z' : 'Recent'}</button
+              class="danger"
+              onclick={() => {
+                confirmingEmpty = false;
+                onemptied();
+              }}
+              data-testid="empty-trash-confirm">Delete forever</button
             >
-          {/if}
-          {#if trashed.length > 0}
             <button
               type="button"
-              class="trash-link"
-              onclick={() => (showTrash = true)}
-              data-testid="open-trash"
-              title="Tools waiting in the trash">{trashLabel(trashed.length)}</button
+              onclick={() => (confirmingEmpty = false)}
+              data-testid="empty-trash-cancel">Cancel</button
+            >
+          {:else}
+            <button
+              type="button"
+              class="danger-quiet"
+              onclick={() => (confirmingEmpty = true)}
+              data-testid="empty-trash">Empty trash</button
             >
           {/if}
+        {:else if tab === 'tools' && tools.length > 0}
+          <input
+            class="search"
+            type="search"
+            placeholder="Filter by name"
+            bind:value={query}
+            aria-label="Filter tools by name"
+            data-testid="tool-filter"
+          />
+          <select bind:value={sort} aria-label="Sort tools" data-testid="tool-sort">
+            <option value="new">Newest first</option>
+            <option value="old">Oldest first</option>
+            <option value="name">A–Z</option>
+          </select>
         {/if}
       </div>
 
-      {#if showTrash}
+      {#if undo && trashed.some((t) => t.id === undo?.id)}
+        <p class="notice">
+          {undo.name} moved to the trash.
+          <button
+            type="button"
+            onclick={() => {
+              if (undo) onrestore?.(undo.id);
+              undo = null;
+            }}
+            data-testid="undo-trash">Undo</button
+          >
+        </p>
+      {/if}
+      {#if tab === 'tools' && chosen.length > 0}
+        <p class="notice">
+          {chosen.length} selected
+          <button type="button" onclick={() => onnewbin?.(chosen)} data-testid="selection-bin">New bin</button>
+          <button type="button" onclick={() => ontray?.(chosen)}>New tray</button>
+          <button type="button" onclick={() => onfoam?.(chosen)}>New foam sheet</button>
+          <button type="button" onclick={() => (picked = [])}>Clear</button>
+        </p>
+      {/if}
+
+      {#if tab === 'trash'}
         {#if trashed.length === 0}
           <div class="empty">
             <p>The trash is empty.</p>
@@ -294,11 +333,34 @@
                     <button
                       type="button"
                       class="danger-quiet"
-                      onclick={() => onpurge?.(tool.id)}
+                      onclick={() => confirm(`Delete ${tool.name} forever?`) && onpurge?.(tool.id)}
                       data-testid="purge-{tool.id}">Delete forever</button
                     >
                   </span>
                 </div>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      {:else if tab === 'bins'}
+        {#if bins.length === 0}
+          <div class="empty">
+            <p>No saved bins yet. A bin is saved once you change it.</p>
+          </div>
+        {:else}
+          <ul class="bins">
+            {#each [...bins].reverse() as bin (bin.id)}
+              <li>
+                <button type="button" class="bin-open" disabled={!bin.placements.some((p) => tools.some((t) => t.id === p.tool_id))} onclick={() => onopenbin?.(bin)} data-testid="bin-{bin.id}">
+                  <span class="title">{binLabel(bin, tools)}</span>
+                  <span class="meta">{bin.grid_x}×{bin.grid_y} grid · {bin.height_units} units</span>
+                </button>
+                <button
+                  type="button"
+                  class="danger-quiet"
+                  onclick={() => confirm(`Delete the bin with ${binLabel(bin, tools)}?`) && ondeletebin?.(bin.id)}
+                  data-testid="delete-bin-{bin.id}">Delete</button
+                >
               </li>
             {/each}
           </ul>
@@ -323,6 +385,14 @@
                   aria-label="Open {tool.name}"
                   data-testid="tool-card"
                 ></button>
+                <input
+                  type="checkbox"
+                  class="pick"
+                  bind:group={picked}
+                  value={tool.id}
+                  aria-label="Select {tool.name}"
+                  data-testid="pick-{tool.id}"
+                />
                 <span class="thumb"><ToolThumb points={tool.outline} /></span>
                 <span class="body">
                   {#if editingId === tool.id}
@@ -359,7 +429,10 @@
                 <button
                   type="button"
                   class="trash"
-                  onclick={() => ontrash(tool.id)}
+                  onclick={() => {
+                    undo = tool;
+                    ontrash(tool.id);
+                  }}
                   title="Move {tool.name} to trash"
                   aria-label="Move {tool.name} to trash"
                   data-testid="trash-{tool.id}"><Icon name="trash" size={14} /></button
@@ -389,6 +462,44 @@
     padding: 0 1rem;
     background: var(--panel);
     border-bottom: 1px solid var(--line);
+  }
+  .sec-head [aria-selected='true'] {
+    border-color: var(--accent);
+    background: var(--accent-muted);
+  }
+  .notice {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    margin: 0 0 0.6rem;
+  }
+  .pick {
+    position: absolute;
+    top: 0.5rem;
+    left: 0.5rem;
+    z-index: 4; /* above the card's open button and thumbnail */
+    width: 1.1rem;
+    height: 1.1rem;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+  .bins {
+    list-style: none;
+    padding: 0;
+    display: grid;
+    gap: 0.5rem;
+  }
+  .bins li {
+    display: flex;
+    gap: 0.5rem;
+  }
+  .bin-open {
+    flex: 1;
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    text-align: left;
   }
   .resume {
     font-size: 0.82rem;
@@ -524,23 +635,14 @@
   .sec-head {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 0.55rem;
     margin-bottom: 0.65rem;
+    white-space: nowrap;
   }
-  .sec-head h2 {
+  .sec-head select {
+    padding: 0.2rem 0.4rem;
     font-size: 0.78rem;
-    text-transform: uppercase;
-    letter-spacing: 0.14em;
-    color: var(--muted);
-    margin: 0;
-    font-weight: 700;
-  }
-  .count {
-    font-size: 0.74rem;
-    background: var(--elevated);
-    color: var(--muted);
-    border-radius: 999px;
-    padding: 0 0.45rem;
   }
   .grow {
     flex: 1;

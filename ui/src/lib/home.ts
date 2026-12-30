@@ -85,3 +85,14 @@ export function shouldRename(current: string, draft: string): boolean {
   const next = cleanName(draft);
   return next !== '' && next !== current;
 }
+
+/** A saved bin's name in the library: its own, or else the tools it holds. */
+export function binLabel(
+  bin: { name: string; placements: { tool_id: number }[] },
+  tools: { id: number; name: string }[],
+): string {
+  return (
+    bin.name ||
+    bin.placements.map((p) => tools.find((t) => t.id === p.tool_id)?.name ?? 'a trashed tool').join(', ')
+  );
+}

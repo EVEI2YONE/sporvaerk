@@ -11,7 +11,55 @@ those variables rather than literal colours.
 - **WHEN** `nix build .#checks.x86_64-linux.ui-build` runs
 - **THEN** the built CSS contains `--accent: #ff8a3d` and the bundle contains the Home copy
 
+### Requirement: A tool card can be moved to the trash and the trash restored
+
+Pressing a card's trash button MUST `POST /api/tools/{id}/trash`, remove the card from the
+library and offer Undo. The library's `Trash` tab MUST list the trashed tools with `Restore`
+and `Delete forever` per tool; `Delete forever` MUST ask before it purges, and `Empty trash`
+MUST ask once inline.
+
+#### Scenario: Trashing a card can be undone
+
+- **WHEN** the user presses the trash button on a tool card and then Undo
+- **THEN** the tool is back in the library with its card
+
+#### Scenario: The trash tab restores a tool
+
+- **WHEN** the user opens the Trash tab and presses Restore on a tool
+- **THEN** the trash is empty and the tool is back in the library
+
+#### Scenario: Empty trash confirms before it purges
+
+- **WHEN** the user presses Empty trash and then Delete forever
+- **THEN** the trashed tool is gone from the API and its stored bin is pruned with it
+
+#### Scenario: Delete forever removes one tool
+
+- **WHEN** the user presses Delete forever on one trashed tool and accepts the question
+- **THEN** that tool is purged and the others stay in the trash
+
 ## ADDED Requirements
+
+### Requirement: The library lists tools newest first and lists the stored bins
+
+The Tools tab MUST sort newest first by default, with oldest first and name as choices. The
+Saved bins tab MUST list each stored bin with its tools and size, open that bin, and delete it
+after asking.
+
+#### Scenario: A stored bin reopens
+
+- **WHEN** the user presses a bin in the Saved bins tab
+- **THEN** the bin view shows that bin's board and no second bin is stored
+
+### Requirement: Selected tools start a bin, a tray or a foam sheet
+
+Each tool card MUST carry a checkbox. With tools checked the library MUST offer a new bin, tray
+or foam sheet of exactly those tools.
+
+#### Scenario: Two tools make one bin
+
+- **WHEN** the user checks two tools and presses New bin
+- **THEN** the bin view holds both side by side and the bin is stored
 
 ### Requirement: The app offers a light theme
 

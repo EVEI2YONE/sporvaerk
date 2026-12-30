@@ -1,12 +1,16 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { foamFile, foamSheet, type FoamBody, type FoamManifest, type Tool } from '../lib/api';
 
   let {
     tools,
     busy = false,
+    chosen = [],
   }: {
     tools: Tool[];
     busy?: boolean;
+    /** The tools picked in the library, ticked from the start. */
+    chosen?: number[];
   } = $props();
 
   let drawerW = $state(500);
@@ -14,7 +18,7 @@
   let foamMm = $state(30);
   let clearance = $state(0.4);
   let web = $state(5);
-  let picking = $state<number[]>([]);
+  let picking = $state<number[]>(untrack(() => [...chosen]));
   let sheet = $state<FoamManifest | null>(null);
   let error = $state<string | null>(null);
   let working = $state(false);

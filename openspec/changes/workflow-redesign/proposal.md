@@ -10,9 +10,12 @@ Advanced.
 
 - Stage 1: warm graphite palette with one orange accent, a light theme, and the view stops as
   a bottom bar on a phone.
+- Stage 2: the library has Tools, Saved bins and Trash lists, newest first, a selection that
+  makes a bin, tray or foam sheet, Undo after trashing, and a question before anything is
+  deleted forever.
 
-Later stages (library, photo to outline, bin editor, tool page, foam and tray, settings) add
-their own lines and spec deltas here.
+Later stages (photo to outline, bin editor, tool page, foam and tray, settings) add their own
+lines and spec deltas here.
 
 ## Non-goals
 

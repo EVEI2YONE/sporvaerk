@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import {
     tray2foamFile,
     tray2foamSheet,
@@ -14,9 +15,12 @@
   let {
     tools,
     busy = false,
+    chosen = [],
   }: {
     tools: Tool[];
     busy?: boolean;
+    /** The tools picked in the library, ticked from the start. */
+    chosen?: number[];
   } = $props();
 
   let toolDepth = $state(12);
@@ -25,7 +29,7 @@
   let web = $state(5);
   let margin = $state(2.6);
   let foamMm = $state(30);
-  let picking = $state<number[]>([]);
+  let picking = $state<number[]>(untrack(() => [...chosen]));
   let manifest = $state<TrayManifest | null>(null);
   let error = $state<string | null>(null);
   let working = $state(false);

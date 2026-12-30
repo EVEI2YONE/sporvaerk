@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import {
     correctedPreviewUrl,
     createTool,
+    deleteBin,
+    listBins,
     emptyTrash,
     generateBinForTool,
     listTools,
@@ -19,6 +20,7 @@
     tracePhoto,
     uploadTrace,
     type BinResult,
+    type SavedBin,
     type Point,
     type Tool,
     type TraceSession,
@@ -52,6 +54,11 @@
   /** The tools waiting in the trash: hidden from the library, restorable until emptied. */
   let trashed = $state<Tool[]>([]);
   let selectedId = $state<number | null>(null);
+  let bins = $state<SavedBin[]>([]);
+  /** What the library asked the next bin view for: a stored bin, or a fresh one of these tools. */
+  let binStart = $state<{ bin?: number; tools?: number[] } | null>(null);
+  /** The tools chosen in the library for a foam sheet or a tray. */
+  let chosen = $state<number[]>([]);
   let libraryError = $state<string | null>(null);
 
   // The workflow: one upload, its scale, its trace and the tool it becomes.
@@ -99,9 +106,10 @@
 
   async function refresh() {
     try {
-      const [live, dead] = await Promise.all([listTools(), listTrashed()]);
+      const [live, dead, stored] = await Promise.all([listTools(), listTrashed(), listBins()]);
       tools = live;
       trashed = dead;
+      bins = stored;
       libraryError = null;
     } catch (e) {
       libraryError = e instanceof Error ? e.message : String(e);
@@ -163,7 +171,31 @@
     }
   }
 
-  onMount(refresh);
+  // On start and on every return home: the bin view saves bins the library lists.
+  $effect(() => {
+    if (step === 'home') void refresh();
+  });
+
+  function openBin(bin: SavedBin) {
+    const first = bin.placements.find((p) => tools.some((t) => t.id === p.tool_id));
+    if (!first) return;
+    binStart = { bin: bin.id };
+    selectTool(first.tool_id);
+  }
+
+  function newBin(ids: number[]) {
+    binStart = { tools: ids };
+    selectTool(ids[0]);
+  }
+
+  async function ondeletebin(id: number) {
+    try {
+      await deleteBin(id);
+      await refresh();
+    } catch (e) {
+      libraryError = e instanceof Error ? e.message : String(e);
+    }
+  }
 
   function upsert(tool: Tool) {
     const i = tools.findIndex((t) => t.id === tool.id);
@@ -396,8 +428,18 @@
     {onemptied}
     {onrename}
     onresume={() => navigate('trace')}
-    onfoam={() => navigate('foam')}
-    ontray={() => navigate('tray')}
+    onfoam={(ids) => {
+      chosen = ids;
+      navigate('foam');
+    }}
+    ontray={(ids) => {
+      chosen = ids;
+      navigate('tray');
+    }}
+    {bins}
+    onopenbin={openBin}
+    {ondeletebin}
+    onnewbin={newBin}
   />
 {:else}
   <header>
@@ -436,9 +478,9 @@
   <main class={step === 'bin' ? 'with-drawer' : ''}>
     <div class="stack">
       {#if step === 'foam'}
-        <FoamStep {tools} {busy} />
+        <FoamStep {tools} {busy} {chosen} />
       {:else if step === 'tray'}
-        <TrayStep {tools} {busy} />
+        <TrayStep {tools} {busy} {chosen} />
       {:else if step === 'trace'}
         <TraceStep
           {uploaded}
@@ -472,6 +514,8 @@
           {tools}
           {busy}
           initialBin={autoBin}
+          start={binStart}
+          onstarted={() => (binStart = null)}
           onupdated={(t) => {
             upsert(t);
           }}

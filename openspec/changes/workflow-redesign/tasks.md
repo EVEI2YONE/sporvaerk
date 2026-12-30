@@ -1,7 +1,7 @@
 # Tasks — workflow-redesign
 
 - [x] 1. Palette, light theme, phone bottom bar.
-- [ ] 2. Tool library.
+- [x] 2. Tool library.
 - [ ] 3. Photo to outline.
 - [ ] 4. Bin editor.
 - [ ] 5. Tool page, foam and tray.
@@ -14,4 +14,5 @@
 | backend tests | `cargo test --locked` | 269 passed |
 | ui | `pnpm test`, `pnpm check`, `pnpm build` | 315 passed, 0 errors, built |
 | running app | headless WebKit, test masker, 1440 and 447 px wide | upload to bin works in both themes |
+| library | headless WebKit, 13 checks (order, selection, saved bins, undo, delete asks, phone width) | all pass |
 | gate | `nix flake check`, `openspec validate` | not run: no nix here |

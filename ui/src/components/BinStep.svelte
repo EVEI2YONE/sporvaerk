@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import {
     createBin,
     deleteBin,
@@ -95,6 +96,8 @@
     tools = [],
     busy,
     initialBin,
+    start = null,
+    onstarted,
     onupdated,
     onselect,
   }: {
@@ -104,6 +107,9 @@
     busy: boolean;
     /** A bin the app already generated (right after the tool was created). */
     initialBin: BinResult | null;
+    /** What the library asked for: that stored bin, or a fresh one of these tools. */
+    start?: { bin?: number; tools?: number[] } | null;
+    onstarted?: () => void;
     onupdated: (tool: Tool) => void;
     /** Pick another tool from the drawer's list. */
     onselect?: (id: number) => void;
@@ -384,10 +390,24 @@
   }
 
   /** Selecting a tool opens the bin that holds it; with none it starts a fresh board with
-   *  that tool alone. Nothing is written on load — a row appears on the first change. */
+   *  that tool alone. Nothing is written on load — a row appears on the first change. The
+   *  library's selection of several tools is a change: its new bin is stored at once. */
   async function loadTool(t: Tool) {
+    const want = start;
+    if (want) onstarted?.();
     await flushSave();
     if (shownId !== t.id) return;
+    if (want?.tools && want.tools.length > 1) {
+      savedBinId = null;
+      lastSaved = null;
+      // Side by side on a stand-in grid; the fit sizes the real one.
+      placements = want.tools.reduce<Placement[]>(
+        (list, id) => addPlacement(list, id, toolMap.get(id) ?? [], toolMap, { x: 1, y: 1 }, insetMm),
+        [],
+      );
+      await request('fit');
+      return;
+    }
     let rows: SavedBin[] = [];
     try {
       rows = await listBins(t.id);
@@ -395,8 +415,8 @@
       rows = [];
     }
     if (shownId !== t.id) return;
-    if (rows.length > 0) {
-      adopt(rows[0]);
+    if (rows.length > 0 && !want?.tools) {
+      adopt(rows.find((r) => r.id === want?.bin) ?? rows[0]);
       return;
     }
     savedBinId = null;
@@ -424,6 +444,9 @@
     placements = [seedPlacement(t.id, null, t.outline, insetMm)];
     void request('keep', false).then(() => resetHistory());
   }
+
+  // Leaving the view writes a pending change, so the library lists it.
+  onDestroy(() => void flushSave());
 
   // A different tool opens its bin; the board is no longer whatever the last tool showed.
   let shownId: number | null | undefined = undefined;
