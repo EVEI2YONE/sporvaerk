@@ -1187,29 +1187,6 @@ bin is regenerated.
 - **THEN** the posted cut carries that `depth_override` and the regenerated bin is cut at
   that depth; an empty field posts no override
 
-### Requirement: Clearance is a millimetre field with named preset chips
-
-The Cutout group MUST offer a clearance field in millimetres and the four named chips Snug
-(0.5 mm), Standard (1.0 mm), Loose (2.0 mm) and Roomy (3.0 mm), marking within 0.05 mm the
-chip the field matches (`aria-pressed`). A chip press MUST write its value into the field,
-and Generate bin MUST post that clearance to `/api/bins/layout`.
-
-#### Scenario: A chip writes its value and the summary follows
-
-- **WHEN** the user presses the Loose chip
-- **THEN** the clearance field reads 2, Loose is `aria-pressed` and Standard is not, and the
-  Cutout summary reads `20 mm deep · clearance 2 mm · no chamfer`
-
-#### Scenario: An in-between value marks no chip
-
-- **WHEN** the clearance field holds a value between two presets
-- **THEN** no chip is `aria-pressed`
-
-#### Scenario: The posted clearance is the field's value
-
-- **WHEN** the user presses Generate bin with clearance 2
-- **THEN** the `/api/bins/layout` request body carries `"clearance":2`
-
 ### Requirement: The 3D view's overlay effect never re-triggers itself
 
 The 3D view MUST build its edge overlay only when the mesh geometry changes and MUST recolour
@@ -1479,20 +1456,19 @@ is above zero and keep its three-part form at zero.
 ### Requirement: The drawer's text reads at 12 px or more
 
 Every text in the bin drawer MUST render at 12 px or more — labels, summaries, chips, helper
-lines and buttons — reading the app.css `--text-xs`, `--text-sm` and `--text-md` tokens
-(12, 13 and 14 px); section names MUST be 14 px and body text 13 px. The Cutout summary MUST
-use the UI font with tabular numerals, and each parameter's label MUST carry a one-line
-`title` hint (at most 70 characters) saying what it does.
+lines, tooltips and buttons — reading the app.css `--text-xs`, `--text-sm` and `--text-md`
+tokens (12, 13 and 14 px); section names MUST be 14 px and body text 13 px. The Cutout
+summary MUST use the UI font with tabular numerals.
 
 #### Scenario: Nothing in the drawer is smaller than 12 px
 
 - **WHEN** the drawer is open
-- **THEN** the smallest computed font size in it is 12 px, field labels and summaries are 12 px, and section names are 14 px
+- **THEN** the smallest computed font size in it is 12 px, field labels, summaries and tooltips are 12 px, and section names are 14 px
 
 #### Scenario: A parameter label carries its hint
 
-- **WHEN** the pointer rests on a parameter label
-- **THEN** its title names what the parameter does in one short sentence, e.g. padding: `Material kept between pockets and to the wall.`
+- **WHEN** the user hovers or focuses the `?` beside a parameter
+- **THEN** its tooltip names what the parameter does in one or two short sentences, e.g. clearance: `Space added around every tool outline so the tool drops in and lifts out. A larger gap needs a larger grid.`
 
 ### Requirement: The bin view fits one screen
 
@@ -1510,3 +1486,31 @@ bin's own aspect), and the drawer MUST keep scrolling inside itself.
 
 - **WHEN** the bin is taller than its pane is wide
 - **THEN** the 2D plane's SVG is the height of its pane, not the bin's aspect height, and the bin is drawn scaled to fit
+
+### Requirement: A ? tip explains each drawer parameter
+
+Each parameter in the bin drawer MUST show a `?` button beside its label (`aria-label`
+`About <label>`) whose `role="tooltip"` text stays in the DOM and appears on hover or
+keyboard focus. The tip MUST be 12 px, at most 15rem wide, and MUST NOT sit inside the
+parameter's `<label>`, so pressing it neither focuses a field nor toggles a switch. The
+Cutout group MUST show Clearance as a slider with no preset chips.
+
+#### Scenario: The Clearance ? explains clearance
+
+- **WHEN** the user hovers or focuses the `?` beside Clearance
+- **THEN** a tooltip appears reading `Space added around every tool outline so the tool drops in and lifts out. A larger gap needs a larger grid.`
+
+#### Scenario: The tip is readable without hovering
+
+- **WHEN** the drawer is open and nothing is hovered
+- **THEN** each tooltip is in the DOM with opacity 0, so a screen reader can read it
+
+#### Scenario: Pressing a ? leaves its switch alone
+
+- **WHEN** the user presses the `?` beside Magnets
+- **THEN** the magnets switch stays as it was
+
+#### Scenario: The clearance chips are gone
+
+- **WHEN** the Cutout group is open
+- **THEN** the drawer shows no Snug, Standard, Loose or Roomy button
