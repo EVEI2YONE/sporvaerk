@@ -109,7 +109,9 @@ while a photo is still on the workbench.
    or channel shows a reset handle that puts it back where it was before that move. The plane's
    own tools sit in a pill centred at the top of the 2D pane — Select (V), Channel (C), Snap (G),
    Recenter and the `?` key list — while the drawer's Board group keeps the channel rows, Clear
-   channels, Fit grid, New bin and Undo/Redo. Each group closes to a summary of what it decided, so an unused group
+   channels, Fit grid, New bin and Undo/Redo. The plane's strokes keep one screen width: the
+   pocket and channel outlines 1.5 px, the keep-out, floor and grid lines 1 px, whatever the
+   pane size. Each group closes to a summary of what it decided, so an unused group
    takes one line; the drawer itself collapses to a rail with the ◀ toggle so the panes take
    the width. To the right: the tool meta line, the volume / triangle count / grid /
    watertightness, the STL link, and the 2D layout beside the 3D view. **Generate bin** sits

@@ -496,32 +496,40 @@
     user-select: none;
     touch-action: none;
   }
+  /* Every stroke keeps one screen width: the plane is drawn in millimetres, so a stroke in
+     mm would grow with the pane (0.6 mm was 2.4 px at 1920 and about 5 px on a wider
+     monitor). The legacy app drew 1.5 px outlines. */
   .floor {
     fill: #1b2534;
     stroke: rgba(255, 255, 255, 0.12);
-    stroke-width: 0.5;
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
   }
   .grid-line {
     stroke: rgba(255, 255, 255, 0.08);
-    stroke-width: 0.3;
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
   }
   .keepout {
     fill: none;
     stroke: rgba(59, 158, 206, 0.45);
-    stroke-width: 0.4;
-    stroke-dasharray: 1.5 1.2;
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+    vector-effect: non-scaling-stroke;
     pointer-events: none;
   }
   .pocket {
     fill: rgba(59, 158, 206, 0.22);
     stroke: var(--accent);
-    stroke-width: 0.6;
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
   }
   .channel-rect {
     fill: rgba(245, 158, 11, 0.22);
     stroke: #f59e0b;
-    stroke-width: 0.6;
-    stroke-dasharray: 1.6 1.2;
+    stroke-width: 1.5;
+    stroke-dasharray: 4 3;
+    vector-effect: non-scaling-stroke;
   }
   .channel-rect.dragging {
     fill: rgba(245, 158, 11, 0.36);
@@ -536,13 +544,15 @@
   .rot-bg {
     fill: var(--panel);
     stroke: var(--accent);
-    stroke-width: 0.5;
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
   }
   .rot-arrow {
     fill: none;
     stroke: var(--accent);
-    stroke-width: 0.6;
+    stroke-width: 1.5;
     stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
   }
   .rotate-handle:hover .rot-bg {
     fill: var(--accent);
@@ -550,13 +560,15 @@
   .rem-bg {
     fill: var(--panel);
     stroke: var(--danger);
-    stroke-width: 0.5;
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
   }
   .rem-x {
     fill: none;
     stroke: var(--danger);
-    stroke-width: 0.6;
+    stroke-width: 1.5;
     stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
   }
   .remove-handle:hover .rem-bg {
     fill: var(--danger);
@@ -567,13 +579,15 @@
   .reset-bg {
     fill: var(--panel);
     stroke: var(--muted);
-    stroke-width: 0.5;
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
   }
   .reset-arrow {
     fill: none;
     stroke: var(--muted);
-    stroke-width: 0.6;
+    stroke-width: 1.5;
     stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
   }
   .reset-handle:hover .reset-bg {
     fill: var(--muted);
