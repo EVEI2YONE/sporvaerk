@@ -21,7 +21,9 @@ Advanced.
   angle and corner, and a bin name can be typed; finer settings sit under Advanced; taking the
   last tool off the board can be undone.
 
-Later stages (tool page, foam and tray, settings) add their own lines and spec deltas here.
+- Stage 5: thickness stations are edited in the Tool group; foam and tray preview what will be
+  cut, take finer settings under Advanced and drop old files when a setting changes; the tray
+  takes a size in cells.
 
 ## Non-goals
 

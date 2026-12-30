@@ -73,7 +73,8 @@
     100 mm and a 3 in ruler — print it at 100 %.
   </p>
 
-  <div class="fields">
+  <!-- a changed setting drops the files made with the old one -->
+  <div class="fields" oninput={forgetFiles}>
     <label>
       Drawer width (mm)
       <input type="number" min="1" step="1" bind:value={drawerW} data-testid="foam-drawer-w" />
@@ -86,14 +87,17 @@
       Foam thickness (mm)
       <input type="number" min="1" step="1" bind:value={foamMm} data-testid="foam-thickness" />
     </label>
-    <label>
-      Fit clearance (mm)
-      <input type="number" min="0" step="0.1" bind:value={clearance} data-testid="foam-clearance" />
-    </label>
-    <label>
-      Minimum web (mm)
-      <input type="number" min="0" step="0.5" bind:value={web} data-testid="foam-web" />
-    </label>
+    <details class="adv">
+      <summary>Advanced</summary>
+      <label>
+        Fit clearance (mm)
+        <input type="number" min="0" step="0.1" bind:value={clearance} data-testid="foam-clearance" />
+      </label>
+      <label>
+        Minimum web (mm)
+        <input type="number" min="0" step="0.5" bind:value={web} data-testid="foam-web" />
+      </label>
+    </details>
   </div>
 
   <fieldset class="pick">
@@ -125,6 +129,10 @@
 
   {#if error}
     <p class="error" role="alert" data-testid="foam-error">{error}</p>
+  {/if}
+
+  {#if svgUrl}
+    <img class="preview" src={svgUrl} alt="The foam cut sheet" data-testid="foam-preview" />
   {/if}
 
   {#if sheet}
@@ -164,6 +172,16 @@
     flex-direction: column;
     gap: 0.25rem;
     font-size: 0.9rem;
+  }
+  summary {
+    cursor: pointer;
+    color: var(--muted);
+  }
+  /* The sheet is drawn in black lines for cutting, so it sits on white in both themes. */
+  .preview {
+    max-width: 100%;
+    max-height: 24rem;
+    background: #fff;
   }
   input[type='number'] {
     padding: 0.4rem;

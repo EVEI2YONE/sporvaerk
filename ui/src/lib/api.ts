@@ -275,10 +275,11 @@ export function setThicknessProfile(
   id: number,
   stations: Station[],
   stepMm: number,
+  axisDeg: number,
 ): Promise<ProfileResponse> {
   return request<ProfileResponse>(`/api/tools/${id}/thickness-profile`, {
     method: 'POST',
-    body: JSON.stringify({ stations, step_mm: stepMm }),
+    body: JSON.stringify({ stations, step_mm: stepMm, axis_deg: axisDeg }),
   });
 }
 

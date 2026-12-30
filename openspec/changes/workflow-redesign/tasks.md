@@ -4,7 +4,7 @@
 - [x] 2. Tool library.
 - [x] 3. Photo to outline.
 - [x] 4. Bin editor.
-- [ ] 5. Tool page, foam and tray.
+- [x] 5. Tool settings, foam and tray.
 - [ ] 6. Settings page; gate (`cargo test --locked`, `pnpm test`, `pnpm check`, `nix flake check`), archive.
 
 ## Evidence
@@ -17,4 +17,5 @@
 | library | headless WebKit, 13 checks (order, selection, saved bins, undo, delete asks, phone width) | all pass |
 | photo to outline | headless WebKit, 13 checks (asks before redraw, name and thickness saved, empty length) | all pass |
 | bin editor | headless WebKit, 19 checks (live rebuild, grid, name, hole fields, undo, phone width) | all pass |
+| foam, tray, stations | headless WebKit, 12 checks (stations saved, previews, stale files dropped, cells, phone width) | all pass |
 | gate | `nix flake check`, `openspec validate` | not run: no nix here |

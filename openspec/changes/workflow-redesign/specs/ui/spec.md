@@ -68,7 +68,69 @@ NOT be offered.
 - **THEN** the edited ring is posted before the tool is created, and the tool's outline is the
   edited ring point for point
 
+### Requirement: The bin view's parameters live in a collapsible drawer
+
+The bin view MUST render a **Bin settings** drawer on the left of the 2D layout and the 3D
+view, collapsing to a narrow rail by one toggle, holding the bin's parameters as collapsible
+groups (Tools, Dimensions, Cutout, Base, Board, Tool). Each group's summary MUST state its
+resolved value while collapsed, and the drawer MUST NOT show a group's controls while that
+group is closed. It MUST NOT carry a textarea of raw outline points or thickness stations; stations and the
+depth step are edited as rows under Advanced.
+
+#### Scenario: One toggle collapses the drawer and frees the panes
+
+- **WHEN** the user presses the drawer toggle
+- **THEN** the drawer shrinks to a rail with no parameter inputs in it, and the 2D layout and
+  3D view take the width the drawer leaves; pressing it again restores the drawer
+
+#### Scenario: A group hides its controls while its summary stays
+
+- **WHEN** the user closes the Cutout group
+- **THEN** its fields leave the document, and its summary still reads the depth, clearance
+  and chamfer it holds
+
+#### Scenario: The open groups are the parameters that are always relevant
+
+- **WHEN** a tool's bin view opens
+- **THEN** Dimensions, Cutout, Base, Board and Tool are open, so the channel rows and the
+  finger-hole rows with their remove buttons are in view
+
+#### Scenario: The drawer carries the tool's other parameters
+
+- **WHEN** the user opens the Tool group
+- **THEN** it carries the finger-hole list, the Outline turn and straighten controls and a
+  thickness summary line (`2 stations · 13–33 mm · step 0.1 mm`, or that none is set) with an
+  Edit stations section under it, no stations textarea and no outline points editor
+
+#### Scenario: A tool is picked from the drawer's list
+
+- **WHEN** the user presses another tool's row in the Tools group
+- **THEN** the bin view opens that tool's board, its row is marked active and the meta line
+  names it
+
 ## ADDED Requirements
+
+### Requirement: A thickness profile is edited as stations
+
+The Tool group MUST edit a stored tool's thickness profile as rows of position (percent of the
+outline's length along its longer side) and thickness, with a depth step, save them through
+`POST /api/tools/{id}/thickness-profile`, show the depths the API returned and rebuild the bin.
+
+#### Scenario: Two stations are saved
+
+- **WHEN** the user adds stations at 10 % and 90 % and presses Save profile
+- **THEN** the tool stores two stations and the positions read back as 10 and 90
+
+### Requirement: Foam and tray show what will be cut
+
+The foam view MUST show the planned SVG sheet and the tray view the planned STL. Changing a
+setting MUST drop the previous preview and downloads. The finer settings MUST sit under
+Advanced, and the tray MUST take an optional size in cells.
+
+#### Scenario: A changed setting drops old files
+
+- **WHEN** the user plans a foam sheet and then changes the drawer width
+- **THEN** no preview or download is offered until the sheet is generated again
 
 ### Requirement: The bin follows every setting
 

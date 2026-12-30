@@ -90,6 +90,7 @@
   import BinViewer from './BinViewer.svelte';
   import HelpTip from './HelpTip.svelte';
   import LayoutPlane from './LayoutPlane.svelte';
+  import ProfileEditor from './ProfileEditor.svelte';
   import SliderField from './SliderField.svelte';
 
   let {
@@ -1443,6 +1444,17 @@
                   <p class="muted small" data-testid="profile-note">
                     {profileSummary(tool.stations, tool.profile_step_mm ?? null)}
                   </p>
+                  {#if tool.outline.length > 0}
+                    {#key tool.id}
+                      <ProfileEditor
+                        {tool}
+                        onsaved={(t) => {
+                          onupdated(t);
+                          rebuild();
+                        }}
+                      />
+                    {/key}
+                  {/if}
                 </div>
               </details>
 
