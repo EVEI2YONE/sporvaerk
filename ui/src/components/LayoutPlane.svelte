@@ -394,15 +394,19 @@
     );
     // Shift locks the move to its dominant axis; Ctrl lines it up with the other objects
     let cand = candidate;
+    let guides: AlignLine[] = [];
     if (e.shiftKey) {
       const mx = cand.x_mm - d.startPlacement.x_mm;
       const my = cand.y_mm - d.startPlacement.y_mm;
-      cand =
-        Math.abs(mx) >= Math.abs(my)
-          ? { ...cand, y_mm: d.startPlacement.y_mm }
-          : { ...cand, x_mm: d.startPlacement.x_mm };
+      // the locked axis shows as a guide through the tool's fixed coordinate
+      if (Math.abs(mx) >= Math.abs(my)) {
+        cand = { ...cand, y_mm: d.startPlacement.y_mm };
+        guides = [{ axis: 'y', v: d.startPlacement.y_mm }];
+      } else {
+        cand = { ...cand, x_mm: d.startPlacement.x_mm };
+        guides = [{ axis: 'x', v: d.startPlacement.x_mm }];
+      }
     }
-    let guides: AlignLine[] = [];
     if (e.ctrlKey || e.metaKey) {
       const ring0 = pocketRings.get(d.toolId);
       const ring = ring0 && ring0.ring.length >= 3 ? ringAt(ring0.ring, ring0.at, cand) : [];
@@ -638,17 +642,6 @@
       data-testid="keepout"
     />
 
-    {#each alignGuides as g (`${g.axis}${g.v}`)}
-      <line
-        class="align-guide"
-        data-testid="align-guide"
-        x1={g.axis === 'x' ? g.v : inner.minX}
-        y1={g.axis === 'y' ? g.v : inner.minY}
-        x2={g.axis === 'x' ? g.v : inner.maxX}
-        y2={g.axis === 'y' ? g.v : inner.maxY}
-      />
-    {/each}
-
     {#each items as it (it.p.tool_id)}
       <g class="placed" data-testid={`placed-${it.p.tool_id}`}>
         {#if it.margin.length >= 3}
@@ -816,6 +809,25 @@
         </g>
       {/if}
     {/each}
+
+    {#each alignGuides as g (`${g.axis}${g.v}`)}
+      <g data-testid="align-guide">
+        <line
+          class="align-glow"
+          x1={g.axis === 'x' ? g.v : inner.minX}
+          y1={g.axis === 'y' ? g.v : inner.minY}
+          x2={g.axis === 'x' ? g.v : inner.maxX}
+          y2={g.axis === 'y' ? g.v : inner.maxY}
+        />
+        <line
+          class="align-guide"
+          x1={g.axis === 'x' ? g.v : inner.minX}
+          y1={g.axis === 'y' ? g.v : inner.minY}
+          x2={g.axis === 'x' ? g.v : inner.maxX}
+          y2={g.axis === 'y' ? g.v : inner.maxY}
+        />
+      </g>
+    {/each}
   </svg>
 </div>
 
@@ -884,8 +896,15 @@
   }
   /* The line a Ctrl drag or turn lined up on. */
   .align-guide {
-    stroke: rgba(255, 122, 178, 0.9);
-    stroke-width: 1;
+    stroke: rgba(255, 122, 178, 1);
+    stroke-width: 1.25;
+    stroke-dasharray: 7 4;
+    vector-effect: non-scaling-stroke;
+    pointer-events: none;
+  }
+  .align-glow {
+    stroke: rgba(255, 122, 178, 0.22);
+    stroke-width: 6;
     vector-effect: non-scaling-stroke;
     pointer-events: none;
   }
