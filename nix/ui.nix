@@ -176,6 +176,8 @@ in
       grep -Fq 'role="tooltip"' ${ui}/assets/*.js
       grep -Fq "Stacking lip" ${ui}/assets/*.js
       grep -Fq -- "-slider" ${ui}/assets/*.js
+      grep -Fq "plane-pill" ${ui}/assets/*.js
+      grep -Fq "Recenter" ${ui}/assets/*.js
       echo "PASS ui bundle carries the three-step workflow, both scale paths, the bin panel and the 3D view" > $out
     '';
   };

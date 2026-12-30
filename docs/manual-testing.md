@@ -106,7 +106,10 @@ while a photo is still on the workbench.
    each parameter carries a `?` tip on hover or focus. The drawer and the two panes fit one
    screen: the 2D plane scales the bin to its pane instead of sizing the pane to the bin. A
    channel is drawn above the pockets, so a press on an overlap moves the channel; a moved tool
-   or channel shows a reset handle that puts it back where it was before that move. Each group closes to a summary of what it decided, so an unused group
+   or channel shows a reset handle that puts it back where it was before that move. The plane's
+   own tools sit in a pill centred at the top of the 2D pane — Select (V), Channel (C), Snap (G),
+   Recenter and the `?` key list — while the drawer's Board group keeps the channel rows, Clear
+   channels, Fit grid, New bin and Undo/Redo. Each group closes to a summary of what it decided, so an unused group
    takes one line; the drawer itself collapses to a rail with the ◀ toggle so the panes take
    the width. To the right: the tool meta line, the volume / triangle count / grid /
    watertightness, the STL link, and the 2D layout beside the 3D view. **Generate bin** sits

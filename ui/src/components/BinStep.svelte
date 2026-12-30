@@ -16,6 +16,7 @@
     type SavedBin,
     type Tool,
   } from '../lib/api';
+  import { matchBinShortcut } from '../lib/binShortcuts';
   import { formatBinInfo, outlineBox, parseOutline } from '../lib/outline';
   import { formatDepths, parseStations } from '../lib/stations';
   import { notchFromOutline } from '../lib/holes';
@@ -35,7 +36,6 @@
     type Grid,
   } from '../lib/layout';
   import {
-    SNAP_STEPS,
     addPlacement,
     binBody,
     channelAtBinCentre,
@@ -78,6 +78,7 @@
     parseMaxDepth,
     toolSummary,
   } from '../lib/drawer';
+  import BinPlanePill from './BinPlanePill.svelte';
   import BinViewer from './BinViewer.svelte';
   import HelpTip from './HelpTip.svelte';
   import LayoutPlane from './LayoutPlane.svelte';
@@ -123,6 +124,10 @@
   let seq = 0;
   /** Snap a dropped tool to this step (0 = off). */
   let snapStep = $state(0);
+  /** The step the G key restores when snap is off. */
+  let lastSnap = $state(1);
+  /** Whether the plane's ? key list is open. */
+  let pillHelp = $state(false);
   /** An arrow-key burst coalesces into one request (trailing debounce). */
   let nudgeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -446,6 +451,29 @@
     return () => window.removeEventListener('keydown', onkey);
   });
 
+  // The plane's keys: V (select), C (channel), G (snap) and ? (the key list). A text field
+  // keeps its letters; Ctrl+Z and friends are the board history's.
+  $effect(() => {
+    const onkey = (event: KeyboardEvent) => {
+      const el = event.target as HTMLElement | null;
+      const tag = el?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || el?.isContentEditable) return;
+      const hit = matchBinShortcut(event);
+      if (!hit) return;
+      event.preventDefault();
+      if (hit === 'channel') {
+        if (!generating && grid) void addChannel();
+      } else if (hit === 'snap') {
+        toggleSnap();
+      } else if (hit === 'shortcuts') {
+        pillHelp = !pillHelp;
+      }
+      // 'select' is the plane's only mode: V keeps it.
+    };
+    window.addEventListener('keydown', onkey);
+    return () => window.removeEventListener('keydown', onkey);
+  });
+
   const box = $derived(tool && tool.outline.length > 0 ? outlineBox(tool.outline) : null);
 
   function options(): BinOptions {
@@ -714,6 +742,21 @@
     channels = [...channels, cut];
     await request('keep');
   }
+
+  /** G: snap off, or back to the step it last held. */
+  function toggleSnap() {
+    if (snapStep === 0) {
+      snapStep = lastSnap;
+    } else {
+      lastSnap = snapStep;
+      snapStep = 0;
+    }
+  }
+
+  // The step G restores is the last one the pill's select held.
+  $effect(() => {
+    if (snapStep !== 0) lastSnap = snapStep;
+  });
 
   /** Remove one channel and rebuild the board. */
   async function removeChannel(i: number) {
@@ -1017,14 +1060,6 @@
                     data-testid="bin-redo"
                     title="Redo the last undone change (Ctrl+Shift+Z)"
                   >Redo</button>
-                  <label class="snap-pick">
-                    Snap
-                    <select bind:value={snapStep} data-testid="snap-step" title="Snap a dropped tool to this step">
-                      {#each SNAP_STEPS as s (s)}
-                        <option value={s}>{s === 0 ? 'Off' : `${s} mm`}</option>
-                      {/each}
-                    </select>
-                  </label>
                   </div>
 
                   <h5 title="A finger scoop that spans several pockets">Finger channels</h5>
@@ -1095,13 +1130,6 @@
                     </div>
                   {/each}
                   <div class="hole-actions">
-                    <button
-                      type="button"
-                      disabled={generating || !grid}
-                      data-testid="add-channel"
-                      title="Add a 40 x 12 mm scoop at the bin's centre"
-                      onclick={() => addChannel()}
-                    >+ Add channel</button>
                     {#if channels.length > 0}
                       <button
                         type="button"
@@ -1324,6 +1352,16 @@
                 <p class="muted placeholder">Generate a bin to lay out its pocket.</p>
               {/if}
             </div>
+            <BinPlanePill
+              bind:snapStep
+              helpOpen={pillHelp}
+              busy={generating}
+              canAdd={!!grid}
+              canRecenter={placements.length > 0}
+              onchannel={() => void addChannel()}
+              onrecenter={() => void fit()}
+              ontogglehelp={() => (pillHelp = !pillHelp)}
+            />
           </div>
           <div class="pane pane-3d">
             <div class="fill">
@@ -1630,19 +1668,6 @@
     align-self: flex-start;
     font-size: var(--text-xs);
     padding: 0.3rem 0.6rem;
-  }
-  .snap-pick {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    font-size: var(--text-xs);
-    color: var(--muted);
-    margin: 0;
-  }
-  .snap-pick select {
-    font-size: var(--text-xs);
-    padding: 0.25rem 0.4rem;
-    width: auto;
   }
   .sub {
     margin-top: 0.5rem;
