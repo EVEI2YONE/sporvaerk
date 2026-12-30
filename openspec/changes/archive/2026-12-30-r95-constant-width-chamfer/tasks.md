@@ -23,3 +23,12 @@
 - The bevel is conservative: each 0.1 mm slab takes the offset at its bottom, so the bevel is
   never wider than 45 degrees and its floor is the pocket outline exactly (no undercut).
 - The chamfer is still not drawn on the 2D plane.
+
+## Follow-up (same change)
+
+| Claim | Command | Result |
+| --- | --- | --- |
+| Round joins, 40 slabs at chamfer 4 | bin 4 (3x6, two pockets, chamfer 4) | 1.36 s, 104,244 triangles |
+| Miter joins | same bin | 0.77 s, 67,966 triangles |
+| Miter joins, slabs capped at 24 | same bin | 0.40 s, 49,240 triangles; smoke bevel 253.08 mm3 at chamfer 2 (checks.nix updated) |
+| Gate | `nix flake check --keep-going` | `all checks passed!` |
