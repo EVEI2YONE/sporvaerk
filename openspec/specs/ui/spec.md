@@ -1787,12 +1787,11 @@ rebuild the bin; the margin MUST be stored with the bin and restored on reload.
 
 ### Requirement: The plane draws the ring the cut makes
 
-The layout plane MUST draw the interior keep-out, and clip every drawn pocket and channel to
-it, from the interior rectangle the API reports (`x-sporvaerk-interior-mm`), not a rect
-re-derived in the UI. A placed tool's drawn ring MUST be its outline clipped to it; a channel's
-MUST be its plan footprint (a circle for circle and cylinder, the rounded rectangle of its
-shape and size, turned by its rotation) clipped to the same rect. A ring wholly outside draws
-nothing.
+The layout plane MUST draw the interior keep-out from the interior rectangle the API reports
+(`x-sporvaerk-interior-mm`), not a rect re-derived in the UI. A placed tool MUST be drawn as
+the ring the API cut for it (`/api/bins/layout?rings=1`), moved to the preview placement and
+clipped to the keep-out; a channel as its footprint at the centre the API clamped. A ring
+wholly outside draws nothing.
 
 #### Scenario: The keep-out is the API's interior
 
@@ -1803,6 +1802,11 @@ nothing.
 
 - **WHEN** a 201.8 mm tool sits in a 2 x 5 bin at margin 5
 - **THEN** no drawn point lies outside the interior and the pocket's top and bottom lie on the keep-out
+
+#### Scenario: A pocket is drawn grown by its clearance
+
+- **WHEN** a 7 mm wide neck is placed with clearance 5
+- **THEN** the drawn ring is 17 mm wide there, not the 7 mm outline
 
 #### Scenario: A channel is drawn as its footprint
 
