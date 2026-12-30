@@ -146,6 +146,10 @@ pub struct Cut {
     pub corner_radius: Option<f64>,
     #[serde(default)]
     pub depth_override: Option<f64>,
+    /// The tool this cut is pinned to: a channel pinned to a placed tool is carried by that
+    /// tool's moves and turns; the tool is never moved by the channel.
+    #[serde(default)]
+    pub pinned_to: Option<i64>,
 }
 
 fn default_radius() -> f64 {

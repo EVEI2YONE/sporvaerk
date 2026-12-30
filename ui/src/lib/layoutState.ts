@@ -219,7 +219,8 @@ function sameChannels(a: Cut[], b: Cut[]): boolean {
       c.radius === d.radius &&
       c.rotation === d.rotation &&
       (c.width ?? null) === (d.width ?? null) &&
-      (c.height ?? null) === (d.height ?? null)
+      (c.height ?? null) === (d.height ?? null) &&
+      (c.pinned_to ?? null) === (d.pinned_to ?? null)
     );
   });
 }
@@ -240,6 +241,36 @@ export function binBody(s: BoardSnapshot): BinSaveBody {
     placements: s.placements,
     channels: s.channels,
   };
+}
+
+/** Carry the channels pinned to a tool by that tool's move: the channel turns about the
+ *  tool's centre by the rotation delta, shifts by the translation and adds the delta to its
+ *  own rotation. A channel pinned to another tool, or a tool that did not move, is untouched
+ *  — the tool is never moved by its channel. */
+export function carryPinnedChannels(
+  channels: Cut[],
+  toolId: number,
+  from: Placement,
+  to: Placement,
+): Cut[] {
+  const dRot = to.rotation_deg - from.rotation_deg;
+  const dx = to.x_mm - from.x_mm;
+  const dy = to.y_mm - from.y_mm;
+  if (dRot === 0 && dx === 0 && dy === 0) return channels;
+  const rad = (dRot * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return channels.map((c) => {
+    if (c.pinned_to !== toolId) return c;
+    const ox = c.x - from.x_mm;
+    const oy = c.y - from.y_mm;
+    return {
+      ...c,
+      x: to.x_mm + ox * cos - oy * sin,
+      y: to.y_mm + ox * sin + oy * cos,
+      rotation: c.rotation + dRot,
+    };
+  });
 }
 
 /** The legacy scoop's size: a 40 x 12 mm stadium, radius 6. */

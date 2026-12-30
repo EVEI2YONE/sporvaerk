@@ -1308,11 +1308,49 @@ async fn layout_bin(
     };
 
     check_channel_depths(&body.channels)?;
+    // a channel pinned to a placed tool is carried by that tool's move: the rigid motion
+    // from the requested placement to the resolved one, applied to the channel and its turn
+    let carried: Vec<sporvaerk_core::Cut> = body
+        .channels
+        .iter()
+        .map(|c| match c.pinned_to {
+            Some(pin) => {
+                let req = body.placements.iter().find(|p| p.tool_id == pin);
+                let res = resolved.iter().find(|r| r.0 == pin);
+                match (req, res) {
+                    (Some(req), Some(res)) => {
+                        let drot = res.3 - req.rotation_deg;
+                        let (dx, dy) = (res.1 - req.x_mm, res.2 - req.y_mm);
+                        if dx.abs() < 1e-12 && dy.abs() < 1e-12 && drot.abs() < 1e-12 {
+                            c.clone()
+                        } else {
+                            let rad = drot.to_radians();
+                            let (s, co) = (rad.sin(), rad.cos());
+                            let ox = c.x - req.x_mm;
+                            let oy = c.y - req.y_mm;
+                            let mut moved = c.clone();
+                            moved.x = res.1 + ox * co - oy * s;
+                            moved.y = res.2 + ox * s + oy * co;
+                            moved.rotation = c.rotation + drot;
+                            moved
+                        }
+                    }
+                    // pinned to a tool that is not on the board: the pin is dropped
+                    _ => {
+                        let mut free = c.clone();
+                        free.pinned_to = None;
+                        free
+                    }
+                }
+            }
+            None => c.clone(),
+        })
+        .collect();
+
     // a channel belongs to the bin, not a tool: clamp each centre into the wall keep-out
     // with the same rule the nest route applies, so a channel cannot breach the wall
     let margin = inset + clearance + body.padding;
-    let channels: Vec<sporvaerk_core::Cut> = body
-        .channels
+    let channels: Vec<sporvaerk_core::Cut> = carried
         .iter()
         .map(|c| {
             let extent = c.half_extents();
@@ -3227,6 +3265,82 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn a_channel_pinned_to_a_tool_rides_its_move() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        // the tool is pulled in by the wall keep-out (x 2 -> 28.75 at padding 5); the channel
+        // pinned to it, 10 mm to its right, rides the same shift
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/layout?rings=1")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "grid_x": 2.0, "grid_y": 1.0, "stacking_lip": false,
+                            "margin_mm": 5.0, "padding": 5.0,
+                            "placements": [{"tool_id": a, "x_mm": 2.0, "y_mm": 21.0, "rotation_deg": 0.0}],
+                            "channels": [{
+                                "x": 12.0, "y": 21.0, "radius": 6.0, "shape": "stadium",
+                                "width": 40.0, "height": 12.0, "rotation": 0.0, "pinned_to": a
+                            }]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let cx = v["channels"][0]["x"].as_f64().unwrap();
+        assert!(
+            (cx - 38.75).abs() < 0.05,
+            "the pinned channel rides the 26.75 mm shift: {cx}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_channel_pinned_to_a_tool_not_on_the_board_is_freed() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/api/bins/layout?rings=1")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "grid_x": 2.0, "grid_y": 1.0, "stacking_lip": false,
+                            "margin_mm": 5.0, "padding": 5.0,
+                            "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}],
+                            "channels": [{
+                                "x": 42.0, "y": 21.0, "radius": 6.0, "shape": "stadium",
+                                "width": 40.0, "height": 12.0, "rotation": 0.0, "pinned_to": 999
+                            }]
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(
+            v["channels"][0]["pinned_to"].is_null(),
+            "{}",
+            v["channels"][0]
+        );
     }
 
     #[tokio::test]

@@ -43,6 +43,7 @@
   import {
     addPlacement,
     binBody,
+    carryPinnedChannels,
     channelAtBinCentre,
     channelWithDepth,
     channelWithShape,
@@ -224,7 +225,16 @@
       if (g) grid = g;
       // adopt where the API actually cut: after a fit the group has been re-centred
       const answered = parsePlacements(res.placements);
-      if (answered && answered.length === placements.length) placements = answered;
+      if (answered && answered.length === placements.length) {
+        // a tool the answer moved (a fit re-centres the group, the margin shifts one) carries
+        // the channels pinned to it
+        const before = placements;
+        for (const next of answered) {
+          const prev = before.find((p) => p.tool_id === next.tool_id);
+          if (prev) channels = carryPinnedChannels(channels, next.tool_id, prev, next);
+        }
+        placements = answered;
+      }
       if (save) {
         recordBoardState();
         queueSave();
@@ -673,6 +683,7 @@
   async function place(next: Placement, gridHint?: Grid | null) {
     flushNudge();
     const prev = placements.find((p) => p.tool_id === next.tool_id);
+    if (prev) channels = carryPinnedChannels(channels, next.tool_id, prev, next);
     placements = upsertPlacement(placements, next);
     // a reset carries the grid the element was in, so the restore is exact (no refit)
     if (gridHint) grid = gridHint;
@@ -681,6 +692,8 @@
 
   /** An arrow nudge moves the board at once; the request lands once the burst settles. */
   function nudge(next: Placement) {
+    const prev = placements.find((p) => p.tool_id === next.tool_id);
+    if (prev) channels = carryPinnedChannels(channels, next.tool_id, prev, next);
     placements = upsertPlacement(placements, next);
     if (nudgeTimer) clearTimeout(nudgeTimer);
     nudgeTimer = setTimeout(() => {
@@ -701,6 +714,8 @@
   /** Take a tool off the board; the last one deletes the stored bin and clears the view. */
   async function removePlaced(toolId: number) {
     flushNudge();
+    // a channel pinned to the tool that leaves is freed, not deleted
+    channels = channels.map((c) => (c.pinned_to === toolId ? { ...c, pinned_to: null } : c));
     placements = removePlacement(placements, toolId);
     if (placements.length === 0) {
       if (binResult) URL.revokeObjectURL(binResult.url);
@@ -824,6 +839,13 @@
   /** Clear every channel and rebuild the board. */
   async function clearChannels() {
     channels = [];
+    await request('keep');
+  }
+
+  /** Pin a channel to a placed tool (or free it): a pinned channel rides the tool's moves. */
+  async function setChannelPin(i: number, value: string) {
+    const pin = value === '' ? null : Number(value);
+    channels = channels.map((c, k) => (k === i ? { ...c, pinned_to: pin } : c));
     await request('keep');
   }
 
@@ -1180,6 +1202,24 @@
                           />
                         </div>
                       {/if}
+                      <div class="field">
+                        <label for="channel-pin-{i}">Pinned to</label>
+                        <select
+                          id="channel-pin-{i}"
+                          class="channel-pin"
+                          data-testid="channel-pin"
+                          disabled={generating}
+                          value={ch.pinned_to ?? ''}
+                          onchange={(e) => setChannelPin(i, e.currentTarget.value)}
+                        >
+                          <option value="">nothing</option>
+                          {#each placements as p (p.tool_id)}
+                            <option value={String(p.tool_id)}>
+                              {tools.find((t) => t.id === p.tool_id)?.name ?? `tool ${p.tool_id}`}
+                            </option>
+                          {/each}
+                        </select>
+                      </div>
                       <div class="field">
                         <label for="channel-depth-{i}">Depth (mm)</label>
                         <input
