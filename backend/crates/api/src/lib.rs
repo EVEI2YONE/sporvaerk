@@ -153,6 +153,7 @@ async fn create_tool(
     if body.name.trim().is_empty() {
         return Err(ApiError::Conflict("name must not be empty".into()));
     }
+    check_cuts(&body.finger_holes)?;
     let mut store = state
         .store
         .lock()
@@ -420,6 +421,7 @@ async fn set_finger_holes(
             )));
         }
     }
+    check_cuts(&body.finger_holes)?;
     let mut store = state
         .store
         .lock()
@@ -577,6 +579,7 @@ async fn bin_for_tool(
 
     // auto-size from the outline's bounding box
     let clearance = opts.clearance.unwrap_or(1.0);
+    check_clearance(clearance)?;
     let inset = interior_inset(spec.wall_thickness, spec.stacking_lip, spec.margin_mm);
     let auto = opts.grid_x.is_none() || opts.grid_y.is_none();
     if auto {
@@ -665,15 +668,18 @@ async fn bin_for_tool(
     Ok(res)
 }
 
-/// Refuse a grid that is not a whole number of cells: a bin is sized in whole 42 mm cells
-/// only, so a fractional `grid_x` or `grid_y` is a 409 naming whole cells.
+/// Refuse a grid that is not a whole number of cells, or is over the size limit: a bin is
+/// sized in whole 42 mm cells only, so a fractional `grid_x` or `grid_y` is a 409.
 fn refuse_whole_grid(grid_x: f64, grid_y: f64) -> Result<(), ApiError> {
     if grid_x.fract() != 0.0 || grid_y.fract() != 0.0 {
         return Err(ApiError::Conflict(format!(
             "a {grid_x}x{grid_y} grid is not a whole number of cells: grid_x and grid_y must be whole"
         )));
     }
-    Ok(())
+    require(
+        grid_fits(grid_x, grid_y),
+        &format!("a {grid_x}x{grid_y} grid is larger than the generator supports"),
+    )
 }
 
 fn outline_bounds(points: &[Point]) -> (f64, f64, f64, f64) {
@@ -807,6 +813,33 @@ fn interior_header(spec: &BinSpec) -> String {
     format!("{min_x:.4}:{min_y:.4}:{max_x:.4}:{max_y:.4}")
 }
 
+/// The widest size a caller may name, mm: the span of the largest bin.
+const MAX_SIZE_MM: f64 = sporvaerk_core::MAX_BIN_GRID_UNITS * sporvaerk_core::GRID_MM;
+/// The widest magnet hole that keeps a 1 mm wall inside the bottom face of a cell's foot, mm.
+const MAX_MAGNET_DIAMETER: f64 = 7.6;
+
+fn require(ok: bool, message: &str) -> Result<(), ApiError> {
+    ok.then_some(())
+        .ok_or_else(|| ApiError::Conflict(message.into()))
+}
+
+fn check_clearance(clearance: f64) -> Result<(), ApiError> {
+    require(
+        (0.0..=MAX_SIZE_MM).contains(&clearance),
+        "clearance is negative or larger than a bin",
+    )
+}
+
+/// Refuse a cut with no size, or one wider than the largest bin, measured as it is cut.
+fn check_cuts<'a>(cuts: impl IntoIterator<Item = &'a sporvaerk_core::Cut>) -> Result<(), ApiError> {
+    let fits = |half: f64| half > 0.0 && half <= MAX_SIZE_MM / 2.0;
+    let ok = cuts.into_iter().all(|c| {
+        let (w, h) = c.half_extents();
+        fits(w) && fits(h)
+    });
+    require(ok, "a notch or channel size is out of range")
+}
+
 /// Refuse a bin too low to take the shallowest pocket the depth rule cuts.
 fn check_height(height_units: f64) -> Result<(), ApiError> {
     let min = sporvaerk_core::MIN_POCKET_DEPTH_MM;
@@ -882,6 +915,7 @@ async fn nest_bin(
     };
 
     let clearance = body.clearance.unwrap_or(1.0);
+    check_clearance(clearance)?;
     let cutout_depth = body.cutout_depth.unwrap_or(20.0);
     check_height(body.height_units)?;
     check_padding(body.padding)?;
@@ -1046,6 +1080,7 @@ fn check_padding(padding: f64) -> Result<(), ApiError> {
 /// otherwise floor it silently at 5 mm (clamp_pocket_depth), which is a wrong depth, not a
 /// refusal — the same rule `set_finger_holes` applies to a finger hole's override.
 fn check_channel_depths(channels: &[sporvaerk_core::Cut]) -> Result<(), ApiError> {
+    check_cuts(channels)?;
     for (i, c) in channels.iter().enumerate() {
         if let Some(d) = c.depth_override
             && (d <= 0.0 || !d.is_finite())
@@ -1083,12 +1118,6 @@ async fn layout_bin(
                 ));
             }
             refuse_whole_grid(x, y)?;
-            if !sporvaerk_core::grid_fits(x, y) {
-                return Err(ApiError::Conflict(format!(
-                    "a {}x{} grid is larger than the generator supports",
-                    x, y
-                )));
-            }
             Some((x, y))
         }
         (None, None) => None,
@@ -1116,6 +1145,7 @@ async fn layout_bin(
     };
 
     let clearance = body.clearance.unwrap_or(1.0);
+    check_clearance(clearance)?;
     let cutout_depth = body.cutout_depth.unwrap_or(20.0);
 
     // The resolved placements: the caller's centres, after a fit has centred the group.
@@ -1348,13 +1378,8 @@ fn bin_draft(body: &BinBody) -> Result<BinDraft, ApiError> {
         ));
     }
     check_height(body.height_units)?;
+    check_clearance(body.clearance.unwrap_or(1.0))?;
     refuse_whole_grid(grid_x, grid_y)?;
-    if !sporvaerk_core::grid_fits(grid_x, grid_y) {
-        return Err(ApiError::Conflict(format!(
-            "a {}x{} grid is larger than the generator supports",
-            grid_x, grid_y
-        )));
-    }
     check_padding(body.padding)?;
     check_margin(body.margin_mm)?;
     if body.placements.is_empty() {
@@ -1466,6 +1491,17 @@ async fn generate_bin(Json(body): Json<GenerateBin>) -> Result<Response, ApiErro
     }
     check_height(body.spec.height_units)?;
     refuse_whole_grid(body.spec.grid_x, body.spec.grid_y)?;
+    let spec = &body.spec;
+    // a magnet hole stays inside the foot's bottom face and inside the base
+    let size_ok = |v: f64, max: f64| v > 0.0 && v <= max;
+    require(
+        !spec.magnets
+            || (size_ok(spec.magnet_diameter, MAX_MAGNET_DIAMETER)
+                && size_ok(spec.magnet_depth, sporvaerk_geom::shell::GF_BASE_HEIGHT)),
+        "the magnet size is out of range",
+    )?;
+    let holes = body.pockets.iter().flat_map(|p| &p.finger_holes);
+    check_cuts(holes.chain(&spec.channels))?;
     let bin =
         build_bin(&body.spec, &body.pockets).map_err(|e| ApiError::Internal(e.to_string()))?;
     let (stl, watertight) = bin
@@ -2380,6 +2416,30 @@ mod tests {
         let body = serde_json::json!({ "grid_x": 1.0, "grid_y": 1.0, "height_units": 1.0 });
         let (status, _) = send(&app(), "POST", "/api/bins/generate", Some(body)).await;
         assert_eq!(status, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn an_oversized_grid_or_a_bad_size_is_refused() {
+        let app = app();
+        for (key, value) in [
+            ("grid_x", serde_json::json!(30)),
+            ("magnet_diameter", serde_json::json!(8)),
+            (
+                "channels",
+                serde_json::json!([{ "x": 21, "y": 21, "radius": 0 }]),
+            ),
+        ] {
+            let mut body = serde_json::json!({ "grid_x": 1, "grid_y": 1, "height_units": 4 });
+            body[key] = value;
+            let (status, _) = send(&app, "POST", "/api/bins/generate", Some(body)).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{key}");
+        }
+        let id = create_outlined(&app, "a", 40.0, 20.0).await;
+        for query in ["clearance=-1", "grid_x=30"] {
+            let uri = format!("/api/tools/{id}/bin?{query}");
+            let (status, _) = send(&app, "POST", &uri, None).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{query}");
+        }
     }
 
     #[tokio::test]
