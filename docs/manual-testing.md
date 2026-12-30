@@ -109,7 +109,10 @@ while a photo is still on the workbench.
    or channel shows a reset handle that puts it back where it was before that move. The plane's
    own tools sit in a pill centred at the top of the 2D pane — Select (V), Channel (C), Snap (G),
    Recenter and the `?` key list — while the drawer's Board group keeps the channel rows, Clear
-   channels, Fit grid, New bin and Undo/Redo. The plane's strokes keep one screen width, whatever
+   channels, Fit grid, New bin and Undo/Redo. Every channel also carries a red remove handle on
+   the plane, below its reset handle, that takes it off the board; the Board group's channel
+   rows and Clear channels, and the Tool group's finger-hole rows and Clear holes, are open
+   with the bin view. The plane's strokes keep one screen width, whatever
    the pane size: the keep-out, floor and grid lines 1 px, and a placed tool's pocket and a
    channel a 1 px dotted line at 55% of their colour over a 16% fill, so the outline reads as a
    hairline rather than a border. The drawer's Tool group turns the stored outline (a Turn
@@ -117,9 +120,10 @@ while a photo is still on the workbench.
    long axis plumb and the note reads `long axis straightened by N deg` (or `long axis
    already plumb`), and the bin rebuilds. Clicking a pocket, a channel or a handle leaves no focus box
    (the browser draws its default ring in millimetres on an SVG control); keyboard focus shows
-   through the element's own dotted outline instead. Each group closes to a summary of what it decided, so an unused group
-   takes one line; the drawer itself collapses to a rail with the ◀ toggle so the panes take
-   the width. To the right: the tool meta line, the volume / triangle count / grid /
+   through the element's own dotted outline instead. Board and Tool open with the bin view
+   (channels and finger holes are edited there); Dimensions, Cutout and Base close to a summary
+   of what they decided, so the drawer stays short; the drawer itself collapses to a rail with
+   the ◀ toggle so the panes take the width. To the right: the tool meta line, the volume / triangle count / grid /
    watertightness, the STL link, and the 2D layout beside the 3D view. **Generate bin** sits
    in the drawer footer and rebuilds with the current options. The header's **← Back to the trace**
    returns to the workbench with the ring intact; a bin opened from the library with no photo in

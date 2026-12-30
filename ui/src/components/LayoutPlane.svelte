@@ -55,6 +55,7 @@
     onremove,
     channels = [],
     onchannel,
+    onremovechannel,
   }: {
     grid: Grid;
     placements: Placement[];
@@ -74,6 +75,8 @@
     onremove?: (toolId: number) => void;
     /** A channel moved (drag or arrow key): the next channel list. */
     onchannel?: (channels: Cut[]) => void;
+    /** A channel's remove handle: take that channel off the board. */
+    onremovechannel?: (index: number) => void;
   } = $props();
 
   const { width, height } = $derived(gridMm(grid));
@@ -642,6 +645,23 @@
           pointer-events="none"
           data-testid={`channel-grip-${i}`}
         />
+      </g>
+      <!-- the remove handle: take the channel off the board -->
+      <g
+        transform={`translate(${ch.x + half.x + 5} ${ch.y + 9}) scale(${1 / zoom.scale})`}
+        class="remove-handle"
+        role="button"
+        tabindex="0"
+        aria-label="Remove the channel"
+        data-plane-role="remove"
+        data-testid={`channel-remove-${i}`}
+        onpointerdown={(e) => {
+          e.preventDefault();
+          if (!busy) onremovechannel?.(i);
+        }}
+      >
+        <circle r="2.8" class="rem-bg" />
+        <path d="M -1.2 -1.2 L 1.2 1.2 M 1.2 -1.2 L -1.2 1.2" class="rem-x" />
       </g>
       {#if lastChannels[i]}
         <!-- the reset handle: back to where the channel was before its last move -->

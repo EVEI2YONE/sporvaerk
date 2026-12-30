@@ -1066,7 +1066,7 @@
                 </div>
               </details>
 
-              <details class="sec" data-testid="sec-board">
+              <details class="sec" open data-testid="sec-board">
                 <summary>
                   <span class="sec-name">Board</span>
                   <span class="sec-val" data-testid="summary-board">
@@ -1197,7 +1197,7 @@
                 </div>
               </details>
 
-              <details class="sec" data-testid="sec-tool">
+              <details class="sec" open data-testid="sec-tool">
                 <summary>
                   <span class="sec-name">Tool</span>
                   <span class="sec-val" data-testid="summary-tool">
@@ -1205,67 +1205,6 @@
                   </span>
                 </summary>
                 <div class="sec-body">
-                  <h5 title="Turn or straighten the tool's outline">Outline</h5>
-                  <div class="fields">
-                    <SliderField
-                      id="turn"
-                      label="Turn"
-                      help={PARAM_HINTS.turn}
-                      unit="°"
-                      value={turnDeg}
-                      range={TURN_RANGE}
-                      testid="turn"
-                      oninput={(v) => (turnDeg = v)}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onclick={turnOutline}
-                    disabled={turnBusy || generating}
-                    data-testid="apply-turn"
-                    title="Turn the tool's outline by the degrees above"
-                  >
-                    {turnBusy ? 'Turning…' : 'Turn'}
-                  </button>
-                  <button
-                    type="button"
-                    onclick={straightenOutline}
-                    disabled={turnBusy || generating}
-                    data-testid="straighten"
-                    title="Turn the outline so its long axis is straight"
-                  >
-                    Straighten
-                  </button>
-                  {#if turnNote}
-                    <p class="muted small" data-testid="turn-note">{turnNote}</p>
-                  {/if}
-                  {#if turnError}
-                    <p class="error" role="alert" data-testid="turn-error">{turnError}</p>
-                  {/if}
-
-                  <h5 title="The tool's thickness along its axis, in millimetres">Thickness profile</h5>
-                  <label for="stations">Stations — "u thickness" per line</label>
-                  <textarea
-                    id="stations"
-                    rows="4"
-                    bind:value={stationsText}
-                    placeholder="0 33&#10;50 13"
-                    title="u runs along the tool's axis in mm; thickness is the tool's depth there"
-                    data-testid="stations-input"
-                  ></textarea>
-                  <label for="step">Depth step (mm)</label>
-                  <input id="step" bind:value={profileStep} inputmode="decimal" data-testid="step-input" />
-                  <button type="button" onclick={() => saveProfile()} disabled={profileBusy} data-testid="save-profile">
-                    {profileBusy ? 'Saving…' : 'Save profile'}
-                  </button>
-                  {#if profileError}
-                    <p class="error" role="alert">{profileError}</p>
-                  {/if}
-                  {#if depths}
-                    <p class="depths" data-testid="depths">Pocket depths: {depths}</p>
-                  {/if}
-
-
                   <h5 title="Notches cut into the pocket for your fingers">Finger holes</h5>
                   {#if holes.length === 0}
                     <p class="muted small" data-testid="holes-empty">No finger holes yet</p>
@@ -1364,6 +1303,69 @@
                     <p class="error" role="alert" data-testid="holes-error">{holesError}</p>
                   {/if}
 
+                  <h5 title="Turn or straighten the tool's outline">Outline</h5>
+                  <div class="fields">
+                    <SliderField
+                      id="turn"
+                      label="Turn"
+                      help={PARAM_HINTS.turn}
+                      unit="°"
+                      value={turnDeg}
+                      range={TURN_RANGE}
+                      testid="turn"
+                      oninput={(v) => (turnDeg = v)}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onclick={turnOutline}
+                    disabled={turnBusy || generating}
+                    data-testid="apply-turn"
+                    title="Turn the tool's outline by the degrees above"
+                  >
+                    {turnBusy ? 'Turning…' : 'Turn'}
+                  </button>
+                  <button
+                    type="button"
+                    onclick={straightenOutline}
+                    disabled={turnBusy || generating}
+                    data-testid="straighten"
+                    title="Turn the outline so its long axis is straight"
+                  >
+                    Straighten
+                  </button>
+                  {#if turnNote}
+                    <p class="muted small" data-testid="turn-note">{turnNote}</p>
+                  {/if}
+                  {#if turnError}
+                    <p class="error" role="alert" data-testid="turn-error">{turnError}</p>
+                  {/if}
+
+                  <h5 title="The tool's thickness along its axis, in millimetres">Thickness profile</h5>
+                  <label for="stations">Stations — "u thickness" per line</label>
+                  <textarea
+                    id="stations"
+                    rows="4"
+                    bind:value={stationsText}
+                    placeholder="0 33&#10;50 13"
+                    title="u runs along the tool's axis in mm; thickness is the tool's depth there"
+                    data-testid="stations-input"
+                  ></textarea>
+                  <label for="step">Depth step (mm)</label>
+                  <input id="step" bind:value={profileStep} inputmode="decimal" data-testid="step-input" />
+                  <button type="button" onclick={() => saveProfile()} disabled={profileBusy} data-testid="save-profile">
+                    {profileBusy ? 'Saving…' : 'Save profile'}
+                  </button>
+                  {#if profileError}
+                    <p class="error" role="alert">{profileError}</p>
+                  {/if}
+                  {#if depths}
+                    <p class="depths" data-testid="depths">Pocket depths: {depths}</p>
+                  {/if}
+
+
+
+
                   <details class="sub" data-testid="sec-outline">
                     <summary>Edit the outline points</summary>
                     <label for="outline">
@@ -1439,6 +1441,7 @@
                   onnudge={nudge}
                   onremove={removePlaced}
                   onchannel={moveChannel}
+                  onremovechannel={(i) => void removeChannel(i)}
                 />
               {:else}
                 <p class="muted placeholder">Generate a bin to lay out its pocket.</p>
