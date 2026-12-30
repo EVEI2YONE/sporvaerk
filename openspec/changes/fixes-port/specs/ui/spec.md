@@ -10,8 +10,8 @@ Each numeric parameter MUST be a slider beside its typed field, carrying `data-t
 
 #### Scenario: A slider and its field hold one value
 
-- **WHEN** the user drags the Height units slider to 6
-- **THEN** the Height units field reads 6 and the Dimensions summary reads `6 u · grid fits on generate`
+- **WHEN** the user drags the Height units slider to 6 before a grid exists, with the default 5 mm outer margin
+- **THEN** the Height units field reads 6 and the Dimensions summary reads `6 u · margin 5 mm · grid fits automatically`
 
 #### Scenario: The depth slider stops at the API's ceiling
 

@@ -108,6 +108,24 @@ depth step are edited as rows under Advanced.
 - **THEN** the bin view opens that tool's board, its row is marked active and the meta line
   names it
 
+### Requirement: Padding is a millimetre slider in the Cutout group
+
+The Cutout group MUST offer a Padding slider beside its typed field (0–10 mm, step 0.5,
+`data-testid` `padding-slider`) bound to `padding` on `/api/bins/layout`,
+`/api/tools/{id}/bin` and the stored bin. Moving the slider or editing the field MUST rebuild
+and store the bin once it settles. The Cutout summary MUST read `padding N mm` when N is
+above zero and keep its three-part form at zero.
+
+#### Scenario: The padding slider reaches the request
+
+- **WHEN** the user drags the Padding slider to 2
+- **THEN** the Padding field reads 2, the Cutout summary reads `20 mm deep · clearance 1 mm · no chamfer · padding 2 mm`, and the settled rebuild posts and stores `"padding":2`
+
+#### Scenario: Padding 0 leaves the summary as it was
+
+- **WHEN** the user sets the Padding slider to 0
+- **THEN** the Cutout summary reads `20 mm deep · clearance 1 mm · no chamfer` and the settled rebuild posts and stores `"padding":0`
+
 ## ADDED Requirements
 
 ### Requirement: Finger holes are moved on the plane
@@ -159,12 +177,21 @@ Advanced, and the tray MUST take an optional size in cells.
 ### Requirement: The bin follows every setting
 
 A change to any bin setting MUST rebuild the bin once it settles and store it, so that the
-downloaded STL is the bin on screen. **Generate bin** stays.
+downloaded STL is the bin on screen. The bin drawer MUST NOT show a permanent **Generate bin**
+button; when a generation fails on a non-empty board, the error state MUST offer a **Retry**
+control.
 
 #### Scenario: A setting rebuilds without a button
 
 - **WHEN** the user changes the clearance to 2
-- **THEN** the bin is rebuilt and stored with clearance 2 without pressing Generate bin
+- **THEN** the bin is rebuilt and stored with clearance 2, and no Generate bin button exists in
+  the drawer
+
+#### Scenario: A failed generation offers Retry
+
+- **WHEN** a bin rebuild fails
+- **THEN** the error alert shows a Retry button that re-posts the board, and the button leaves
+  once a rebuild succeeds
 
 ### Requirement: The drawer takes the finer settings under Advanced
 

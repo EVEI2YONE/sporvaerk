@@ -77,7 +77,7 @@ export function dimensionsSummary(
   if (!hasTool) return 'no tool';
   const h = Number.isFinite(heightUnits) ? `${mm(heightUnits)} u` : 'height ?';
   const m = Number.isFinite(margin) && margin > 0 ? `margin ${mm(margin)} mm · ` : '';
-  if (!grid) return `${h} · ${m}grid fits on generate`;
+  if (!grid) return `${h} · ${m}grid fits automatically`;
   const w = grid.x * GRID_PITCH_MM;
   const d = grid.y * GRID_PITCH_MM;
   return `${h} · ${m}${grid.x}×${grid.y} · ${mm(w)} × ${mm(d)} mm`;

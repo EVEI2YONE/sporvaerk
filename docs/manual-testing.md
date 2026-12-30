@@ -129,8 +129,8 @@ while a photo is still on the workbench.
    (channels and finger holes are edited there); Dimensions, Cutout and Base close to a summary
    of what they decided, so the drawer stays short; the drawer itself collapses to a rail with
    the ◀ toggle so the panes take the width. To the right: the tool meta line, the volume / triangle count / grid /
-   watertightness, the STL link, and the 2D layout beside the 3D view. **Generate bin** sits
-   in the drawer footer and rebuilds with the current options. The header's **← Back to the trace**
+   watertightness, the STL link, and the 2D layout beside the 3D view. Every setting rebuilds the
+   bin automatically once it settles (if a rebuild fails, the error shows a **Retry** button). The header's **← Back to the trace**
    returns to the workbench with the ring intact; a bin opened from the library with no photo in
    play offers **← Back to home** instead.
 5. The 3D view: drag to orbit, wheel to zoom, **Home / Top / Front / Right / Fit** for the
@@ -209,7 +209,7 @@ view** on the right.
   deletes the stored row and clears the board (its channels too); the row is written again by
   the normal save path when the discard is undone. Removing the last tool does the same.
 
-**Generate bin** re-posts the placed layout with the options above: volume, triangle count, the
+Changing any option above re-posts the placed layout automatically: volume, triangle count, the
 grid and watertightness are what the API answered, never computed in the browser.
 **Download STL** saves the same mesh (drag to orbit, wheel to zoom in the 3D pane).
 

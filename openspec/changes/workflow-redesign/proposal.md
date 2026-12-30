@@ -17,9 +17,9 @@ Advanced.
 - Stage 3: the measured length starts empty, the trace model sits under Advanced, a name and a
   thickness can be typed before Generate bin, and redrawing an edited outline asks first.
 
-- Stage 4: every bin setting rebuilds the bin as it changes; a grid size, finger-hole position,
-  angle and corner, and a bin name can be typed; finer settings sit under Advanced; taking the
-  last tool off the board can be undone.
+- Stage 4: every bin setting rebuilds the bin as it changes (no Generate bin button); a grid
+  size, finger-hole position, angle and corner, and a bin name can be typed; finer settings sit
+  under Advanced; taking the last tool off the board can be undone.
 
 - Stage 5: thickness stations are edited in the Tool group; foam and tray preview what will be
   cut, take finer settings under Advanced and drop old files when a setting changes; the tray

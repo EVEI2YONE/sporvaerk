@@ -3,7 +3,6 @@
   import {
     createBin,
     deleteBin,
-    generateBinForTool,
     layoutBin,
     listBins,
     setFingerHoles,
@@ -139,6 +138,8 @@
   let historyBusy = $state(false);
   /** A request sequence number: a stale answer must not overwrite a newer board. */
   let seq = 0;
+  /** The failed request's arguments, so Retry replays it faithfully. */
+  let retryRequest = $state<{ mode: 'fit' | 'keep'; save: boolean } | null>(null);
   /** Snap a dropped tool to this step (0 = off). */
   let snapStep = $state(0);
   /** The step the G key restores when snap is off. */
@@ -146,9 +147,9 @@
   /** Whether the plane's ? key list is open. */
   let pillHelp = $state(false);
   /** An arrow-key burst coalesces into one request (trailing debounce). */
-  let nudgeTimer: ReturnType<typeof setTimeout> | null = null;
+  let nudgeTimer = $state.raw<ReturnType<typeof setTimeout> | null>(null);
   /** A drag or typing in a setting coalesces into one rebuild (trailing debounce). */
-  let marginTimer: ReturnType<typeof setTimeout> | null = null;
+  let marginTimer = $state.raw<ReturnType<typeof setTimeout> | null>(null);
 
   /** The stored bin this board is (null until the first change is written) and its write state. */
   let savedBinId = $state<number | null>(null);
@@ -201,6 +202,7 @@
    *  for the store; a board that was just loaded is not. */
   async function request(mode: 'fit' | 'keep', save = true) {
     if (placements.length === 0) return;
+    retryRequest = null;
     const opts = options();
     if (!validateOptions(opts)) return;
     const mine = ++seq;
@@ -219,12 +221,13 @@
       // adopt where the API actually cut: after a fit the group has been re-centred
       const answered = parsePlacements(res.placements);
       if (answered && answered.length === placements.length) placements = answered;
-      if (save) {
-        recordBoardState();
-        queueSave();
-      }
+      if (save || !boardHistory) recordBoardState();
+      if (save) queueSave();
     } catch (e) {
-      if (mine === seq) error = e instanceof Error ? e.message : String(e);
+      if (mine === seq) {
+        error = e instanceof Error ? e.message : String(e);
+        retryRequest = { mode, save };
+      }
     } finally {
       if (mine === seq) generating = false;
     }
@@ -354,6 +357,10 @@
   /** Write the board: POST the first time, PUT after. A stale write is dropped; a board
    *  identical to the stored row is not written at all. */
   async function saveNow() {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
     const snap = snapshot();
     if (!snap) return;
     if (lastSaved && sameBoard(snap, lastSaved)) return;
@@ -375,19 +382,12 @@
   /** Store the board about 400 ms after the last change lands. */
   function queueSave() {
     if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      saveTimer = null;
-      void saveNow();
-    }, 400);
+    saveTimer = setTimeout(saveNow, 400);
   }
 
   /** Write a pending save now (a pending one only; a clean board costs nothing). */
   async function flushSave() {
-    if (saveTimer) {
-      clearTimeout(saveTimer);
-      saveTimer = null;
-      await saveNow();
-    }
+    if (saveTimer) await saveNow();
   }
 
   /** Show a stored bin: its grid, placements and options, and the mesh rebuilt from them. */
@@ -462,9 +462,10 @@
     }
     grid = null;
     placements = [];
+    boardHistory = null;
     if (t.outline.length < 3) return;
     placements = [seedPlacement(t.id, null, t.outline, insetMm)];
-    void request('keep', false).then(() => resetHistory());
+    void request('keep', false);
   }
 
   // Leaving the view writes a pending change, so the library lists it.
@@ -480,6 +481,7 @@
     turnNote = null;
     turnError = null;
     error = null;
+    retryRequest = null;
     if (!tool) return;
     void loadTool(tool);
   });
@@ -770,6 +772,7 @@
     channels = [];
     grid = null;
     error = null;
+    retryRequest = null;
   }
 
   /** Discard the board as ONE undoable history entry (New bin). */
@@ -887,34 +890,10 @@
     await request('keep');
   }
 
-  async function generate(event?: SubmitEvent) {
-    event?.preventDefault();
-    if (!tool) return;
-    if (placements.length > 0 && grid) {
-      await request('keep');
-      return;
-    }
-    const opts = options();
-    if (!validateOptions(opts)) return;
-    generating = true;
-    error = null;
-    try {
-      const res = await generateBinForTool(tool.id, opts);
-      if (binResult) URL.revokeObjectURL(binResult.url);
-      binResult = res;
-      const g = parseGrid(res.grid);
-      grid = g;
-      if (tool.outline.length >= 3) {
-        placements = [seedPlacement(tool.id, g, tool.outline, parseInset(res.inset) ?? 0)];
-      }
-      recordBoardState();
-    } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
-      binResult = null;
-    } finally {
-      generating = false;
-    }
-  }
+  const retryBuild = $derived(
+    !marginTimer && !nudgeTimer && retryRequest !== null && placements.length > 0,
+  );
+  const retrySave = $derived(!marginTimer && !nudgeTimer && !error && saveState === 'failed');
 
   const clearanceMm = $derived(Number(clearance));
   /** The cutout depth slider: the API's 5 mm floor to the ceiling its last answer reported. */
@@ -947,8 +926,7 @@
         </div>
 
         {#if drawerOpen}
-          <form class="drawer-form" onsubmit={generate}>
-            <div class="drawer-body">
+          <div class="drawer-body">
               <section class="tools-group" data-testid="tool-list">
                 <h4>Tools</h4>
                 <ul>
@@ -994,7 +972,7 @@
                     {#if grid}
                       {grid.x}×{grid.y} grid · {gridSize}
                     {:else}
-                      grid is fitted when the bin is generated
+                      grid fits automatically
                     {/if}
                   </p>
                   <details class="adv">
@@ -1468,17 +1446,19 @@
               {#if error}
                 <p class="error" role="alert">{error}</p>
               {/if}
-            </div>
-
-            <div class="drawer-foot">
-              <button type="submit" class="primary" disabled={generating || tool.outline.length === 0} data-testid="generate-bin">
-                {generating ? 'Generating…' : 'Generate bin'}
-              </button>
-              {#if tool.outline.length === 0}
-                <p class="muted small">Save an outline first.</p>
+              {#if retryBuild || retrySave}
+                <button
+                  type="button"
+                  class="ghost"
+                  onclick={() =>
+                    retryBuild && retryRequest
+                      ? void request(retryRequest.mode, retryRequest.save)
+                      : void saveNow()}
+                  disabled={generating}
+                  data-testid={retryBuild ? 'retry-bin' : 'retry-save'}
+                >{retryBuild ? 'Retry' : 'Retry save'}</button>
               {/if}
             </div>
-          </form>
         {/if}
       </aside>
 
@@ -1499,6 +1479,9 @@
               {#if !binResult.watertight}· not watertight{/if}
             </p>
             <a href={binResult.url} download="bin.stl" data-testid="download-stl">Download STL</a>
+          {/if}
+          {#if generating}
+            <span class="muted small" data-testid="bin-generating">Generating…</span>
           {/if}
         </div>
 
@@ -1524,7 +1507,15 @@
                   onholes={(id, next) => void saveHoles(next, id)}
                 />
               {:else}
-                <p class="muted placeholder">Generate a bin to lay out its pocket.</p>
+                <p class="muted placeholder">
+                  {#if tool.outline.length === 0}
+                    Save an outline first.
+                  {:else if placements.length === 0}
+                    Add a tool from the Board section to lay out its pocket.
+                  {:else if error}
+                    Check the error in the drawer to build the bin.
+                  {/if}
+                </p>
               {/if}
             </div>
             <BinPlanePill
@@ -1620,12 +1611,6 @@
   }
   .drawer-toggle:hover {
     color: var(--text);
-  }
-  .drawer-form {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0;
   }
   .drawer-body {
     display: flex;
@@ -1845,21 +1830,6 @@
     align-self: flex-start;
     font-size: var(--text-xs);
     padding: 0.3rem 0.6rem;
-  }
-  .drawer-foot {
-    border-top: 1px solid var(--line);
-    padding: var(--space-3) var(--space-4);
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
-  .drawer-foot button {
-    width: 100%;
-    font-size: var(--text-sm);
-  }
-  .primary:not(:disabled) {
-    border-color: var(--accent);
-    color: var(--accent);
   }
   .error {
     color: var(--danger);

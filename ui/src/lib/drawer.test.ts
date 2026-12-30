@@ -29,8 +29,8 @@ describe('dimensions summary', () => {
     expect(dimensionsSummary(4, { x: 2, y: 5 }, true, 0)).toBe('4 u · 2×5 · 84 × 210 mm');
   });
 
-  it('says the grid is not fitted yet', () => {
-    expect(dimensionsSummary(4, null, true)).toBe('4 u · grid fits on generate');
+  it('says the grid fits automatically before it is sized', () => {
+    expect(dimensionsSummary(4, null, true)).toBe('4 u · grid fits automatically');
   });
 
   it('says there is no tool', () => {
