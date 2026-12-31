@@ -189,13 +189,13 @@ pub fn label_solid(rings: &[Vec<Vec2>], depth: f64) -> Option<Manifold> {
 pub fn label_at(label: &Label, top_z: f64, outer_w: f64, outer_h: f64) -> Option<Manifold> {
     let rings = label_rings(label, outer_w, outer_h);
     let depth = label.depth_mm.clamp(0.0, 10.0);
-    let solid = label_solid(&rings, depth)?;
-    let z = match label.mode {
-        // raised: stand on the top face, sunk 0.01 mm in so the union is not coplanar
-        LabelMode::Raised => top_z - 0.01,
-        // engraved: cut down from just above the top face
-        LabelMode::Engraved => top_z - depth + 0.01,
+    // a 0.05 mm overlap keeps the faces off coplanar contact; the visible size is the depth
+    let overlap = 0.05;
+    let (z, height) = match label.mode {
+        LabelMode::Raised => (top_z - overlap, depth + overlap),
+        LabelMode::Engraved => (top_z - depth + overlap, depth + overlap),
     };
+    let solid = label_solid(&rings, height)?;
     Some(solid.translate(Vec3::new(0.0, 0.0, z)))
 }
 

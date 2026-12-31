@@ -766,12 +766,7 @@ be freed (its pin cleared).
 
 ### Requirement: A bin label is text raised on or engraved into the top face
 
-`BinSpec.labels` MUST carry text labels. Each `Label` names its text, anchor (`x_mm`, `y_mm`)
-in the layout frame, `rotation_deg`, `size_mm`, `depth_mm`, a `family` (`sans` = the bundled
-DejaVu Sans Bold, `serif` = DejaVu Serif Bold) and a `mode`. Glyphs MUST be outlined from the
-bundled face, flattened, wound so counters are holes, centred on the anchor, turned and
-extruded by `depth_mm`; `raised` unions it on the top face and `engraved` cuts it. An empty
-text adds nothing.
+`BinSpec.labels` MUST carry text labels: text, anchor (`x_mm`, `y_mm`), `rotation_deg`, `size_mm`, `depth_mm`, `family` (the bundled DejaVu Sans or Serif Bold) and `mode`. Glyphs MUST be outlined, flattened, wound with counters as holes, centred, turned and extruded by `depth_mm`: `raised` unions on the surface, `engraved` cuts it. The surface is the lip top with a stacking lip, else the wall top, or the tray floor inside the interior rect. Empty text adds nothing.
 
 #### Scenario: A label lays out as rings with an area
 
@@ -787,6 +782,16 @@ text adds nothing.
 
 - **WHEN** the same label is raised instead
 - **THEN** the bin gains its text area times 1 mm of volume
+
+#### Scenario: A lipped bin raises its label from the lip top
+
+- **WHEN** a raised label sits on the rim of a bin with a stacking lip
+- **THEN** it stands on the lip top, 4.4 mm above the wall top
+
+#### Scenario: A label inside the interior sits on the tray floor
+
+- **WHEN** a label's anchor is inside the interior rect of a lipped bin
+- **THEN** it engraves into the tray floor, not the lip
 
 #### Scenario: An empty label adds nothing
 
