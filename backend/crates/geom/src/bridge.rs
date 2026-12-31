@@ -175,6 +175,7 @@ pub fn pocket_for_tool(tool: &ToolPocket, grid_x: f64, grid_y: f64) -> Option<Po
             cross: Vec::new(),
             length: Vec::new(),
             width: Vec::new(),
+            fillet: 0.0,
         })
     });
 
@@ -289,6 +290,7 @@ pub fn placed_pocket(tool: &ToolPocket, centre: (f64, f64), rotation_deg: f64) -
             cross: Vec::new(),
             length: Vec::new(),
             width: Vec::new(),
+            fillet: 0.0,
         })
     });
 

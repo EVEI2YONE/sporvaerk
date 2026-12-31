@@ -94,7 +94,7 @@ pub fn pocket_section(
 }
 
 /// How finely the floor of a profiled pocket is meshed, mm.
-const FLOOR_MESH_MM: f64 = 2.0;
+const FLOOR_MESH_MM: f64 = 1.5;
 /// Where the outline's width across the axis is read, to scale the cross shape by.
 const WIDTH_SAMPLES: usize = 64;
 
@@ -109,6 +109,9 @@ pub struct Floor {
     cross: Vec<(f64, f64)>,
     /// Which points of `along` and `cross` are sharp turns.
     sharp: [Vec<bool>; 2],
+    /// The pocket's outline in the solid's frame, and the radius the floor turns up into it.
+    walls: Vec<Vec<[f64; 2]>>,
+    fillet: f64,
     /// (position along the axis, middle of the outline across it) and (position, its width).
     middle: Vec<(f64, f64)>,
     width: Vec<(f64, f64)>,
@@ -117,6 +120,37 @@ pub struct Floor {
 impl Floor {
     /// The cut depth under a point of the solid's frame.
     pub fn depth(&self, x: f64, y: f64) -> f64 {
+        let deep = self.section_depth(x, y);
+        // a quarter round from the floor up into the wall
+        let out = self.fillet - self.from_wall(x, y);
+        if out <= 0.0 {
+            return deep;
+        }
+        let rise = self.fillet - (self.fillet * self.fillet - out * out).max(0.0).sqrt();
+        (deep - rise).max(MIN_POCKET_DEPTH_MM.min(deep))
+    }
+
+    /// How far a point is from the nearest wall; past the radius when there is no rounding.
+    fn from_wall(&self, x: f64, y: f64) -> f64 {
+        let mut near = self.fillet;
+        for ring in &self.walls {
+            for (i, a) in ring.iter().enumerate() {
+                let b = ring[(i + 1) % ring.len()];
+                let (ex, ey) = (b[0] - a[0], b[1] - a[1]);
+                let long = ex * ex + ey * ey;
+                let t = if long > 0.0 {
+                    (((x - a[0]) * ex + (y - a[1]) * ey) / long).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                near = near.min((x - a[0] - t * ex).hypot(y - a[1] - t * ey));
+            }
+        }
+        near
+    }
+
+    /// The depth the two cross sections ask for, before the corner is rounded.
+    fn section_depth(&self, x: f64, y: f64) -> f64 {
         let (c, s) = self.axis;
         let (u, v) = (x * c + y * s, x * s - y * c);
         let deep = curve(&self.along, &self.sharp[0], u);
@@ -137,7 +171,7 @@ impl Floor {
         let deep = self.along.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
         let rise = self.cross.iter().map(|p| p.1).fold(0.0, f64::max);
         let wide = self.width.iter().map(|p| p.1).fold(0.0, f64::max);
-        (deep - rise * wide).max(MIN_POCKET_DEPTH_MM.min(deep))
+        (deep - rise * wide - self.fillet).max(MIN_POCKET_DEPTH_MM.min(deep))
     }
 }
 
@@ -274,7 +308,10 @@ pub fn profile_floor(
         sharp[1] = profile.width.iter().map(|k| k.sharp).collect();
         profile.width.iter().map(|k| (k.at, k.rise)).collect()
     };
-    if cross.is_empty() && along.iter().all(|p| (p.1 - ceiling).abs() < 1e-9) {
+    if profile.fillet <= 0.0
+        && cross.is_empty()
+        && along.iter().all(|p| (p.1 - ceiling).abs() < 1e-9)
+    {
         return None;
     }
 
@@ -305,6 +342,8 @@ pub fn profile_floor(
         along,
         cross,
         sharp,
+        walls: Vec::new(),
+        fillet: profile.fillet.max(0.0),
         middle: at.iter().copied().zip(near(&middles, mean)).collect(),
         width: at.iter().copied().zip(near(&low, mean)).collect(),
     })
@@ -323,17 +362,18 @@ pub fn pocket_cutter(
     let cs = pocket_section(p, outer_w, outer_h, &clip)?;
     let solids = cs.to_polygons();
 
-    if let Some(floor) = profile_floor(p, spec, max_depth, outer_w, outer_h) {
+    if let Some(mut floor) = profile_floor(p, spec, max_depth, outer_w, outer_h) {
+        floor.walls = solids
+            .iter()
+            .map(|ring| ring.iter().map(|v| [v.x, v.y]).collect())
+            .collect();
         // a 1 mm slab, meshed finely, then stretched from the floor up to the top face
         return Some(
             extrude(&solids, 1.0)
                 .refine_to_length(FLOOR_MESH_MM)
                 .warp(|v| {
-                    v.z = if v.z < 0.5 {
-                        wall_top_z - floor.depth(v.x, v.y)
-                    } else {
-                        wall_top_z
-                    };
+                    let floor_z = wall_top_z - floor.depth(v.x, v.y);
+                    v.z = floor_z + v.z * (wall_top_z - floor_z);
                 })
                 // the offset outline has points closer together than an STL can tell apart
                 .simplify(0.01),

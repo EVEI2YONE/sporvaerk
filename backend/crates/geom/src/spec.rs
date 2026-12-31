@@ -151,6 +151,9 @@ pub struct DepthProfile {
     pub length: Vec<sporvaerk_core::Knot>,
     #[serde(default)]
     pub width: Vec<sporvaerk_core::Knot>,
+    /// The radius the floor turns up into the walls with, mm; zero is a square corner.
+    #[serde(default)]
+    pub fillet: f64,
 }
 
 /// A pocket to cut: an outline (layout frame, mm from the bin's top-left), optional holes,

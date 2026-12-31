@@ -340,6 +340,9 @@ fn cut_stations(tool: &Tool) -> Vec<sporvaerk_core::ThicknessStation> {
         .collect()
 }
 
+/// The radius a shaped floor turns up into the pocket's walls with, mm.
+const FLOOR_FILLET_MM: f64 = 3.0;
+
 /// Give a placed tool's pocket the cross shape its photos showed.
 fn with_cross(mut pocket: Pocket, tool: Option<&Tool>) -> Pocket {
     let shape = tool.and_then(|t| t.profile_shape.as_ref());
@@ -347,6 +350,8 @@ fn with_cross(mut pocket: Pocket, tool: Option<&Tool>) -> Pocket {
         profile.cross = shape.cross.clone();
         profile.length = shape.length.clone();
         profile.width = shape.width.clone();
+        // a floor read from photos has no square corner to sit in
+        profile.fillet = FLOOR_FILLET_MM;
     }
     pocket
 }

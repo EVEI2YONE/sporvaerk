@@ -60,6 +60,8 @@ A profile may carry hand-tuned sections: `length` points (position 0–1, rise i
 smooth) replace the stations' floor, hanging from the deepest station, and `width` points (rise as
 a part of the width) replace the `cross` strips. A smooth point joins its neighbours in a curve and
 a sharp one is run into straight. With no stations at all the sections hang from the cut depth.
+A shaped floor read from photos or sections turns up into the pocket's walls with a 3 mm radius;
+the walls stay upright, so the tool still drops in from above.
 
 #### Scenario: A 20 mm → 8 mm tool slopes
 

@@ -561,6 +561,7 @@ mod tests {
             cross: Vec::new(),
             length: Vec::new(),
             width: Vec::new(),
+            fillet: 0.0,
         });
         let bin = build_bin(&spec, &[pocket]).unwrap();
         // depth(u) = (t_max + t(u)) / 2 runs 20 -> 14, mean 17 mm over a 40 x 20 outline
@@ -594,6 +595,7 @@ mod tests {
                     knot(1.0, 6.0, sharp),
                 ],
                 width: Vec::new(),
+                fillet: 0.0,
             });
             let spec = BinSpec {
                 grid_x: 2.0,
@@ -629,6 +631,7 @@ mod tests {
                 cross,
                 length: Vec::new(),
                 width: Vec::new(),
+                fillet: 0.0,
             });
             let bin = build_bin(&spec, &[pocket]).unwrap();
             assert!(bin.is_watertight());

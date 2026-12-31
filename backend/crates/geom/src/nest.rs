@@ -402,6 +402,7 @@ pub fn nest_placed_tools(tools: &[NestTool], padding: f64, inset: f64) -> Option
                 cross: Vec::new(),
                 length: Vec::new(),
                 width: Vec::new(),
+                fillet: 0.0,
             })
         });
         out[p.tool] = Some(NestResult {
