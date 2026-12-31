@@ -745,9 +745,6 @@ pub struct NestRequest {
     /// the wall keep-out (inset + clearance + padding) before it is cut.
     #[serde(default)]
     pub channels: Vec<sporvaerk_core::Cut>,
-    /// Text labels on the bin top face, raised or engraved.
-    #[serde(default)]
-    pub labels: Vec<sporvaerk_geom::spec::Label>,
 }
 
 /// One tool placed by hand: its pocket's bounding-box centre in the bin's layout frame
@@ -811,6 +808,9 @@ pub struct LayoutRequest {
     /// the wall keep-out before it is cut.
     #[serde(default)]
     pub channels: Vec<sporvaerk_core::Cut>,
+    /// Text labels on the bin's top face, raised or engraved.
+    #[serde(default)]
+    pub labels: Vec<sporvaerk_geom::spec::Label>,
     #[serde(default)]
     pub placements: Vec<Placement>,
 }
@@ -1088,7 +1088,6 @@ async fn nest_bin(
         cutout_chamfer: body.cutout_chamfer,
         margin_mm: body.margin_mm,
         channels,
-        labels: body.labels.clone(),
         ..BinSpec::default()
     };
     let bin = build_bin(&spec, &pockets).map_err(|e| ApiError::Internal(e.to_string()))?;
@@ -1418,6 +1417,7 @@ async fn layout_bin(
         cutout_chamfer: body.cutout_chamfer,
         margin_mm: body.margin_mm,
         channels,
+        labels: body.labels.clone(),
         ..BinSpec::default()
     };
     if q.wants_rings() {
@@ -3449,6 +3449,58 @@ mod tests {
             v["channels"][0]["pinned_to"].is_null(),
             "{}",
             v["channels"][0]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_layout_label_reaches_the_stl() {
+        let app = app();
+        let a = create_outlined(&app, "a", 40.0, 20.0).await;
+        fn vol_of(res: &axum::response::Response) -> f64 {
+            res.headers()
+                .get("x-sporvaerk-volume-mm3")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .parse()
+                .unwrap()
+        }
+        let body = |labels: serde_json::Value| {
+            serde_json::json!({
+                "grid_x": 2.0, "grid_y": 1.0, "stacking_lip": false,
+                "margin_mm": 5.0, "padding": 5.0,
+                "placements": [{"tool_id": a, "x_mm": 42.0, "y_mm": 21.0, "rotation_deg": 0.0}],
+                "labels": labels
+            })
+            .to_string()
+        };
+        let label = |mode: &str| {
+            serde_json::json!([{
+                "text": "AB", "x_mm": 42.0, "y_mm": 1.05, "rotation_deg": 0.0,
+                "size_mm": 1.4, "depth_mm": 1.0, "family": "sans", "mode": mode
+            }])
+        };
+        let post = |labels: serde_json::Value| {
+            let app = app.clone();
+            let body = body(labels);
+            async move {
+                app.oneshot(
+                    Request::post("/api/bins/layout")
+                        .header("content-type", "application/json")
+                        .body(Body::from(body))
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+            }
+        };
+        let plain = vol_of(&post(serde_json::json!([])).await);
+        let raised = vol_of(&post(label("raised")).await);
+        let engraved = vol_of(&post(label("engraved")).await);
+        assert!(raised > plain + 0.3, "raised {raised} vs plain {plain}");
+        assert!(
+            engraved < plain - 0.3,
+            "engraved {engraved} vs plain {plain}"
         );
     }
 

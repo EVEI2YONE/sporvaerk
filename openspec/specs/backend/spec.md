@@ -773,3 +773,8 @@ return them.
 
 - **WHEN** a layout is requested with labels
 - **THEN** the STL carries them raised or engraved
+
+#### Scenario: A layout label reaches the STL
+
+- **WHEN** a layout is requested with a raised label and again with an engraved one
+- **THEN** the raised answer's volume is larger and the engraved one's smaller than with no label
