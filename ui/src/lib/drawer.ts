@@ -73,14 +73,17 @@ export function dimensionsSummary(
   grid: Grid | null,
   hasTool: boolean,
   margin = 0,
+  /** Set when the grid measures inside the margin: the size is then the usable one. */
+  inset: number | null = null,
 ): string {
   if (!hasTool) return 'no tool';
   const h = Number.isFinite(heightUnits) ? `${mm(heightUnits)} u` : 'height ?';
   const m = Number.isFinite(margin) && margin > 0 ? `outer margin ${mm(margin)} mm · ` : '';
   if (!grid) return `${h} · ${m}grid fits automatically`;
-  const w = grid.x * GRID_PITCH_MM;
-  const d = grid.y * GRID_PITCH_MM;
-  return `${h} · ${m}${grid.x}×${grid.y} · ${mm(w)} × ${mm(d)} mm`;
+  const w = grid.x * GRID_PITCH_MM - 2 * (inset ?? 0);
+  const d = grid.y * GRID_PITCH_MM - 2 * (inset ?? 0);
+  const size = `${mm(w)} × ${mm(d)} mm`;
+  return `${h} · ${m}${grid.x}×${grid.y} · ${inset === null ? size : `usable ${size}`}`;
 }
 
 /** Cutout section summary: depth, clearance, the top chamfer and any tool margin. */

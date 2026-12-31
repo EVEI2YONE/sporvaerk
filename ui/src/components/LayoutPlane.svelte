@@ -28,6 +28,7 @@
     type AlignLine,
     planeViewBox,
     snapCutCentre,
+    snapShift,
     snapTurn,
     type Grid,
     type Interior,
@@ -49,7 +50,6 @@
     nudgeChannel,
     pocketAtPoint,
     nudgePlacement,
-    snapPlacement,
     snapAndClampChannel,
   } from '../lib/layoutState';
   import { forget, prune, rememberMove, rememberNudge, type Prev } from '../lib/reset';
@@ -151,9 +151,14 @@
 
   const { width, height } = $derived(gridMm(grid));
   const inner = $derived(interior ?? interiorBounds(grid, insetMm));
-  // The viewBox is the bin in millimetres plus a small margin so handles are reachable; the
-  // zoom shows part of that box (see `planeViewBox`).
-  const pad = 8;
+  // The viewBox is the bin in millimetres plus a small margin so handles and the grid's numbers
+  // are reachable; the zoom shows part of that box (see `planeViewBox`).
+  let planeW = $state(0);
+  let planeH = $state(0);
+  /** Screen pixels: the grid numbers' size, the room they take and the toolbar over the plane. */
+  const [TEXT_PX, ROOM_PX, BAR_PX] = [11, 40, 56];
+  const roomScale = $derived(Math.min((planeW - 2 * ROOM_PX) / width, (planeH - BAR_PX - 2 * ROOM_PX) / height));
+  const pad = $derived(roomScale > 0 ? Math.max(8, ROOM_PX / roomScale) : 8);
   const box = $derived({ x: -pad, y: -pad, w: width + pad * 2, h: height + pad * 2 });
   /** The plane's zoom: the wheel zooms about the cursor, a drag on the floor pans, the buttons
    *  step about the centre. The trace editor's ZoomState, in millimetres over the base box:
@@ -163,9 +168,22 @@
   let planeEl: HTMLDivElement | null = null;
   const viewBox = $derived(planeViewBox(zoom, box));
   const zoomPercent = $derived(Math.round(zoom.scale * 100));
+  /** The numbers' size in mm, so they read the same on screen at every zoom and bin size. */
+  const textMm = $derived(
+    TEXT_PX / (zoom.scale * (planeW > 0 ? Math.min(planeW / box.w, (planeH - BAR_PX) / box.h) : 4)),
+  );
+  /** The visible corner and far edge, which the numbers stay inside when zoomed. */
+  const inView = $derived.by(() => {
+    const [x, y, , h] = viewBox.split(' ').map(Number);
+    return { x, y, bottom: y + h };
+  });
+  /** Where the margin's two lines of text stand: above the bin, or at the view's top left. */
+  const marginFoot = $derived(Math.max(-textMm, inView.y + textMm * 2));
+  const marginLeft = $derived(Math.max(inner.minX + 1.5, inView.x + textMm * 3));
   // A new grid is a new bin: back to the fit view.
   $effect(() => {
-    void box;
+    void width;
+    void height;
     zoom = { ...IDENTITY };
   });
 
@@ -177,6 +195,23 @@
   }
   const vLines = $derived(bounded ? gridLines(inner.minX, inner.maxX) : gridLines(0, width));
   const hLines = $derived(bounded ? gridLines(inner.minY, inner.maxY) : gridLines(0, height));
+  /** The last cell of a span the pitch does not divide: from its line, and how long it is. */
+  function leftover(lines: number[]) {
+    const [from, to] = [lines.at(-2) ?? 0, lines.at(-1) ?? 0];
+    return to - from < GRID_PITCH_MM - 0.05 ? { from, size: to - from } : null;
+  }
+  const restX = $derived(leftover(vLines));
+  const restY = $derived(leftover(hLines));
+
+  /** What a drop is moved by to sit on the drawn grid and the margin's lines. */
+  function onGrid(points: Point[]) {
+    if (!points.length) return { dx: 0, dy: 0 };
+    const b = bounds(points);
+    return {
+      dx: snapShift(b.minX, b.maxX, [...vLines, inner.minX, inner.maxX], snapStep),
+      dy: snapShift(b.minY, b.maxY, [...hLines, inner.minY, inner.maxY], snapStep),
+    };
+  }
 
   let svg: SVGSVGElement | null = null;
   /** A pointer position in the plane's millimetres (the viewBox frame). */
@@ -691,7 +726,8 @@
     if (!released) return;
     // snap at the drop, then clamp: the clamp has the last word at the wall
     // an axis that lined up with another object keeps that over the grid step
-    const stepped = snapPlacement(released, snapStep);
+    const to = onGrid(bandAt(released));
+    const stepped = { ...released, x_mm: released.x_mm + to.dx, y_mm: released.y_mm + to.dy };
     for (const { axis } of lined) stepped[`${axis}_mm`] = released[`${axis}_mm`];
     const final = held(clampPlacement(stepped, grid, tools.get(d.toolId) ?? [], insetMm));
     // the clamp rounds to 0.01 mm: a plain click must not count as a move and rebuild
@@ -787,7 +823,11 @@
   }
 
   function positionHole(target: HoleTarget, cut: Cut, step: number): Cut {
-    return target.toolId === null ? snapAndClampChannel(cut, grid, insetMm, step) : snapCutCentre(cut, step);
+    // steps are counted from where the drawn grid starts
+    const [x, y] = [vLines[0], hLines[0]];
+    const at = snapCutCentre({ ...cut, x: cut.x - x, y: cut.y - y }, step);
+    const stepped = { ...cut, x: at.x + x, y: at.y + y };
+    return target.toolId === null ? snapAndClampChannel(stepped, grid, insetMm, 0) : stepped;
   }
 
   function moveHoleDrag(e: PointerEvent) {
@@ -1210,10 +1250,9 @@
       if (e.shiftKey) Math.abs(dx) >= Math.abs(dy) ? (dy = 0) : (dx = 0);
       const lockX = e.shiftKey && dx === 0;
       const lockY = e.shiftKey && dy === 0;
-      if (snapStep > 0) {
-        dx = Math.round(dx / snapStep) * snapStep;
-        dy = Math.round(dy / snapStep) * snapStep;
-      }
+      const to = onGrid(g.walls.map((p) => ({ x: p.x + dx, y: p.y + dy })));
+      if (!lockX) dx += to.dx;
+      if (!lockY) dy += to.dy;
       if (!e.altKey) {
         const moved = alignLines(g.points.map((p) => ({ x: p.x + dx, y: p.y + dy })));
         const snap = alignSnap(moved, alignTargets(selected), reach);
@@ -1288,7 +1327,13 @@
   }
 </script>
 
-<div class="plane" data-testid="layout-plane" bind:this={planeEl}>
+<div
+  class="plane"
+  data-testid="layout-plane"
+  bind:this={planeEl}
+  bind:clientWidth={planeW}
+  bind:clientHeight={planeH}
+>
   <div class="zoom" data-testid="plane-zoom">
     <button
       type="button"
@@ -1334,6 +1379,13 @@
   >
     <!-- the bin floor -->
     <rect x="0" y="0" width={width} height={height} class="floor" />
+    <!-- the part of a cell left over at the far edge -->
+    {#if restX}
+      <rect x={restX.from} y={hLines[0]} width={restX.size} height={(hLines.at(-1) ?? 0) - hLines[0]} class="leftover" />
+    {/if}
+    {#if restY}
+      <rect x={vLines[0]} y={restY.from} width={(vLines.at(-1) ?? 0) - vLines[0]} height={restY.size} class="leftover" />
+    {/if}
     <!-- the grid at its pitch -->
     {#each vLines as x (x)}
       <line x1={x} y1={hLines[0]} x2={x} y2={hLines.at(-1)} class="grid-line" />
@@ -1341,26 +1393,6 @@
     {#each hLines as y (y)}
       <line x1={vLines[0]} y1={y} x2={vLines.at(-1)} y2={y} class="grid-line" />
     {/each}
-    <!-- the running total in millimetres at each grid line, outside the bin -->
-    <g class="ruler" font-size={2.8 * Math.min(knob, 1)} data-testid="grid-mm">
-      {#each vLines as x (x)}
-        <text x={x} y={height + 3.5} text-anchor="middle" dominant-baseline="central">{+(x - vLines[0]).toFixed(1)}</text>
-      {/each}
-      {#each hLines as y (y)}
-        <text x={-1.2} y={y} text-anchor="end" dominant-baseline="central">{+(y - hLines[0]).toFixed(1)}</text>
-      {/each}
-      {#if bounded}
-        <!-- the margin is kept inside the edge: it takes from the size, it adds nothing to it -->
-        <path class="margin-span" d={`M 0 -1.8 H ${inner.minX} M 0 -3 v 2.4 M ${inner.minX} -3 v 2.4`} />
-        <g data-testid="margin-mm" dominant-baseline="central">
-          <!-- two short lines, so a one-cell bin still has room for them -->
-          <text x={inner.minX + 1.5} y={-5}>margin {+inner.minX.toFixed(1)} mm per side</text>
-          <text x={inner.minX + 1.5} y={-1.8}>
-            usable {+(inner.maxX - inner.minX).toFixed(1)} × {+(inner.maxY - inner.minY).toFixed(1)} mm
-          </text>
-        </g>
-      {/if}
-    </g>
     <!-- the interior keep-out the API's inset leaves: a pocket must stay inside it -->
     <rect
       x={inner.minX}
@@ -1564,6 +1596,33 @@
         <rect x="-2" y="-2" width="4" height="4" class="rot-bg" />
       </g>
     {/if}
+    <!-- the running total in millimetres at each grid line, outside the bin; zoomed in, they
+         stay at the edge of the view -->
+    <g class="ruler" font-size={textMm} stroke-width={textMm / 4} data-testid="grid-mm">
+      {#each vLines as x (x)}
+        <text x={x} y={Math.min(height + textMm, inView.bottom - textMm)} text-anchor="middle" dominant-baseline="central">{+(x - vLines[0]).toFixed(1)}</text>
+      {/each}
+      {#each hLines as y (y)}
+        <text x={Math.max(-textMm / 2, inView.x + textMm * 2.5)} y={y} text-anchor="end" dominant-baseline="central">{+(y - hLines[0]).toFixed(1)}</text>
+      {/each}
+      {#if restX}
+        <text x={restX.from + restX.size / 2} y={hLines[0] + textMm} text-anchor="middle" dominant-baseline="central">{+restX.size.toFixed(1)} mm</text>
+      {/if}
+      {#if restY}
+        <text x={vLines[0] + textMm / 2} y={restY.from + restY.size / 2} dominant-baseline="central">{+restY.size.toFixed(1)} mm</text>
+      {/if}
+      {#if bounded}
+        <!-- the margin is kept inside the edge: it takes from the size, it adds nothing to it -->
+        <path class="margin-span" d={`M 0 ${marginFoot - textMm * 0.6} H ${inner.minX} m ${-inner.minX} ${-textMm / 2} v ${textMm} M ${inner.minX} ${marginFoot - textMm * 1.1} v ${textMm}`} />
+        <g data-testid="margin-mm" dominant-baseline="central">
+          <!-- two short lines, so a one-cell bin still has room for them -->
+          <text x={marginLeft} y={marginFoot - textMm * 1.2}>margin {+inner.minX.toFixed(1)} mm per side</text>
+          <text x={marginLeft} y={marginFoot}>
+            usable {+(inner.maxX - inner.minX).toFixed(1)} × {+(inner.maxY - inner.minY).toFixed(1)} mm
+          </text>
+        </g>
+      {/if}
+    </g>
     {#if marquee}
       {@const area = bounds([marquee.from, marquee.to])}
       <rect
@@ -1655,10 +1714,20 @@
     stroke-width: 1;
     vector-effect: non-scaling-stroke;
   }
+  .leftover {
+    fill: var(--muted);
+    opacity: 0.12;
+    pointer-events: none;
+  }
   .ruler {
     fill: var(--muted);
+    stroke: var(--bg);
+    paint-order: stroke;
     pointer-events: none;
     user-select: none;
+  }
+  .ruler text {
+    font-variant-numeric: tabular-nums;
   }
   .margin-span {
     fill: none;

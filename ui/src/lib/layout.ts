@@ -371,6 +371,16 @@ export interface Interior {
   maxY: number;
 }
 
+/** The shift that puts a dropped box on the grid: an edge within half a step of a line lands
+ *  flush on it, else the near edge goes a whole number of steps from where the grid starts
+ *  (`lines[0]`). */
+export function snapShift(lo: number, hi: number, lines: number[], step: number): number {
+  if (!(step > 0)) return 0;
+  const near = lines.flatMap((l) => [l - lo, l - hi]).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
+  if (Math.abs(near) <= step / 2) return near;
+  return lines[0] + Math.round((lo - lines[0]) / step) * step - lo;
+}
+
 /** The interior a pocket must stay inside: the grid shrunk by `insetMm` on every side. */
 export function interiorBounds(grid: Grid, insetMm: number): Interior {
   const { width, height } = gridMm(grid);

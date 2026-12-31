@@ -1354,9 +1354,15 @@
   const clearanceMm = $derived(Number(clearance));
   /** The cutout depth slider: the API's 5 mm floor to the ceiling its last answer reported. */
   const depthRange = $derived(depthSlider(parseMaxDepth(binResult?.maxDepth ?? null)));
-  const gridSize = $derived(
-    grid ? `${grid.x * GRID_PITCH_MM} × ${grid.y * GRID_PITCH_MM} mm` : null,
-  );
+  /** What the margin takes from each side, as the plane draws it: the API's answer, else ours. */
+  const sideMm = $derived(interior?.minX ?? insetMm);
+  /** The grid's size as the chosen view states it: the whole bin, or what is usable inside. */
+  const gridSize = $derived.by(() => {
+    if (!grid) return null;
+    const cut = bounded ? 2 * sideMm : 0;
+    const size = [grid.x, grid.y].map((n) => +(n * GRID_PITCH_MM - cut).toFixed(1)).join(' × ');
+    return bounded ? `${size} mm usable inside the margin` : `${size} mm outside`;
+  });
 </script>
 
 {#snippet holeRows(list: Cut[], prefix: 'channel' | 'hole')}
@@ -1585,7 +1591,7 @@
                 <summary>
                   <span class="sec-name">Dimensions</span>
                   <span class="sec-val" data-testid="summary-dimensions">
-                    {dimensionsSummary(Number(heightUnits), grid, true, Number(margin))}
+                    {dimensionsSummary(Number(heightUnits), grid, true, Number(margin), bounded ? sideMm : null)}
                   </span>
                 </summary>
                 <div class="sec-body">
@@ -1608,7 +1614,7 @@
                       grid fits automatically
                     {/if}
                   </p>
-                  <div class="fields">
+                  <div class="fields size-fields">
                     <div class="field">
                       <label for="bin-size">Bin size</label>
                       <select
@@ -2413,6 +2419,14 @@
     flex-wrap: wrap;
     align-items: flex-end;
     gap: var(--space-3) var(--space-4);
+  }
+  /* the size's kind over its two cell counts, side by side */
+  .size-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .size-fields > :first-child {
+    grid-column: 1 / -1;
   }
   .btn-row {
     display: flex;
