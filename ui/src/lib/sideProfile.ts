@@ -88,6 +88,21 @@ export function defaultTop(ring: Point[]): number {
   return Math.max(...ys) - Math.min(...ys) >= Math.max(...xs) - Math.min(...xs) ? 0 : 3;
 }
 
+/** What Generate traces (looked at, scalable, no outline yet) and why it leaves others out. */
+export function generatable(s: ToolShots) {
+  const waiting = Object.keys(s.files).filter((v) => s.sheets?.[v] && !s.traces?.[v] && !s.reading?.[v]);
+  const ready = waiting.filter((v) => s.sheets![v].seen && hasScale(s.sheets![v]));
+  const unseen = waiting.filter((v) => !s.sheets![v].seen).length;
+  const unmeasured = waiting.length - ready.length - unseen;
+  const left = [unseen && `${unseen} not opened yet`, unmeasured && `${unmeasured} with no caliper length`]
+    .filter(Boolean)
+    .join(', ');
+  let why = '';
+  if (left) why = `${ready.length ? 'Skipping' : 'Nothing to generate yet:'} ${left}.`;
+  else if (!ready.length && !s.reading) why = 'Every photo has its outline. Regenerate redoes one.';
+  return { ready, why };
+}
+
 /** A ring as (along, across) pairs on the axis through its top, and its reach along it. `back`
  *  says the top is at the far end. */
 function lengthways(ring: Point[], top = defaultTop(ring)) {

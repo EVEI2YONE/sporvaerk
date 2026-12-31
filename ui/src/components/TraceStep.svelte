@@ -78,6 +78,7 @@
     defaultTop,
     flippedAcross,
     flippedDown,
+    generatable,
     NO_TURN,
     rotated,
     hasScale,
@@ -224,6 +225,9 @@
     const { width, height } = uploaded.trace;
     return { url: photoUrl, width, height, corners, mode, start: refStart, end: refEnd };
   });
+
+  let photos = $state<ReturnType<typeof ToolPhotos>>();
+  const sideRun = $derived(generatable(shots));
 
   /** How the viewed photo is shown: turned a quarter or three, its sides trade places. */
   const turn = $derived(shots.turns?.[viewing] ?? NO_TURN);
@@ -1613,6 +1617,17 @@
       </div>
 
       <div class="controls">
+        <!-- first and pinned, so it is in reach wherever the settings are scrolled to -->
+        {#if sideUrls.length > 0}
+          <div class="generate-bar">
+            <button type="button" class="primary" disabled={sideRun.ready.length === 0} onclick={() => photos?.trace(sideRun.ready)} data-testid="generate-sides">
+              Generate outlines{sideRun.ready.length ? ` (${sideRun.ready.length})` : ''}
+            </button>
+            {#if sideRun.why}
+              <p class="muted small" data-testid="generate-why">{sideRun.why}</p>
+            {/if}
+          </div>
+        {/if}
         {#if sheet}
           <details class="sec" open data-testid="sec-side-scale">
             <summary>
@@ -1636,7 +1651,7 @@
                   <input id="side-length" value={sheet.mm} inputmode="decimal" placeholder="e.g. 150" oninput={(e) => onsheetedit({ mm: e.currentTarget.value })} data-testid="side-length" />
                   <p class="muted small">Drag the two handles onto the ends of the part you measured with a caliper.</p>
                 {/if}
-                <p class="muted small">Then press Generate outlines under Photos; the points are used as shown.</p>
+                <p class="muted small">Then press Generate outlines above; the points are used as shown.</p>
               {/if}
             </div>
           </details>
@@ -1851,7 +1866,7 @@
         <details class="sec" open data-testid="sec-photos">
           <summary><span class="sec-name">Photos (additional sides)</span></summary>
           <div class="sec-body">
-            <ToolPhotos {shots} outline={frontPoints} {model} {onshots} onshow={show} />
+            <ToolPhotos bind:this={photos} {shots} outline={frontPoints} {model} {onshots} onshow={show} />
           </div>
         </details>
 
@@ -2305,6 +2320,18 @@
     display: flex;
     flex-direction: column;
     gap: 0.4rem;
+  }
+  .generate-bar {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    display: grid;
+    gap: 0.2rem;
+    padding-bottom: 0.4rem;
+    background: var(--panel);
+  }
+  .generate-bar p {
+    margin: 0;
   }
   .sec {
     border-top: 1px solid var(--line);

@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import { setTraceReference, setTraceSheet, tracePhoto, uploadTrace, type Point } from '../lib/api';
-  import { hasScale, shotState, sideDepth, type Sheet, type ToolShots } from '../lib/sideProfile';
+  import { shotState, sideDepth, type Sheet, type ToolShots } from '../lib/sideProfile';
   import { cornersFromPairs, cornersToPairs, insetQuad, largestOutline, orderCorners } from '../lib/trace';
 
   /** The extra photos of a tool being traced. They are held until the tool is saved. Each is
@@ -34,21 +34,6 @@
     { view: 'bottom', name: 'Bottom', hint: 'Kept for reference.' },
   ];
 
-  const waiting = $derived(
-    Object.keys(shots.files).filter((v) => shots.sheets?.[v] && !shots.traces?.[v] && !shots.reading?.[v]),
-  );
-  /** What Generate traces: looked at, scalable and with no outline yet. */
-  const ready = $derived(waiting.filter((v) => shots.sheets![v].seen && hasScale(shots.sheets![v])));
-  const why = $derived.by(() => {
-    const unseen = waiting.filter((v) => !shots.sheets![v].seen).length;
-    const unmeasured = waiting.length - ready.length - unseen;
-    const left = [unseen && `${unseen} not opened yet`, unmeasured && `${unmeasured} with no caliper length`]
-      .filter(Boolean)
-      .join(', ');
-    if (left) return `${ready.length ? 'Skipping' : 'Nothing to generate yet:'} ${left}.`;
-    if (ready.length || shots.reading) return '';
-    return 'Every photo has its outline. Regenerate redoes one.';
-  });
 
   const urls = $derived(
     Object.fromEntries(Object.entries(shots.files).map(([v, f]) => [v, URL.createObjectURL(f)])),
@@ -160,7 +145,7 @@
 
   /** Traces run one at a time, in the order asked, while other photos are worked on. */
   let queue = Promise.resolve();
-  function trace(views: string[]) {
+  export function trace(views: string[]) {
     for (const view of views) {
       const file = shots.files[view];
       if (step(view, file, 'Queued')) queue = queue.then(() => traceShot(view, file));
@@ -262,15 +247,6 @@
     {/each}
   </div>
 </details>
-
-{#if Object.keys(shots.files).length > 0}
-  <button type="button" disabled={ready.length === 0} onclick={() => trace(ready)} data-testid="generate-sides">
-    Generate outlines{ready.length ? ` (${ready.length})` : ''}
-  </button>
-  {#if why}
-    <p class="note" data-testid="generate-why">{why}</p>
-  {/if}
-{/if}
 
 <style>
   .error {
