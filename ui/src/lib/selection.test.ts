@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Cut } from './api';
+import { cutInToolFrame, cutOnPlane, placedPoints, placementFrame } from './layout';
 import { regroup, toggleKey, transformItems, withGroups, type PlaneItems } from './selection';
 
 const hole: Cut = { x: 30, y: 20, radius: 5, shape: 'circle', rotation: 0 };
@@ -31,5 +32,23 @@ describe('transformItems', () => {
     expect(out.channels[0]).toBe(items.channels[0]);
     expect(out.channels[1].x).toBeCloseTo(0, 6);
     expect(out.channels[1].radius).toBe(10);
+  });
+});
+
+describe('a resized placement', () => {
+  const outline = [
+    { x: 0, y: 0 },
+    { x: 10, y: 0 },
+    { x: 10, y: 4 },
+    { x: 0, y: 4 },
+  ];
+  const p = { tool_id: 1, x_mm: 50, y_mm: 50, rotation_deg: 0, scale: 2 };
+
+  it('grows about its centre, finger holes with it, and maps a hole back', () => {
+    expect(placedPoints(outline, p)[0]).toEqual({ x: 40, y: 46 });
+    const frame = placementFrame(outline, p);
+    const on = cutOnPlane({ ...hole, x: 5, y: 2 }, frame);
+    expect([on.x, on.y, on.radius]).toEqual([50, 50, 10]);
+    expect(cutInToolFrame(on, frame).radius).toBe(5);
   });
 });

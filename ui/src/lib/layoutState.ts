@@ -68,7 +68,7 @@ export function addPlacement(
   let right = -Infinity;
   let cy = 0;
   for (const p of list) {
-    const half = halfExtent(outlines.get(p.tool_id) ?? [], p.rotation_deg);
+    const half = halfExtent(outlines.get(p.tool_id) ?? [], p.rotation_deg, p.scale);
     right = Math.max(right, p.x_mm + half.x);
     cy += p.y_mm;
   }
@@ -188,7 +188,9 @@ export function samePlacements(a: Placement[], b: Placement[]): boolean {
       p.tool_id === q.tool_id &&
       Math.abs(p.x_mm - q.x_mm) <= eps &&
       Math.abs(p.y_mm - q.y_mm) <= eps &&
-      p.rotation_deg === q.rotation_deg
+      p.rotation_deg === q.rotation_deg &&
+      (p.scale ?? 1) === (q.scale ?? 1) &&
+      (p.group ?? null) === (q.group ?? null)
     );
   });
 }
@@ -227,7 +229,9 @@ function sameChannels(a: Cut[], b: Cut[]): boolean {
       (c.depth_override ?? null) === (d.depth_override ?? null) &&
       (c.width ?? null) === (d.width ?? null) &&
       (c.height ?? null) === (d.height ?? null) &&
-      (c.pinned_to ?? null) === (d.pinned_to ?? null)
+      (c.pinned_to ?? null) === (d.pinned_to ?? null) &&
+      (c.group ?? null) === (d.group ?? null) &&
+      (c.corner_radius ?? null) === (d.corner_radius ?? null)
     );
   });
 }

@@ -2,7 +2,7 @@
 // and how a move, turn or resize of the pick changes them. No DOM here, so vitest settles it.
 
 import type { Cut, Label, Placement, Point } from './api';
-import { normaliseDegrees } from './layout';
+import { normaliseDegrees, scaleCut } from './layout';
 
 /** Everything on the plane that can be selected. */
 export interface PlaneItems {
@@ -89,7 +89,6 @@ export function transformItems(
     x: centre.x + ((x - centre.x) * cos - (y - centre.y) * sin) * scale + dx,
     y: centre.y + ((x - centre.x) * sin + (y - centre.y) * cos) * scale + dy,
   });
-  const size = (v: number | null | undefined) => (v == null ? v : v * scale);
   const moved = (x_mm: number, y_mm: number) => {
     const p = at(x_mm, y_mm);
     return { x_mm: p.x, y_mm: p.y };
@@ -105,13 +104,9 @@ export function transformItems(
       ...(scale === 1 ? {} : { scale: (p.scale ?? 1) * scale }),
     }),
     channel: (c) => ({
-      ...c,
+      ...scaleCut(c, scale),
       ...at(c.x, c.y),
       rotation: normaliseDegrees(c.rotation + deg),
-      radius: c.radius * scale,
-      width: size(c.width),
-      height: size(c.height),
-      corner_radius: size(c.corner_radius),
     }),
     label: (l) => ({
       ...l,
