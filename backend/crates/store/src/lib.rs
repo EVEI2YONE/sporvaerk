@@ -3,7 +3,7 @@
 //! The store knows storage, not rules: it writes the rows it is handed and reads them back.
 //! Domain rules live in `sporvaerk-core`.
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sporvaerk_core::{Cut, Point};
 
@@ -300,6 +300,15 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE bins ADD COLUMN labels TEXT;
     ",
+    // 16 -> 17: photos of a tool by view; they go when the tool is purged.
+    "
+    CREATE TABLE tool_photos (
+        tool_id INTEGER NOT NULL REFERENCES tools(id) ON DELETE CASCADE,
+        view TEXT NOT NULL,
+        photo BLOB NOT NULL,
+        PRIMARY KEY (tool_id, view)
+    );
+    ",
 ];
 
 /// The outer margin a row stored before the column reads, mm: the core default.
@@ -419,6 +428,49 @@ impl Store {
         if n == 0 {
             return Err(StoreError::NotFound(tool_id));
         }
+        Ok(())
+    }
+
+    /// Keep a photo of a tool from one side, replacing the one it had.
+    pub fn set_tool_photo(
+        &mut self,
+        tool_id: i64,
+        view: &str,
+        photo: &[u8],
+    ) -> Result<(), StoreError> {
+        self.get_tool(tool_id)?;
+        self.conn.execute(
+            "INSERT OR REPLACE INTO tool_photos (tool_id, view, photo) VALUES (?1, ?2, ?3)",
+            rusqlite::params![tool_id, view, photo],
+        )?;
+        Ok(())
+    }
+
+    /// The views a tool has a photo for.
+    pub fn tool_photo_views(&self, tool_id: i64) -> Result<Vec<String>, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT view FROM tool_photos WHERE tool_id = ?1 ORDER BY view")?;
+        let rows = stmt.query_map([tool_id], |row| row.get(0))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    pub fn tool_photo(&self, tool_id: i64, view: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT photo FROM tool_photos WHERE tool_id = ?1 AND view = ?2",
+                rusqlite::params![tool_id, view],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn delete_tool_photo(&mut self, tool_id: i64, view: &str) -> Result<(), StoreError> {
+        self.conn.execute(
+            "DELETE FROM tool_photos WHERE tool_id = ?1 AND view = ?2",
+            rusqlite::params![tool_id, view],
+        )?;
         Ok(())
     }
 

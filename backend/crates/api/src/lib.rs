@@ -25,6 +25,7 @@ pub mod foam;
 pub mod foam_api;
 #[cfg(test)]
 mod foam_tests;
+mod photos;
 pub mod trace_api;
 pub mod tray;
 pub mod tray2foam;
@@ -1724,6 +1725,14 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/tools/{id}/finger-holes", post(set_finger_holes))
         .route("/api/tools/{id}/turn", post(turn_tool))
         .route("/api/tools/{id}/straighten", post(straighten_tool))
+        .route("/api/tools/{id}/photos", get(photos::list))
+        .route(
+            "/api/tools/{id}/photos/{view}",
+            get(photos::get_one)
+                .put(photos::put_one)
+                .delete(photos::delete_one)
+                .layer(photos::photo_limit()),
+        )
         .route("/api/bins/generate", post(generate_bin))
         .route("/api/tools/{id}/bin", post(bin_for_tool))
         .route("/api/bins/nest", post(nest_bin))
@@ -1742,7 +1751,10 @@ pub fn api_router(state: AppState) -> Router {
             "/api/bins/{id}",
             get(get_bin).put(replace_bin).delete(delete_bin),
         )
-        .route("/api/traces", post(trace_api::create_trace))
+        .route(
+            "/api/traces",
+            post(trace_api::create_trace).layer(photos::photo_limit()),
+        )
         .route(
             "/api/traces/{id}",
             get(trace_api::get_trace).delete(trace_api::delete_trace),
