@@ -1519,12 +1519,12 @@ remove handles.
 
 ### Requirement: A pill at the top of the 2D plane holds its tools
 
-The 2D pane MUST show a centred toolbar with Select (V, pressed), Finger hole (C), Snap (G, Off, 1 mm and 5 mm), Recenter and Keyboard shortcuts (?). Finger hole MUST open a shape picker with the bin centre as its placement point. The pill MUST use generic parts that take no bin state. The Board group MUST omit snap and placement controls.
+The 2D pane MUST show a centred toolbar with Finger hole (C), Snap (G, Off, 1 mm and 5 mm), Recenter and Keyboard shortcuts (?). Finger hole MUST open a shape picker with the bin centre as its placement point. Selecting is the plane's normal state: pressing Finger hole again, Esc or V MUST close the picker. The pill MUST use generic parts that take no bin state. The Board group MUST omit snap and placement controls.
 
 #### Scenario: The pill sits centred over the plane
 
 - **WHEN** the bin view opens
-- **THEN** a toolbar labelled `Layout plane` is centred at the top of the 2D pane, Select is pressed, and the drawer's Board group has no `snap-step` select and no finger-hole placement button
+- **THEN** a toolbar labelled `Layout plane` is centred at the top of the 2D pane, and the drawer's Board group has no `snap-step` select and no finger-hole placement button
 
 #### Scenario: Channel adds a scoop and is disabled without a grid
 
@@ -1539,8 +1539,8 @@ The 2D pane MUST show a centred toolbar with Select (V, pressed), Finger hole (C
 
 #### Scenario: The plane keys act
 
-- **WHEN** focus is not in a field and the user presses C, G or ?
-- **THEN** C opens the finger-hole shape picker, G toggles snap and ? opens the shortcut list
+- **WHEN** focus is not in a field and the user presses C, G, V or ?
+- **THEN** C opens the finger-hole shape picker, G toggles snap, V closes the picker and ? opens the shortcut list
 
 #### Scenario: The key list names every plane key
 

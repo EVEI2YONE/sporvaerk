@@ -6,8 +6,7 @@
   import PillButton from './PillButton.svelte';
   import PillField from './PillField.svelte';
 
-  /** The pill at the top of the 2D plane: the plane's own tools — Select (the plane's one
-   *  mode), Finger hole, Snap, Collisions, Recenter and the keyboard list. */
+  /** The pill at the top of the 2D plane: the plane's own tools — Finger hole, Snap, Collisions, Recenter and the keyboard list. */
   let {
     snapStep = $bindable(),
     helpOpen = false,
@@ -36,15 +35,6 @@
 </script>
 
 <Pill label="Layout plane" testid="plane-pill">
-  <PillButton
-    label="Select"
-    icon="cursor"
-    chord={['V']}
-    pressed={true}
-    testid="pill-select"
-    title="Select and move placed tools and finger holes (V)"
-    onclick={() => {}}
-  />
   <PillButton
     label="Finger hole"
     icon="channel"

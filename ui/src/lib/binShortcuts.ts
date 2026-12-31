@@ -26,7 +26,7 @@ export const BIN_SHORTCUTS: BinShortcutRow[] = [
     id: 'select',
     chords: [['V']],
     label: 'Select',
-    description: 'Drag an item (Alt: no snapping); Shift+click or Shift+drag picks several, Esc clears',
+    description: 'Drag an item (Alt: no snapping); Shift picks several; Esc clears; V closes the hole picker',
   },
   {
     id: 'selectAll',

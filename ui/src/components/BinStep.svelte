@@ -871,7 +871,7 @@
     return () => window.removeEventListener('keydown', onkey);
   });
 
-  // The plane's keys: V (select), C (finger hole), G (snap), R, Del and ? (the key list). A text field
+  // The plane's keys: V (back to selecting), C (finger hole), G (snap), R, Del and ? (the key list). A text field
   // keeps its letters; Ctrl+Z and friends are the board history's.
   $effect(() => {
     const onkey = (event: KeyboardEvent) => {
@@ -896,8 +896,7 @@
         plane?.select('all');
       } else if (hit === 'group' || hit === 'ungroup' || hit === 'reset' || hit === 'remove') {
         plane?.select(hit);
-      }
-      // 'select' is the plane's only mode: V keeps it.
+      } else if (hit === 'select') addMenu = null; // selecting is the plane's normal state
     };
     window.addEventListener('keydown', onkey);
     return () => window.removeEventListener('keydown', onkey);
