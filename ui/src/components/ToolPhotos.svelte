@@ -162,7 +162,7 @@
     position: relative;
     display: grid;
     place-items: center;
-    height: 5.5rem;
+    height: 9rem;
     overflow: hidden;
     border: 1px solid var(--line-2);
     border-radius: var(--radius);
@@ -179,7 +179,7 @@
   img {
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
   }
   .plus {
     color: var(--muted);
