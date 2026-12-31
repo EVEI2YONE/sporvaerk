@@ -1426,7 +1426,9 @@
                           <ToolThumb points={row.tool.outline} strokePx={1.1} />
                         </span>
                         <span class="tool-name">{row.tool.name}</span>
-                        <span class="tool-meta">{row.tool.thickness_mm === null ? '—' : `${row.tool.thickness_mm} mm`}</span>
+                        {#if row.tool.thickness_mm !== null}
+                          <span class="tool-meta">{row.tool.thickness_mm} mm</span>
+                        {/if}
                       </button>
                       <div class="tool-count" data-testid="tool-count-{row.tool.id}">
                         <button
