@@ -6,6 +6,8 @@
     listBins,
     emptyTrash,
     generateBinForTool,
+    putToolPhoto,
+    setThicknessProfile,
     listTools,
     listTrashed,
     maskPreviewUrl,
@@ -35,6 +37,7 @@
   import { largestOutline } from './lib/trace';
   import { outlineBox } from './lib/outline';
   import { nextToolName } from './lib/home';
+  import { profileFromSide, type ToolShots } from './lib/sideProfile';
   import HomeStep from './components/HomeStep.svelte';
   import TraceStep from './components/TraceStep.svelte';
   import BinStep from './components/BinStep.svelte';
@@ -74,6 +77,7 @@
   let uploaded = $state<Uploaded | null>(null);
   let session = $state<TraceSession | null>(null);
   let photoUrl = $state<string | null>(null);
+  let shots = $state.raw<ToolShots>({ files: {} });
   let correctedRev = $state(0);
   let maskRev = $state(0);
   let traced = $state<Traced | null>(null);
@@ -277,6 +281,7 @@
       if (photoUrl) URL.revokeObjectURL(photoUrl);
       const res = await uploadTrace(file);
       uploaded = res;
+      shots = { files: {} };
       session = res.trace;
       photoUrl = URL.createObjectURL(file);
       correctedRev += 1;
@@ -410,6 +415,23 @@
     }
   }
 
+  /** The extra photos go with the new tool, and a side photo sets its depth before the bin is
+   *  built. A failure here keeps the tool. */
+  async function saveShots(tool: Tool, outline: Point[]) {
+    try {
+      if (shots.side) {
+        const p = profileFromSide(shots.side, outline, shots.flip);
+        const step = tool.profile_step_mm ?? 0.1;
+        upsert((await setThicknessProfile(tool.id, p.stations, step, p.axisDeg)).tool);
+      }
+      for (const [view, file] of Object.entries(shots.files)) {
+        await putToolPhoto(tool.id, view, file);
+      }
+    } catch (e) {
+      libraryError = `The extra photos were not all saved: ${e instanceof Error ? e.message : e}`;
+    }
+  }
+
   /** The workbench's one primary button: store the traced ring as a tool, build its bin and
    *  open the bin view on the result. A name and a thickness are optional; no create step. */
   async function generateFromTrace(name: string, thicknessMm: number | null) {
@@ -426,6 +448,7 @@
       const tool = await createTool(name || nextToolName(tools), thicknessMm, outline.points, false);
       upsert(tool);
       selectedId = tool.id;
+      await saveShots(tool, outline.points);
       // Build the bin with the backend's defaults straight away, so the 3D view is the first
       // thing the step shows and saves without further input.
       try {
@@ -540,6 +563,8 @@
           onsmooth={onsmooth}
           onsymmetry={onsymmetry}
           {onoutline}
+          {shots}
+          onshots={(change) => (shots = change(shots))}
           oncontinue={generateFromTrace}
         />
       {:else}

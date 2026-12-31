@@ -5,6 +5,16 @@ import type { Point, Station } from './api';
 
 export const SIDE_STATIONS = 8;
 
+/** Extra photos of the tool being traced, by view, held until the tool is saved. */
+export type ToolShots = {
+  files: Record<string, File>;
+  /** The traced outline of the side photo in `sideView`: it sets the depth. */
+  side?: Point[];
+  sideView?: string;
+  flip?: boolean;
+  reading?: boolean;
+};
+
 /** A ring as (along, across) pairs on its longer side, and its reach along it. */
 function lengthways(ring: Point[]) {
   const xs = ring.map((p) => p.x);

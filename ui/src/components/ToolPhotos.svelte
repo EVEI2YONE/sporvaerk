@@ -1,28 +1,22 @@
 <script lang="ts">
-  import {
-    deleteToolPhoto,
-    listToolPhotos,
-    putToolPhoto,
-    setThicknessProfile,
-    setTraceSheet,
-    toolPhotoUrl,
-    tracePhoto,
-    uploadTrace,
-    type Point,
-    type Tool,
-  } from '../lib/api';
-  import { profileFromSide } from '../lib/sideProfile';
+  import { setTraceSheet, tracePhoto, uploadTrace, type Point } from '../lib/api';
+  import { profileFromSide, type ToolShots } from '../lib/sideProfile';
   import { largestOutline } from '../lib/trace';
-  import ToolThumb from './ToolThumb.svelte';
 
-  /** A tool's photos by side. The outline (front) shapes the pocket and a side photo sets its
-   *  depth along the length; the other angles are only kept with the tool. */
-  let { tool, onsaved }: { tool: Tool; onsaved: (tool: Tool) => void } = $props();
+  /** The extra photos of a tool being traced. They are held until the tool is saved; a side
+   *  photo sets its depth along the length, and the other angles are only kept with it. */
+  let {
+    shots,
+    outline,
+    onshots,
+  }: {
+    shots: ToolShots;
+    /** The traced outline, empty until there is one. */
+    outline: Point[];
+    onshots: (change: (s: ToolShots) => ToolShots) => void;
+  } = $props();
 
-  const MAIN = [
-    { view: 'front', name: 'Front', hint: 'From above. Your outline is the shape.' },
-    { view: 'left', name: 'Side', hint: 'Lying on its side. Sets the depth.' },
-  ];
+  const SIDE = { view: 'left', name: 'Side', hint: 'Lying on its side. Sets the depth.' };
   const MORE = [
     { view: 'right', name: 'Right side', hint: 'Also sets the depth.' },
     { view: 'back', name: 'Back', hint: 'Kept for reference.' },
@@ -30,103 +24,74 @@
     { view: 'bottom', name: 'Bottom end', hint: 'Kept for reference.' },
   ];
 
-  let saved = $state<string[]>([]);
-  /** A new upload under the same address must be fetched again. */
-  let version = $state(0);
-  let working = $state<string | null>(null);
   let note = $state('');
-  /** The last side outline traced here, so its ends can be swapped. */
-  let side = $state<Point[] | null>(null);
-  let flipped = $state(false);
 
+  const urls = $derived(
+    Object.fromEntries(Object.entries(shots.files).map(([v, f]) => [v, URL.createObjectURL(f)])),
+  );
   $effect(() => {
-    listToolPhotos(tool.id).then(
-      (views) => (saved = views),
-      (e) => (note = message(e)),
-    );
+    const made = Object.values(urls);
+    return () => made.forEach((url) => URL.revokeObjectURL(url));
   });
 
-  function message(e: unknown): string {
-    return e instanceof Error ? e.message : String(e);
-  }
-
-  async function run(view: string, task: () => Promise<void>) {
-    if (working) return;
-    working = view;
-    note = '';
-    try {
-      await task();
-    } catch (e) {
-      note = message(e);
-    } finally {
-      working = null;
-    }
-  }
+  const depth = $derived.by(() => {
+    if (!shots.side) return '';
+    if (outline.length < 3) return 'Side photo read. It sets the depth when the bin is made.';
+    const p = profileFromSide(shots.side, outline, shots.flip);
+    const thick = p.stations.map((s) => s.thickness_mm);
+    const text = `The side photo gives ${Math.min(...thick)} to ${Math.max(...thick)} mm of depth.`;
+    if (Math.abs(p.sideLength - p.toolLength) <= p.toolLength * 0.1) return text;
+    return `${text} It measures ${Math.round(p.sideLength)} mm long and the outline ${Math.round(p.toolLength)} mm, so check it.`;
+  });
 
   function add(view: string, input: HTMLInputElement) {
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    void run(view, async () => {
-      await putToolPhoto(tool.id, view, file);
-      saved = [...saved.filter((v) => v !== view), view];
-      version += 1;
-      if (view === 'left' || view === 'right') await readDepth(file);
-    });
+    note = '';
+    const sets = view === 'left' || view === 'right';
+    onshots((s) => ({
+      ...s,
+      files: { ...s.files, [view]: file },
+      ...(sets ? { side: undefined, sideView: view, reading: true } : {}),
+    }));
+    if (sets) void readSide(view, file);
   }
 
   function remove(view: string) {
-    void run(view, async () => {
-      await deleteToolPhoto(tool.id, view);
-      saved = saved.filter((v) => v !== view);
+    note = '';
+    onshots((s) => {
+      const files = { ...s.files };
+      delete files[view];
+      return view === s.sideView ? { files } : { ...s, files };
     });
   }
 
-  /** Trace the side photo on its sheet, as a front photo is traced, and take the depth. */
-  async function readDepth(file: File) {
-    const up = await uploadTrace(file);
-    const corners = up.trace.corners;
-    if (!corners) {
-      throw new Error('Photo kept, depth unchanged: no sheet found. Show all four corners.');
+  /** Trace the side photo on its sheet, as the front photo is traced. */
+  async function readSide(view: string, file: File) {
+    let side: Point[] | undefined;
+    try {
+      const up = await uploadTrace(file);
+      const corners = up.trace.corners;
+      if (!corners) throw new Error('No sheet found in the side photo. Show all four corners.');
+      await setTraceSheet(up.trace.id, corners, up.paper ?? 'a4');
+      const { outlines } = await tracePhoto(up.trace.id);
+      const i = largestOutline(outlines);
+      if (i === null) throw new Error('No tool found in the side photo.');
+      side = outlines[i].points;
+    } catch (e) {
+      note = e instanceof Error ? e.message : String(e);
     }
-    await setTraceSheet(up.trace.id, corners, up.paper ?? 'a4');
-    const { outlines } = await tracePhoto(up.trace.id);
-    const i = largestOutline(outlines);
-    if (i === null) throw new Error('Photo kept, depth unchanged: no tool found on the sheet.');
-    side = outlines[i].points;
-    flipped = false;
-    await applyDepth(side, false);
-  }
-
-  async function applyDepth(points: Point[], flip: boolean) {
-    const p = profileFromSide(points, tool.outline, flip);
-    const step = tool.profile_step_mm ?? 0.1;
-    const res = await setThicknessProfile(tool.id, p.stations, step, p.axisDeg);
-    onsaved(res.tool);
-    const thick = p.stations.map((s) => s.thickness_mm);
-    note = `Depth set from the side photo, ${Math.min(...thick)} to ${Math.max(...thick)} mm thick.`;
-    if (Math.abs(p.sideLength - p.toolLength) > p.toolLength * 0.1) {
-      note += ` It measures ${Math.round(p.sideLength)} mm long and the outline ${Math.round(p.toolLength)} mm, so check it.`;
-    }
-  }
-
-  function flip() {
-    const points = side;
-    if (!points) return;
-    void run('left', async () => {
-      await applyDepth(points, !flipped);
-      flipped = !flipped;
-    });
+    // a photo removed or replaced since no longer counts
+    onshots((s) => (s.files[view] === file ? { ...s, side, flip: false, reading: false } : s));
   }
 </script>
 
 {#snippet card(slot: { view: string; name: string; hint: string })}
   <figure data-testid={`photo-${slot.view}`}>
-    <label class={{ frame: true, empty: !saved.includes(slot.view) }}>
-      {#if saved.includes(slot.view)}
-        <img src={`${toolPhotoUrl(tool.id, slot.view)}?v=${version}`} alt={`${slot.name} of ${tool.name}`} />
-      {:else if slot.view === 'front'}
-        <ToolThumb points={tool.outline} strokePx={1.1} />
+    <label class={{ frame: true, empty: !urls[slot.view] }}>
+      {#if urls[slot.view]}
+        <img src={urls[slot.view]} alt={`${slot.name} of the tool`} />
       {:else}
         <span class="plus" aria-hidden="true">+</span>
       {/if}
@@ -134,30 +99,41 @@
         type="file"
         accept="image/*"
         aria-label={`Upload the ${slot.name} photo`}
-        disabled={working !== null}
+        disabled={shots.reading}
         onchange={(e) => add(slot.view, e.currentTarget)}
       />
     </label>
     <figcaption>
-      <strong>{working === slot.view ? 'Working…' : slot.name}</strong>
-      {#if saved.includes(slot.view)}
-        <button type="button" disabled={working !== null} onclick={() => remove(slot.view)}>Remove</button>
+      <strong>{slot.name}</strong>
+      {#if urls[slot.view]}
+        <button type="button" disabled={shots.reading} onclick={() => remove(slot.view)}>Remove</button>
       {/if}
       <span>{slot.hint}</span>
     </figcaption>
   </figure>
 {/snippet}
 
+<p class="note">Front is the photo you're tracing. More photos are optional.</p>
 <div class="cards">
-  {#each MAIN as slot (slot.view)}
-    {@render card(slot)}
-  {/each}
+  {@render card(SIDE)}
 </div>
-{#if note}
-  <p class="note" role="status" data-testid="photo-note">{note}</p>
+{#if shots.reading || note || depth}
+  <p class="note" role="status" data-testid="photo-note">
+    {shots.reading ? 'Reading the side photo…' : note || depth}
+  </p>
 {/if}
-{#if side}
-  <button type="button" disabled={working !== null} onclick={flip}>Flip ends</button>
+{#if shots.side}
+  <label class="note">
+    <input
+      type="checkbox"
+      checked={shots.flip}
+      onchange={(e) => {
+        const flip = e.currentTarget.checked;
+        onshots((s) => ({ ...s, flip }));
+      }}
+    />
+    Swap ends (the side photo points the other way)
+  </label>
 {/if}
 <details>
   <summary>More angles (advanced)</summary>
@@ -206,7 +182,7 @@
     font-size: 1.5rem;
   }
   /* The frame is the button: the input stays focusable but unseen. */
-  input {
+  .frame input {
     position: absolute;
     opacity: 0;
     width: 1px;

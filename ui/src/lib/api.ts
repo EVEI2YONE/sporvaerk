@@ -233,22 +233,9 @@ export async function emptyTrash(): Promise<number> {
   return out.purged;
 }
 
-/** The sides a tool has a photo for. */
-export function listToolPhotos(id: number): Promise<string[]> {
-  return request<string[]>(`/api/tools/${id}/photos`);
-}
-
-export function toolPhotoUrl(id: number, view: string): string {
-  return `/api/tools/${id}/photos/${view}`;
-}
-
+/** Keep a photo of one side with the tool. */
 export async function putToolPhoto(id: number, view: string, file: File): Promise<void> {
-  const res = await fetch(toolPhotoUrl(id, view), { method: 'PUT', body: file });
-  if (!res.ok) throw new Error(await failure(res));
-}
-
-export async function deleteToolPhoto(id: number, view: string): Promise<void> {
-  const res = await fetch(toolPhotoUrl(id, view), { method: 'DELETE' });
+  const res = await fetch(`/api/tools/${id}/photos/${view}`, { method: 'PUT', body: file });
   if (!res.ok) throw new Error(await failure(res));
 }
 

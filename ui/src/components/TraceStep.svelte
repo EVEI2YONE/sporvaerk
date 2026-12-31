@@ -61,6 +61,8 @@
   import { EDITOR_TOOL_GROUPS, ariaShortcut, chordLabel, type EditorToolId } from '../lib/editorTools';
   import { onDestroy, untrack } from 'svelte';
   import Icon from './Icon.svelte';
+  import ToolPhotos from './ToolPhotos.svelte';
+  import type { ToolShots } from '../lib/sideProfile';
 
   let {
     uploaded,
@@ -86,6 +88,8 @@
     onsmooth,
     onsymmetry,
     onoutline,
+    shots,
+    onshots,
     oncontinue,
   }: {
     uploaded: Uploaded | null;
@@ -114,6 +118,8 @@
     onsymmetry: (on: boolean) => void;
     /** Save a hand-edited ring (the frame TracedOutline.points uses); true on success. */
     onoutline: (points: Point[]) => Promise<boolean>;
+    shots: ToolShots;
+    onshots: (change: (s: ToolShots) => ToolShots) => void;
     /** Hand the picked outline on to the bin view, with the name and thickness typed. */
     oncontinue: (name: string, thicknessMm: number | null) => void | Promise<void>;
   } = $props();
@@ -919,7 +925,9 @@
     return run;
   }
 
-  const handoffBlocked = $derived(busy || editBusy || handoffBusy || tracing || smoothing);
+  const handoffBlocked = $derived(
+    busy || editBusy || handoffBusy || tracing || smoothing || !!shots.reading,
+  );
 
   /** The one primary button: land any pending edit first, so the bin cuts the ring on screen. */
   async function generateNow() {
@@ -1389,6 +1397,13 @@
                 outline candidates.
               </p>
             {/if}
+          </div>
+        </details>
+
+        <details class="sec" open data-testid="sec-photos">
+          <summary><span class="sec-name">Photos</span></summary>
+          <div class="sec-body">
+            <ToolPhotos {shots} outline={shownPoints} {onshots} />
           </div>
         </details>
 
