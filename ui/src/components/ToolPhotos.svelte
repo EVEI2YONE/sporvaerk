@@ -1,11 +1,11 @@
 <script lang="ts">
   import { setTraceReference, setTraceSheet, tracePhoto, uploadTrace, type Point } from '../lib/api';
-  import { shotState, sideDepth, type Sheet, type ToolShots } from '../lib/sideProfile';
+  import { hasScale, shotState, sideDepth, type Sheet, type ToolShots } from '../lib/sideProfile';
   import { cornersFromPairs, cornersToPairs, insetQuad, largestOutline, orderCorners } from '../lib/trace';
 
   /** The extra photos of a tool being traced. They are held until the tool is saved. Each is
-   *  uploaded, has its sheet points placed in the left pane, and is traced on request, one at a
-   *  time. A traced side photo's outline sets the depth along the length; the other angles are
+   *  uploaded; once it has been looked at in the left pane, where its scale points are placed,
+   *  Generate traces every one not traced yet, one at a time. A traced side photo's outline sets the depth along the length; the other angles are
    *  only kept with the tool. */
   let {
     shots,
@@ -33,10 +33,21 @@
     { view: 'bottom', name: 'Bottom', hint: 'Kept for reference.' },
   ];
 
-  /** The photos ticked for "Trace selected". */
-  let ticked = $state<string[]>([]);
-  const ready = $derived(Object.keys(shots.files).filter((v) => ['Ready to trace', 'Failed'].includes(shotState(shots, v)) && shots.sheets?.[v]?.set));
-  const chosen = $derived(ready.filter((v) => ticked.includes(v)));
+  const waiting = $derived(
+    Object.keys(shots.files).filter((v) => shots.sheets?.[v] && !shots.traces?.[v] && !shots.reading?.[v]),
+  );
+  /** What Generate traces: looked at, scalable and with no outline yet. */
+  const ready = $derived(waiting.filter((v) => shots.sheets![v].seen && hasScale(shots.sheets![v])));
+  const why = $derived.by(() => {
+    const unseen = waiting.filter((v) => !shots.sheets![v].seen).length;
+    const unmeasured = waiting.length - ready.length - unseen;
+    const left = [unseen && `${unseen} not opened yet`, unmeasured && `${unmeasured} with no caliper length`]
+      .filter(Boolean)
+      .join(', ');
+    if (left) return `${ready.length ? 'Skipping' : 'Nothing to generate yet:'} ${left}.`;
+    if (ready.length || shots.reading) return '';
+    return 'Every photo has its outline. Regenerate redoes one.';
+  });
 
   const urls = $derived(
     Object.fromEntries(Object.entries(shots.files).map(([v, f]) => [v, URL.createObjectURL(f)])),
@@ -172,7 +183,9 @@
       {:else}
         <span class="plus" aria-hidden="true">+</span>
       {/if}
-      {#if urls[slot.view]}
+      {#if shotState(shots, slot.view) === '!'}
+        <span class="attention corner" role="status" title="Not opened yet: open it to check its points" aria-label="Needs a look">!</span>
+      {:else if shotState(shots, slot.view)}
         <span class="state" role="status">
           {shotState(shots, slot.view)}
           {#if shots.reading?.[slot.view]}
@@ -193,12 +206,10 @@
         <button type="button" onclick={() => remove(slot.view)}>Remove</button>
       {/if}
       {#if shots.sheets?.[slot.view] && !shots.traces?.[slot.view] && !shots.reading?.[slot.view]}
-        <label class="tick">
-          <input type="checkbox" value={slot.view} bind:group={ticked} disabled={!ready.includes(slot.view)} />
-          Select
-        </label>
         <button type="button" onclick={() => onshow(slot.view)}>Place points</button>
-        <button type="button" disabled={!ready.includes(slot.view)} onclick={() => trace([slot.view])}>Trace</button>
+      {/if}
+      {#if shots.traces?.[slot.view] && !shots.reading?.[slot.view]}
+        <button type="button" onclick={() => trace([slot.view])}>Regenerate</button>
       {/if}
       {#if shots.errors?.[slot.view]}
         <span class="error" role="alert">{shots.errors[slot.view]}</span>
@@ -226,29 +237,16 @@
   </div>
 </details>
 
-{#if ready.length > 0}
-  <div class="run">
-    <button type="button" onclick={() => trace(ready)} data-testid="trace-all">Trace all ({ready.length})</button>
-    <button type="button" disabled={chosen.length === 0} onclick={() => trace(chosen)} data-testid="trace-selected">
-      Trace selected ({chosen.length})
-    </button>
-  </div>
+{#if Object.keys(shots.files).length > 0}
+  <button type="button" disabled={ready.length === 0} onclick={() => trace(ready)} data-testid="generate-sides">
+    Generate outlines{ready.length ? ` (${ready.length})` : ''}
+  </button>
+  {#if why}
+    <p class="note" data-testid="generate-why">{why}</p>
+  {/if}
 {/if}
 
 <style>
-  .run {
-    display: flex;
-    gap: 0.5rem;
-  }
-  .tick {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    margin: 0;
-  }
-  .tick input {
-    width: auto;
-  }
   .error {
     width: 100%;
     color: var(--error, #e5534b);
@@ -287,6 +285,11 @@
     width: 100%;
     height: 100%;
     object-fit: contain;
+  }
+  .corner {
+    position: absolute;
+    top: 0.3rem;
+    right: 0.3rem;
   }
   .state {
     position: absolute;

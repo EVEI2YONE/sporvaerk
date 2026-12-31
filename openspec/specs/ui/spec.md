@@ -1989,10 +1989,12 @@ set its depth along the length. The bin step MUST NOT offer photo uploads.
 
 An added photo MUST only be uploaded: nothing is scaled or traced until asked. Each MUST offer
 the front's two scales, its sheet's corners or a length measured with a caliper, placed in the left
-pane and confirmed for that photo, then it MUST be traceable on its own, with the ticked photos, or
-with all that are ready. Traces MUST run one at a time, leaving every other photo usable, and each
-photo MUST show where it stands (uploading, needs points, ready, queued, scaling, tracing, done or
-failed). Removing or replacing a photo MUST work at any point. A strip beside the photo, never over
+pane. Looking at a photo there MUST qualify it: one **Generate outlines** control MUST trace every
+looked-at photo not traced yet, with the points as shown, saying what it skips, and be disabled only
+when none qualify, with the reason shown. A traced photo MUST only be traced again on request.
+Traces MUST run one at a time, leaving every other photo usable. A photo not yet opened MUST carry a
+**!** mark with a hover tip; otherwise it shows its step (uploading, ready, needs length, queued,
+scaling, tracing, done or failed). Removing or replacing a photo MUST work at any point. A strip beside the photo, never over
 it, MUST switch the left pane between the front and the other photos, where traced points are
 edited as the front's are, each with its own undo steps. An edit to the side that sets the depth
 MUST change the depth. The back, top and bottom outlines change nothing in the model.
@@ -2010,7 +2012,7 @@ Top to the side's Top. The top and bottom photos MUST name their edges **Front**
 
 #### Scenario: A side photo sets the depth
 
-- **WHEN** a side photo is added, its points set, it is traced and Generate bin is pressed
+- **WHEN** a side photo is added, looked at, traced and Generate bin is pressed
 - **THEN** the new tool keeps the photo and its thickness profile comes from the side outline
 
 ### Requirement: The bin resizes to fit or keeps a fixed size

@@ -80,6 +80,7 @@
     flippedDown,
     NO_TURN,
     rotated,
+    hasScale,
     shotState,
     shownEdge,
     turnVector,
@@ -245,13 +246,18 @@
       const traces = { ...s.traces };
       delete traces[side];
       const depth = s.sideView === side ? { side: undefined, sideView: undefined } : {};
-      return { ...s, ...depth, traces, sheets: { ...s.sheets, [side]: { ...s.sheets![side], set: false } } };
+      return { ...s, ...depth, traces };
     });
   }
 
+  // a side on screen no longer needs its "!"
+  $effect(() => {
+    if (sheet && !sheet.seen) onsheetedit({ seen: true });
+  });
+
   /** Paper corners or a caliper length, for the photo on screen. */
   function pickMode(next: Mode) {
-    if (sheet) onsheetedit({ mode: next, set: false });
+    if (sheet) onsheetedit({ mode: next });
     else mode = next;
   }
 
@@ -1286,7 +1292,13 @@
                 <button type="button" aria-pressed={viewing === item.view} onclick={() => show(item.view)} data-testid="view-{item.view}">
                   <img src={item.url} alt="" />
                   <span>{item.view}</span>
-                  {#if item.view !== 'front'}<small class="muted">{shotState(shots, item.view)}</small>{/if}
+                  {#if item.view !== 'front'}
+                    {#if shotState(shots, item.view) === '!'}
+                      <span class="attention" title="Not opened yet: open it to check its points" aria-label="Needs a look">!</span>
+                    {:else}
+                      <small class="muted">{shotState(shots, item.view)}</small>
+                    {/if}
+                  {/if}
                 </button>
               {/each}
             </div>
@@ -1601,11 +1613,11 @@
           <details class="sec" open data-testid="sec-side-scale">
             <summary>
               <span class="sec-name">Scale: {viewing} photo</span>
-              <span class="sec-val">{other ? 'set' : sheet.set ? 'ready to trace' : 'not set'}</span>
+              <span class="sec-val">{other ? 'set' : hasScale(sheet) ? 'ready' : 'needs a length'}</span>
             </summary>
             <div class="sec-body">
               {#if other}
-                <button type="button" onclick={redoScale} data-testid="side-redo">Change scale and trace again</button>
+                <button type="button" onclick={redoScale} data-testid="side-redo">Change the scale</button>
               {:else}
                 {#if sheet.mode === 'sheet'}
                   <label for="side-paper">Sheet size</label>
@@ -1617,13 +1629,10 @@
                   <p class="muted small">Drag the four corners onto the sheet's corners.</p>
                 {:else}
                   <label for="side-length">Measured length (mm)</label>
-                  <input id="side-length" value={sheet.mm} inputmode="decimal" placeholder="e.g. 150" oninput={(e) => onsheetedit({ mm: e.currentTarget.value, set: false })} data-testid="side-length" />
+                  <input id="side-length" value={sheet.mm} inputmode="decimal" placeholder="e.g. 150" oninput={(e) => onsheetedit({ mm: e.currentTarget.value })} data-testid="side-length" />
                   <p class="muted small">Drag the two handles onto the ends of the part you measured with a caliper.</p>
                 {/if}
-                <button type="button" class="primary" disabled={sheet.mode === 'reference' && !(Number(sheet.mm) > 0)} onclick={() => onsheetedit({ set: true })} data-testid="set-points">
-                  {sheet.set ? 'Points set' : 'Set points'}
-                </button>
-                <p class="muted small">Then trace it under Photos.</p>
+                <p class="muted small">Then press Generate outlines under Photos; the points are used as shown.</p>
               {/if}
             </div>
           </details>

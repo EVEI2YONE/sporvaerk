@@ -7,7 +7,7 @@ export const SIDE_STATIONS = 8;
 
 /** Extra photos of the tool being traced, by view, held until the tool is saved. */
 /** A side photo's scale, by its paper's corners or by a length measured with a caliper, in the
- *  photo's own pixels; `set` once confirmed. */
+ *  photo's own pixels. */
 export type Sheet = {
   id: number;
   width: number;
@@ -18,7 +18,8 @@ export type Sheet = {
   start: Point;
   end: Point;
   mm: string;
-  set?: boolean;
+  /** Its photo has been on the left pane at least once, which qualifies it to be traced. */
+  seen?: boolean;
 };
 
 export type ToolShots = {
@@ -41,13 +42,19 @@ export type ToolShots = {
   reading?: Record<string, string>;
 };
 
-/** Where a photo stands: the step it is on, or what it waits for. Empty without a photo. */
+/** A caliper scale needs its length typed; the paper's corners are usable as they are. */
+export const hasScale = (s: Sheet) => s.mode === 'sheet' || Number(s.mm) > 0;
+
+/** Where a photo stands: the step it is on or what came of it; `!` until it has been opened. */
 export function shotState(s: ToolShots, view: string): string {
   if (!s.files[view]) return '';
   if (s.reading?.[view]) return s.reading[view];
   if (s.errors?.[view]) return 'Failed';
   if (s.traces?.[view]) return 'Done';
-  return s.sheets?.[view]?.set ? 'Ready to trace' : 'Needs points';
+  const sheet = s.sheets?.[view];
+  if (!sheet) return '';
+  if (!sheet.seen) return '!';
+  return hasScale(sheet) ? 'Ready' : 'Needs length';
 }
 
 /** A photo mirrored left to right, then turned in quarter turns clockwise. */
