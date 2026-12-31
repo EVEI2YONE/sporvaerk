@@ -1,5 +1,13 @@
 <script lang="ts">
-  import type { Point, TraceSession, Traced, TracedOutline, Uploaded } from '../lib/api';
+  import {
+    correctedPreviewUrl,
+    maskPreviewUrl,
+    type Point,
+    type TraceSession,
+    type Traced,
+    type TracedOutline,
+    type Uploaded,
+  } from '../lib/api';
   import {
     clampPoint,
     cornersFromPairs,
@@ -166,7 +174,34 @@
   let view = $state<'photo' | 'result'>('photo');
   let zoomPhoto = $state<ZoomState>({ ...IDENTITY });
   let zoomResult = $state<ZoomState>({ ...IDENTITY });
-  const showResult = $derived(traced !== null && correctedUrl !== null && view === 'result');
+  /** The photo in the left pane: the front, or another side to check and edit. */
+  let viewing = $state('front');
+  const other = $derived(viewing === 'front' ? undefined : shots.traces?.[viewing]);
+  /** What the result view draws: the front trace, or the viewed side's own. */
+  const canvas = $derived(
+    viewing === 'front'
+      ? { traced, picked, url: correctedUrl, mask: maskUrl }
+      : {
+          traced: other?.traced ?? null,
+          picked: other ? largestOutline(other.traced.outlines) : null,
+          url: other ? correctedPreviewUrl(other.id, 0) : null,
+          mask: other?.traced.mask_url ? maskPreviewUrl(other.id, 0) : null,
+        },
+  );
+  const sideUrls = $derived(
+    Object.entries(shots.files).map(([view, file]) => ({ view, url: URL.createObjectURL(file) })),
+  );
+  $effect(() => {
+    const made = sideUrls;
+    return () => made.forEach(({ url }) => URL.revokeObjectURL(url));
+  });
+  // a removed photo leaves the pane
+  $effect(() => {
+    if (viewing !== 'front' && !shots.files[viewing]) show('front');
+  });
+  const showResult = $derived(
+    viewing !== 'front' || (traced !== null && correctedUrl !== null && view === 'result'),
+  );
   const zoom = $derived(showResult ? zoomResult : zoomPhoto);
 
   function setZoom(v: ZoomState) {
@@ -187,7 +222,7 @@
   // added to and cut back by hand. There is no Edit toggle: the editor is on the moment the
   // traced result exists (the Python editor's behaviour), and `editedPoints` is null until
   // the first edit. `editing` stays a name because the dock, keys and handles read it.
-  const editing = $derived(traced !== null && correctedUrl !== null);
+  const editing = $derived(canvas.traced !== null && canvas.url !== null);
   let editMode = $state<'edit' | 'remove'>('edit');
   // Undo/redo over the ring: null until the first edit, then a history whose entries are
   // rings (one entry per finished drag, add, removal or nudge).
@@ -247,6 +282,8 @@
       return;
     }
     lastTraced = t;
+    // a new front trace is what to look at, whichever side was up
+    untrack(() => show('front'));
     view = 'result';
     if (!samePhoto) zoomResult = { ...IDENTITY };
     if (!sliderBusy && typeof t.level === 'number') sliderLevel = t.level;
@@ -268,7 +305,8 @@
 
   /** A new scale, trace or smoothing redraws the ring: ask before that drops hand edits. */
   function mayRedraw(): boolean {
-    return !canUndoEdit || confirm('Redraw the outline? Your point edits will be lost.');
+    const front = viewing === 'front' ? editHistory : stash.front;
+    return !front || !canUndo(front) || confirm('Redraw the outline? Your point edits will be lost.');
   }
 
   async function commitSmooth(value: number) {
@@ -333,8 +371,8 @@
   const mmPerPx = $derived(session?.mm_per_px ?? null);
   const scaled = $derived(mmPerPx !== null);
   const outlineCount = $derived(traced?.outlines.length ?? 0);
-  const photoMmW = $derived(traced?.photo_mm[0] ?? 0);
-  const photoMmH = $derived(traced?.photo_mm[1] ?? 0);
+  const photoMmW = $derived(canvas.traced?.photo_mm[0] ?? 0);
+  const photoMmH = $derived(canvas.traced?.photo_mm[1] ?? 0);
 
   // The wrap's CSS width: the scale from image units to CSS pixels for handle and stroke sizes.
   $effect(() => {
@@ -597,7 +635,10 @@
   }
 
   // ---- outline point editor ---------------------------------------------------------------
-  const pickedOutline = $derived(traced && picked !== null ? (traced.outlines[picked] ?? null) : null);
+  const frontOutline = $derived(traced && picked !== null ? (traced.outlines[picked] ?? null) : null);
+  const pickedOutline = $derived(
+    canvas.traced && canvas.picked !== null ? (canvas.traced.outlines[canvas.picked] ?? null) : null,
+  );
   const editOrigin = $derived(
     pickedOutline ? { x: pickedOutline.origin_mm[0], y: pickedOutline.origin_mm[1] } : { x: 0, y: 0 },
   );
@@ -607,9 +648,11 @@
   const editedPoints = $derived(dragPoints ?? (editHistory ? current(editHistory) : null));
   const shownPoints = $derived(editedPoints ?? ringBase);
   const shownPath = $derived(ringPath(shownPoints, editOrigin));
+  /** The front ring as it stands, whichever side is on screen. */
+  const frontPoints = $derived(viewing === 'front' ? shownPoints : (frontOutline?.points ?? []));
   const editDirty = $derived(editedPoints !== null && !samePoints(editedPoints, ringBase));
   // The inspector's one action row: the single primary Generate Bin.
-  const row = $derived(outlineActionRow({ traced: traced !== null, picked: pickedOutline !== null }));
+  const row = $derived(outlineActionRow({ traced: traced !== null, picked: frontOutline !== null }));
   const canUndoEdit = $derived(editHistory !== null && canUndo(editHistory));
   const canRedoEdit = $derived(editHistory !== null && canRedo(editHistory));
   // Handle sizes in the result view's units (photo millimetres), constant on screen. The
@@ -765,6 +808,36 @@
     pick([]);
     editError = null;
     saveState = 'idle';
+  }
+
+  /** Each side's undo steps, kept while another is shown. */
+  const stash: Record<string, History<Point[]> | null> = {};
+
+  /** Put another side in the left pane, saving what is pending on this one first. */
+  function show(next: string) {
+    if (next === viewing) return;
+    void flushSave();
+    stash[viewing] = editHistory;
+    clearEdit();
+    viewing = next;
+    editHistory = stash[next] ?? null;
+    zoomResult = { ...IDENTITY };
+  }
+
+  /** A side's edited ring stays with its photo; the one that sets the depth takes it too. */
+  async function saveSide(side: string, points: Point[]): Promise<boolean> {
+    onshots((s) => {
+      const trace = s.traces?.[side];
+      if (!trace) return s;
+      const i = largestOutline(trace.traced.outlines);
+      const outlines = trace.traced.outlines.map((o, k) => (k === i ? { ...o, points } : o));
+      return {
+        ...s,
+        traces: { ...s.traces, [side]: { ...trace, traced: { ...trace.traced, outlines } } },
+        ...(s.sideView === side ? { side: points } : {}),
+      };
+    });
+    return true;
   }
 
   /** One quiet control swaps the canvas between the traced result and the scale view. */
@@ -1068,9 +1141,10 @@
       editBusy = true;
       editError = null;
       saveState = 'saving';
-      lastPosted = pts;
+      const front = viewing === 'front';
+      if (front) lastPosted = pts;
       try {
-        const ok = await onoutline(pts);
+        const ok = await (front ? onoutline(pts) : saveSide(viewing, pts));
         if (!ok) {
           lastPosted = null;
           saveState = 'failed';
@@ -1113,9 +1187,22 @@
     <p class="muted">Upload a photo first.</p>
   {:else}
     <div class="grid">
-      <div class="pane">
+      <div class={['pane', sideUrls.length > 0 && 'with-strip']}>
+        {#if sideUrls.length > 0}
+          <!-- beside the photo, never over it -->
+          <div class="strip-column">
+            <div class="strip" role="group" aria-label="Photos" data-testid="view-strip">
+              {#each [{ view: 'front', url: photoUrl }, ...sideUrls] as item (item.view)}
+                <button type="button" aria-pressed={viewing === item.view} onclick={() => show(item.view)} data-testid="view-{item.view}">
+                  <img src={item.url} alt="" />
+                  <span>{item.view}</span>
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/if}
         <div class="toolbar">
-          {#if !(traced && correctedUrl)}
+          {#if viewing === 'front' && !(traced && correctedUrl)}
             <div class="modes">
               <button class={mode === 'sheet' ? 'active' : ''} onclick={() => (mode = 'sheet')} data-testid="mode-sheet">
                 Paper corners
@@ -1137,7 +1224,7 @@
           </div>
         </div>
 
-        {#if traced && correctedUrl && view === 'result'}
+        {#if showResult && canvas.traced && canvas.url}
           <div class="canvas-area">
             {#if editing}
               <div class="editor-dock" role="toolbar" aria-label="Point editor" data-testid="editor-dock">
@@ -1176,29 +1263,29 @@
               style="aspect-ratio: {photoMmW} / {photoMmH}; cursor: {cursor}"
             >
             <div class="stage" style="transform: {stageTransform(zoom)}">
-              <img src={correctedUrl} alt="" draggable="false" data-testid="corrected-img" />
-              {#if showMask && maskUrl}
-                <img class="mask" src={maskUrl} alt="" draggable="false" data-testid="mask-overlay" />
+              <img src={canvas.url} alt="" draggable="false" data-testid="corrected-img" />
+              {#if showMask && canvas.mask}
+                <img class="mask" src={canvas.mask} alt="" draggable="false" data-testid="mask-overlay" />
               {/if}
               <svg
                 viewBox="0 0 {photoMmW} {photoMmH}"
                 preserveAspectRatio="none"
                 class="overlay"
               >
-                {#each traced.outlines as o, i (i)}
+                {#each canvas.traced.outlines as o, i (i)}
                   <!-- the API straightens the ring about the photo's corner: turn it back -->
                   <g transform="rotate({-(o.aligned_deg ?? 0)})">
                   {#each ringOf(o) as d, k (k)}
                     <path
-                      d={picked === i && k === 0 && editedPoints ? shownPath : d}
-                      class={picked === i ? 'chosen' : ''}
-                      stroke={picked === i ? '#7ab8ff' : '#ffb74d'}
-                      stroke-width={ringStroke * (picked === i ? 1.2 : 0.8)}
-                      fill={picked === i ? 'rgba(122,184,255,0.10)' : 'none'}
+                      d={canvas.picked === i && k === 0 && editedPoints ? shownPath : d}
+                      class={canvas.picked === i ? 'chosen' : ''}
+                      stroke={canvas.picked === i ? '#7ab8ff' : '#ffb74d'}
+                      stroke-width={ringStroke * (canvas.picked === i ? 1.2 : 0.8)}
+                      fill={canvas.picked === i ? 'rgba(122,184,255,0.10)' : 'none'}
                       data-testid="result-ring-{i}-{k}"
                     />
                   {/each}
-                  {#if editing && picked === i && shownPoints.length > 0}
+                  {#if editing && canvas.picked === i && shownPoints.length > 0}
                     {#each shownPoints as p, k (k)}
                       <circle
                         cx={editOrigin.x + p.x}
@@ -1299,6 +1386,11 @@
               <p class="error" role="alert" data-testid="edit-error">{editError}</p>
             {/if}
           </div>
+        {:else if viewing !== 'front'}
+          <img class="untraced" src={sideUrls.find((s) => s.view === viewing)?.url} alt="The {viewing} photo" />
+          <p class="muted small">
+            {shots.reading ? 'Tracing the photo…' : 'No outline for this photo: it needs all four corners of a sheet in view.'}
+          </p>
         {:else}
           <div
             class="wrap {panning ? 'panning' : ''}"
@@ -1509,7 +1601,7 @@
           <summary>
             <span class="sec-name">Outline</span>
             <span class="sec-val" data-testid="summary-outline">
-              {outlineSummary(pickedOutline, traced !== null)}
+              {outlineSummary(frontOutline, traced !== null)}
             </span>
           </summary>
           <div class="sec-body">
@@ -1601,7 +1693,7 @@
         <details class="sec" open data-testid="sec-photos">
           <summary><span class="sec-name">Photos (additional sides)</span></summary>
           <div class="sec-body">
-            <ToolPhotos {shots} outline={shownPoints} {onshots} />
+            <ToolPhotos {shots} outline={frontPoints} {model} {onshots} />
           </div>
         </details>
 
@@ -1694,6 +1786,42 @@
   }
   .pane {
     min-width: 0;
+    position: relative;
+  }
+  .pane.with-strip {
+    padding-right: 5.5rem;
+  }
+  .strip-column {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    width: 5rem;
+  }
+  .strip {
+    position: sticky;
+    top: 0.5rem;
+    display: grid;
+    gap: 0.5rem;
+  }
+  .strip button {
+    display: grid;
+    gap: 0.2rem;
+    padding: 0.25rem;
+    text-transform: capitalize;
+    font-size: var(--text-xs);
+  }
+  .strip button[aria-pressed='true'] {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .strip img {
+    width: 100%;
+    height: 3.5rem;
+    object-fit: contain;
+  }
+  .untraced {
+    max-width: 100%;
   }
   .toolbar {
     display: flex;

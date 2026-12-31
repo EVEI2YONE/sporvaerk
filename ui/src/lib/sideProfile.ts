@@ -1,13 +1,15 @@
 // A thickness profile read from a side photo: the tool lying on its side is traced like any
 // other, and the height of each slice of that outline is the tool's thickness there.
 
-import type { Point, Station } from './api';
+import type { Point, Station, Traced } from './api';
 
 export const SIDE_STATIONS = 8;
 
 /** Extra photos of the tool being traced, by view, held until the tool is saved. */
 export type ToolShots = {
   files: Record<string, File>;
+  /** Each photo that could be traced: its session, and the outline as it now stands. */
+  traces?: Record<string, { id: number; traced: Traced }>;
   /** The traced outline of the side photo in `sideView`: it sets the depth. */
   side?: Point[];
   sideView?: string;

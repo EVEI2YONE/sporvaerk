@@ -1987,6 +1987,16 @@ one being traced: the left and right sides together, and behind "More angles (ad
 top and bottom. They MUST be saved with the tool when its bin is generated, and a side photo MUST
 set its depth along the length. The bin step MUST NOT offer photo uploads.
 
+Each added photo that shows its sheet MUST be traced. A strip beside the photo, never over it, MUST
+switch the left pane between the front and the other photos, where their points are edited as the
+front's are, each with its own undo steps. An edit to the side that sets the depth MUST change the
+depth. The back, top and bottom outlines change nothing in the model.
+
+#### Scenario: A side's points are corrected
+
+- **WHEN** a left side photo is added, picked in the strip and one of its points is moved
+- **THEN** the depth note follows, and picking the front shows the front outline as it was left
+
 #### Scenario: A side photo sets the depth
 
 - **WHEN** a side photo with a sheet is added and Generate bin is pressed

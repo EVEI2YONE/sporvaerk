@@ -3,16 +3,19 @@
   import { profileFromSide, type ToolShots } from '../lib/sideProfile';
   import { largestOutline } from '../lib/trace';
 
-  /** The extra photos of a tool being traced. They are held until the tool is saved; a side
-   *  photo sets its depth along the length, and the other angles are only kept with it. */
+  /** The extra photos of a tool being traced. They are held until the tool is saved and each is
+   *  traced to be checked in the left pane; a side photo's outline sets the depth along the
+   *  length, and the other angles are only kept with the tool. */
   let {
     shots,
     outline,
+    model,
     onshots,
   }: {
     shots: ToolShots;
     /** The traced outline, empty until there is one. */
     outline: Point[];
+    model: string;
     onshots: (change: (s: ToolShots) => ToolShots) => void;
   } = $props();
 
@@ -55,9 +58,11 @@
     onshots((s) => ({
       ...s,
       files: { ...s.files, [view]: file },
-      ...(sets ? { side: undefined, sideView: view, reading: true } : {}),
+      traces: without(s.traces, view),
+      ...(sets ? { side: undefined, sideView: view } : {}),
+      reading: true,
     }));
-    if (sets) void readSide(view, file);
+    void readSide(view, file);
   }
 
   function remove(view: string) {
@@ -65,27 +70,46 @@
     onshots((s) => {
       const files = { ...s.files };
       delete files[view];
-      return view === s.sideView ? { files } : { ...s, files };
+      const traces = without(s.traces, view);
+      return view === s.sideView ? { files, traces } : { ...s, files, traces };
     });
   }
 
-  /** Trace the side photo on its sheet, as the front photo is traced. */
+  const without = (traces: ToolShots['traces'], view: string) => {
+    const rest = { ...traces };
+    delete rest[view];
+    return rest;
+  };
+
+  /** Trace a photo on its sheet, as the front photo is traced. */
   async function readSide(view: string, file: File) {
     let side: Point[] | undefined;
+    let trace: NonNullable<ToolShots['traces']>[string] | undefined;
     try {
       const up = await uploadTrace(file);
       const corners = up.trace.corners;
-      if (!corners) throw new Error('No sheet found in the side photo. Show all four corners.');
+      if (!corners) throw new Error(`No sheet found in the ${view} photo. Show all four corners.`);
       await setTraceSheet(up.trace.id, corners, up.paper ?? 'a4');
-      const { outlines } = await tracePhoto(up.trace.id);
-      const i = largestOutline(outlines);
-      if (i === null) throw new Error('No tool found in the side photo.');
-      side = outlines[i].points;
+      const traced = await tracePhoto(up.trace.id, model);
+      const i = largestOutline(traced.outlines);
+      if (i === null) throw new Error(`No tool found in the ${view} photo.`);
+      side = traced.outlines[i].points;
+      trace = { id: up.trace.id, traced };
     } catch (e) {
       note = e instanceof Error ? e.message : String(e);
     }
     // a photo removed or replaced since no longer counts
-    onshots((s) => (s.files[view] === file ? { ...s, side, flip: false, reading: false } : s));
+    const sets = view === 'left' || view === 'right';
+    onshots((s) =>
+      s.files[view] === file
+        ? {
+            ...s,
+            reading: false,
+            traces: trace ? { ...s.traces, [view]: trace } : s.traces,
+            ...(sets ? { side, flip: false } : {}),
+          }
+        : s,
+    );
   }
 </script>
 
@@ -115,7 +139,7 @@
   </figure>
 {/snippet}
 
-<p class="note">Front is the photo you're tracing. More photos are optional.</p>
+<p class="note">Front is the photo you're tracing. More photos are optional; pick one beside the photo to check its points.</p>
 <div class="cards">
   {#each SIDES as slot (slot.view)}
     {@render card(slot)}
@@ -123,7 +147,7 @@
 </div>
 {#if shots.reading || note || depth}
   <p class="note" role="status" data-testid="photo-note">
-    {shots.reading ? 'Reading the side photo…' : note || depth}
+    {shots.reading ? 'Tracing the photo…' : note || depth}
   </p>
 {/if}
 {#if shots.side}
