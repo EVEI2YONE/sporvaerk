@@ -105,6 +105,7 @@
   import BinPlanePill from './BinPlanePill.svelte';
   import BinViewer from './BinViewer.svelte';
   import HelpTip from './HelpTip.svelte';
+  import ImportTools from './ImportTools.svelte';
   import LayoutPlane from './LayoutPlane.svelte';
   import ProfileEditor from './ProfileEditor.svelte';
   import ToolThumb from './ToolThumb.svelte';
@@ -314,7 +315,17 @@
   const holeMap = $derived(byPlacement((t) => t.finger_holes ?? []));
   /** One placement for each tool in the bin. */
   const firstOfEach = $derived(placements.filter((p) => p.tool_id === realId(p.tool_id)));
-  const toolRows = $derived(buildToolRows(tools, placements, tool?.id ?? null));
+  // The list is this bin's tools, not the library: what is on the board or has been this
+  // session. The rest wait behind Import.
+  let kept = $state.raw(new Set<number>());
+  $effect(() => {
+    const ids = placements.map((p) => realId(p.tool_id));
+    const have = untrack(() => kept);
+    if (ids.some((id) => !have.has(id))) kept = new Set([...have, ...ids]);
+  });
+  const allRows = $derived(buildToolRows(tools, placements, tool?.id ?? null));
+  const toolRows = $derived(allRows.filter((r) => r.count > 0 || r.active || kept.has(r.tool.id)));
+  const library = $derived(allRows.filter((r) => !toolRows.includes(r)).map((r) => r.tool));
   /** The interior the plane draws and the clamps use: the API's last answered inset, or the
    *  margin the slider now names when that is larger (the wall/lip rule is the API's floor). */
   const insetMm = $derived(Math.max(parseInset(binResult?.inset) ?? 0, Number(margin) || 0));
@@ -1064,6 +1075,15 @@
     await setItems({ placements: next, channels: freed, labels }, true);
   }
 
+  /** Bring library tools into this bin, one copy each, with one rebuild. */
+  async function importTools(ids: number[]) {
+    if (!loaded || generating || ids.length === 0) return;
+    let next = placements;
+    for (const id of ids) next = withCount(next, id, 1, toolMap, grid, insetMm);
+    switchActiveTool(ids[ids.length - 1]);
+    await setItems({ placements: next, channels, labels }, true);
+  }
+
   /** Remove a tool (shared by checkbox untick and the 2D plane); removing the last discards. */
   async function removePlaced(toolId: number) {
     if (!loaded || generating) return;
@@ -1453,9 +1473,16 @@
                       </div>
                     </li>
                   {:else}
-                    <li class="muted small">No tools with an outline yet.</li>
+                    <li class="muted small">No tools in this bin yet.</li>
                   {/each}
                 </ul>
+                {#if library.length > 0}
+                  <ImportTools
+                    tools={library}
+                    disabled={!loaded || generating}
+                    onimport={(ids) => void importTools(ids)}
+                  />
+                {/if}
               </section>
 
               <details class="sec" open data-testid="sec-dimensions">
