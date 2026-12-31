@@ -164,35 +164,6 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
         }
     }
 
-    // labels: text on the top face, raised (unioned) or engraved (cut) by its depth
-    // the bin's real top: the stacking lip rises above the wall when it is present
-    let label_top_z = if spec.stacking_lip {
-        wall_top_z + shell::LIP_D0 + shell::LIP_D1 + shell::LIP_D2
-    } else {
-        wall_top_z
-    };
-    let mut raised: Vec<Manifold> = Vec::new();
-    for label in &spec.labels {
-        if label.text.trim().is_empty() {
-            continue;
-        }
-        // the surface a label sits on: the rim (or the lip top) on the rim band, the tray
-        // floor when its anchor is inside the interior — a lipped bin's rim is too narrow
-        let (ix0, iy0, ix1, iy1) = interior_layout_rect(spec);
-        let label_surface =
-            if label.x_mm > ix0 && label.x_mm < ix1 && label.y_mm > iy0 && label.y_mm < iy1 {
-                (label_top_z - spec.cutout_depth).max(shell::GF_BASE_HEIGHT)
-            } else {
-                label_top_z
-            };
-        if let Some(solid) = crate::text::label_at(label, label_surface, outer_w, outer_h) {
-            match label.mode {
-                crate::spec::LabelMode::Raised => raised.push(solid),
-                crate::spec::LabelMode::Engraved => cutters.push(solid),
-            }
-        }
-    }
-
     // finger channels: bin-level scoops that join several pockets. They belong to the bin,
     // not to a tool, so they cut whether or not the bin holds tools, at the bin's cutout
     // depth (or their own override), and are clipped to the interior so they never breach
@@ -278,9 +249,35 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
         body = body.difference(&all);
     }
 
-    // raised labels stand on the top face: union them into the finished body
-    for solid in &raised {
-        body = body.union(solid);
+    // labels go on last, so each one stands on what the cuts leave under it
+    // the bin's real top: the stacking lip rises above the wall when it is present
+    let label_top_z = if spec.stacking_lip {
+        wall_top_z + shell::LIP_D0 + shell::LIP_D1 + shell::LIP_D2
+    } else {
+        wall_top_z
+    };
+    let (ix0, iy0, ix1, iy1) = interior_layout_rect(spec);
+    for label in &spec.labels {
+        if label.text.trim().is_empty() {
+            continue;
+        }
+        let (x, y) = (label.x_mm, label.y_mm);
+        // inside the walls the bin is solid except where it is cut, so read the height left
+        // under the anchor: the wall top, or the floor of a pocket
+        let surface = if x > ix0 && x < ix1 && y > iy0 && y < iy1 {
+            let at = layout_to_solid(Point { x, y }, outer_w, outer_h);
+            let column =
+                Manifold::cylinder(wall_top_z, 0.1, 0.1, 8).translate(Vec3::new(at.x, at.y, 0.0));
+            body.intersection(&column).bounding_box().max.z
+        } else {
+            label_top_z
+        };
+        if let Some(solid) = crate::text::label_at(label, surface, outer_w, outer_h) {
+            body = match label.mode {
+                crate::spec::LabelMode::Raised => body.union(&solid),
+                crate::spec::LabelMode::Engraved => body.difference(&solid),
+            };
+        }
     }
 
     let solid = body.translate(Vec3::new(0.0, 0.0, 0.0));
