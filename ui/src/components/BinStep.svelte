@@ -1337,6 +1337,7 @@
   /** The size of a fixed bin, typed in grid cells. */
   async function setGrid(axis: 'x' | 'y', cells: number) {
     if (!grid || !Number.isInteger(cells) || cells < 1) return;
+    fixedSize = true;
     grid = { ...grid, [axis]: cells };
     setMargin(margin);
   }
@@ -1449,7 +1450,7 @@
       {/if}
       {#if prefix === 'hole'}
         <details class="adv">
-          <summary>Advanced</summary>
+          <summary class="advanced">Advanced</summary>
           <div class="fields">
             {#each HOLE_PLACE as [key, label] (key)}
               {#if key !== 'corner_radius' || h.shape === 'rounded_square'}
@@ -1620,7 +1621,8 @@
                         <option value="fixed">Fixed</option>
                       </select>
                     </div>
-                    {#if fixedSize && grid}
+                    <!-- always there to type in: a typed size fixes the bin at it -->
+                    {#if grid}
                       {#each ['x', 'y'] as const as axis (axis)}
                         <div class="field">
                           <label for="grid-{axis}">Grid {axis === 'x' ? 'width' : 'length'} (cells)</label>
@@ -1638,7 +1640,7 @@
                     {/if}
                   </div>
                   <details class="adv">
-                    <summary>Advanced</summary>
+                    <summary class="advanced">Advanced</summary>
                     <div class="fields">
                       <SliderField
                         id="margin"
@@ -1689,7 +1691,7 @@
                     />
                   </div>
                   <details class="adv">
-                    <summary>Advanced</summary>
+                    <summary class="advanced">Advanced</summary>
                     <div class="fields">
                       <SliderField
                         id="chamfer"
@@ -2354,22 +2356,22 @@
     border-top: 1px solid var(--line);
     padding: var(--space-3) 0 var(--space-2);
   }
-  .sec summary {
+  .sec > summary {
     display: flex;
     align-items: baseline;
     gap: var(--space-2);
     cursor: pointer;
     list-style: none;
   }
-  .sec summary::-webkit-details-marker {
+  .sec > summary::-webkit-details-marker {
     display: none;
   }
-  .sec summary::before {
+  .sec > summary::before {
     content: '▸';
     color: var(--muted);
     font-size: var(--text-xs);
   }
-  .sec[open] summary::before {
+  .sec[open] > summary::before {
     content: '▾';
   }
   .sec-name {
@@ -2393,7 +2395,6 @@
   }
   .adv summary {
     cursor: pointer;
-    color: var(--muted);
     font-size: var(--text-xs);
   }
   .adv .fields {

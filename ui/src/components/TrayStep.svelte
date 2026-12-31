@@ -135,7 +135,7 @@
       <input type="number" min="0" step="0.1" bind:value={clearance} data-testid="tray-clearance" />
     </label>
     <details class="adv">
-      <summary>Advanced</summary>
+      <summary class="advanced">Advanced</summary>
       <label>
         Min floor (mm)
         <input type="number" min="0" step="1" bind:value={minFloor} data-testid="tray-floor" />

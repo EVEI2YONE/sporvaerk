@@ -88,7 +88,7 @@
       <input type="number" min="1" step="1" bind:value={foamMm} data-testid="foam-thickness" />
     </label>
     <details class="adv">
-      <summary>Advanced</summary>
+      <summary class="advanced">Advanced</summary>
       <label>
         Fit clearance (mm)
         <input type="number" min="0" step="0.1" bind:value={clearance} data-testid="foam-clearance" />

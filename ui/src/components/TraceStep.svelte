@@ -1540,7 +1540,7 @@
             {/if}
 
             <details>
-              <summary class="muted small">Advanced</summary>
+              <summary class="advanced small">Advanced</summary>
               <label class="small">
                 <input type="checkbox" checked={autoTrace} onchange={(e) => onautotrace(e.currentTarget.checked)} data-testid="auto-trace" />
                 Trace as soon as the scale is applied
@@ -2096,22 +2096,22 @@
     border-top: 1px solid var(--line);
     padding: 0.55rem 0 0.15rem;
   }
-  .sec summary {
+  .sec > summary {
     display: flex;
     align-items: baseline;
     gap: 0.4rem;
     cursor: pointer;
     list-style: none;
   }
-  .sec summary::-webkit-details-marker {
+  .sec > summary::-webkit-details-marker {
     display: none;
   }
-  .sec summary::before {
+  .sec > summary::before {
     content: '▸';
     color: var(--muted);
     font-size: 0.7rem;
   }
-  .sec[open] summary::before {
+  .sec[open] > summary::before {
     content: '▾';
   }
   .sec-name {

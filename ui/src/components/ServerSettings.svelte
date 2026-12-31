@@ -31,7 +31,7 @@
     <label>Models folder <input bind:value={models} placeholder="packaged folder" data-testid="server-models" /></label>
   </div>
   <details>
-    <summary>Advanced</summary>
+    <summary class="advanced">Advanced</summary>
     <div class="fields">
       <label>Screen files folder <input bind:value={uiDir} placeholder="unset: API only" data-testid="server-ui-dir" /></label>
       <label>Model runtime library <input bind:value={ort} placeholder="path built in" data-testid="server-ort" /></label>

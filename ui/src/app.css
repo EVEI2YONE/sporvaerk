@@ -141,3 +141,9 @@ label {
 a {
   color: var(--accent);
 }
+
+/* Every "Advanced" fold, in the theme's orange so it is found. */
+details > summary.advanced {
+  color: var(--accent);
+  cursor: pointer;
+}
