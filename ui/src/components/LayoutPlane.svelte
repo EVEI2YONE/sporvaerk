@@ -177,7 +177,7 @@
     const [x, y, , h] = viewBox.split(' ').map(Number);
     return { x, y, bottom: y + h };
   });
-  /** Where the margin's two lines of text stand: above the bin, or at the view's top left. */
+  /** Where the margin's line of text stands: above the bin, or at the view's top left. */
   const marginFoot = $derived(Math.max(-textMm, inView.y + textMm * 2));
   const marginLeft = $derived(Math.max(inner.minX + 1.5, inView.x + textMm * 3));
   // A new grid is a new bin: back to the fit view.
@@ -195,14 +195,6 @@
   }
   const vLines = $derived(bounded ? gridLines(inner.minX, inner.maxX) : gridLines(0, width));
   const hLines = $derived(bounded ? gridLines(inner.minY, inner.maxY) : gridLines(0, height));
-  /** The last cell of a span the pitch does not divide: from its line, and how long it is. */
-  function leftover(lines: number[]) {
-    const [from, to] = [lines.at(-2) ?? 0, lines.at(-1) ?? 0];
-    return to - from < GRID_PITCH_MM - 0.05 ? { from, size: to - from } : null;
-  }
-  const restX = $derived(leftover(vLines));
-  const restY = $derived(leftover(hLines));
-
   /** What a drop is moved by to sit on the drawn grid and the margin's lines. */
   function onGrid(points: Point[]) {
     if (!points.length) return { dx: 0, dy: 0 };
@@ -1379,13 +1371,6 @@
   >
     <!-- the bin floor -->
     <rect x="0" y="0" width={width} height={height} class="floor" />
-    <!-- the part of a cell left over at the far edge -->
-    {#if restX}
-      <rect x={restX.from} y={hLines[0]} width={restX.size} height={(hLines.at(-1) ?? 0) - hLines[0]} class="leftover" />
-    {/if}
-    {#if restY}
-      <rect x={vLines[0]} y={restY.from} width={(vLines.at(-1) ?? 0) - vLines[0]} height={restY.size} class="leftover" />
-    {/if}
     <!-- the grid at its pitch -->
     {#each vLines as x (x)}
       <line x1={x} y1={hLines[0]} x2={x} y2={hLines.at(-1)} class="grid-line" />
@@ -1605,22 +1590,10 @@
       {#each hLines as y (y)}
         <text x={Math.max(-textMm / 2, inView.x + textMm * 2.5)} y={y} text-anchor="end" dominant-baseline="central">{+(y - hLines[0]).toFixed(1)}</text>
       {/each}
-      {#if restX}
-        <text x={restX.from + restX.size / 2} y={hLines[0] + textMm} text-anchor="middle" dominant-baseline="central">{+restX.size.toFixed(1)} mm</text>
-      {/if}
-      {#if restY}
-        <text x={vLines[0] + textMm / 2} y={restY.from + restY.size / 2} dominant-baseline="central">{+restY.size.toFixed(1)} mm</text>
-      {/if}
       {#if bounded}
         <!-- the margin is kept inside the edge: it takes from the size, it adds nothing to it -->
-        <path class="margin-span" d={`M 0 ${marginFoot - textMm * 0.6} H ${inner.minX} m ${-inner.minX} ${-textMm / 2} v ${textMm} M ${inner.minX} ${marginFoot - textMm * 1.1} v ${textMm}`} />
-        <g data-testid="margin-mm" dominant-baseline="central">
-          <!-- two short lines, so a one-cell bin still has room for them -->
-          <text x={marginLeft} y={marginFoot - textMm * 1.2}>margin {+inner.minX.toFixed(1)} mm per side</text>
-          <text x={marginLeft} y={marginFoot}>
-            usable {+(inner.maxX - inner.minX).toFixed(1)} × {+(inner.maxY - inner.minY).toFixed(1)} mm
-          </text>
-        </g>
+        <path class="margin-span" d={`M 0 ${marginFoot} H ${inner.minX} m ${-inner.minX} ${-textMm / 2} v ${textMm} M ${inner.minX} ${marginFoot - textMm / 2} v ${textMm}`} />
+        <text x={marginLeft} y={marginFoot} dominant-baseline="central" data-testid="margin-mm">margin {+inner.minX.toFixed(1)} mm per side</text>
       {/if}
     </g>
     {#if marquee}
@@ -1713,11 +1686,6 @@
     stroke: var(--line);
     stroke-width: 1;
     vector-effect: non-scaling-stroke;
-  }
-  .leftover {
-    fill: var(--muted);
-    opacity: 0.12;
-    pointer-events: none;
   }
   .ruler {
     fill: var(--muted);
