@@ -1070,6 +1070,7 @@
     {#each shownLabels as cur, i (i)}
       <g
         class="bin-label"
+        data-plane-role="label"
         role="button"
         tabindex="-1"
         data-testid={`label-${i}`}
