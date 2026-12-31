@@ -26,13 +26,13 @@ export const BIN_SHORTCUTS: BinShortcutRow[] = [
     id: 'select',
     chords: [['V']],
     label: 'Select',
-    description: 'Drag an item (Alt: no snapping); Shift picks several; Esc clears; V closes the hole picker',
+    description: 'Drag an item (Alt: no snapping); Shift picks several; Esc clears; V closes the notch picker',
   },
   {
     id: 'selectAll',
     chords: [['Ctrl', 'A']],
     label: 'Select all',
-    description: 'Pick every tool, finger hole and label',
+    description: 'Pick every tool, notch and label',
   },
   {
     id: 'group',
@@ -61,8 +61,8 @@ export const BIN_SHORTCUTS: BinShortcutRow[] = [
   {
     id: 'channel',
     chords: [['C']],
-    label: 'Finger hole',
-    description: 'Choose a finger hole shape to add at the bin centre',
+    label: 'Add Notch',
+    description: 'Choose a notch shape to add at the bin centre',
   },
   {
     id: 'snap',

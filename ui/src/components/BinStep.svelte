@@ -215,7 +215,7 @@
       { label: 'Original size', off: !s.resized, run: act('size') },
       { label: 'Reset position', keys: 'R', off: !s.moved, run: act('reset') },
       { label: 'Remove', keys: 'Del', off: s.count === 0, run: act('remove') },
-      ...(s.dropHole ? [{ label: 'Remove finger hole', run: s.dropHole }] : []),
+      ...(s.dropHole ? [{ label: 'Remove notch', run: s.dropHole }] : []),
       { label: 'Select all', keys: 'Ctrl A', line: true, run: act('all') },
       { label: 'Add label here', run: () => addLabel(at) },
       { label: 'Recenter', run: () => void fit() },
@@ -939,7 +939,7 @@
     return () => window.removeEventListener('keydown', onkey);
   });
 
-  // The plane's keys: V (back to selecting), C (finger hole), G (snap), R, Del and ? (the key list). A text field
+  // The plane's keys: V (back to selecting), C (add notch), G (snap), R, Del and ? (the key list). A text field
   // keeps its letters; Ctrl+Z and friends are the board history's.
   $effect(() => {
     const onkey = (event: KeyboardEvent) => {
@@ -1367,7 +1367,7 @@
 
 {#snippet holeRows(list: Cut[], prefix: 'channel' | 'hole')}
   {#if list.length === 0}
-    <p class="muted small">No finger holes yet</p>
+    <p class="muted small">No notches yet</p>
   {/if}
   {#each list as h, i (i)}
     <div class="hole-row" data-testid={`${prefix}-row`}>
@@ -1376,7 +1376,7 @@
         <select
           id={`${prefix}-shape-${i}`}
           class="hole-shape"
-          aria-label="Hole shape"
+          aria-label="Notch shape"
           data-testid={`${prefix}-shape-select`}
           disabled={planeBusy}
           value={h.shape}
@@ -1481,7 +1481,7 @@
         class="ghost"
         disabled={planeBusy}
         data-testid={`${prefix}-remove`}
-        title="Remove this finger hole"
+        title="Remove this notch"
         onclick={() => saveHoleList(list.filter((_, k) => k !== i), prefix === 'channel')}
       >Remove</button>
     </div>
@@ -1494,7 +1494,7 @@
         disabled={planeBusy}
         data-testid={prefix === 'channel' ? 'clear-channels' : 'clear-holes'}
         onclick={() => saveHoleList([], prefix === 'channel')}
-      >Clear holes</button>
+      >Clear notches</button>
     </div>
   {/if}
 {/snippet}
@@ -1826,7 +1826,7 @@
                     </div>
                   {/if}
 
-                  <h5>Finger holes on the bin</h5>
+                  <h5>Notches on the bin</h5>
                   {@render holeRows(channels, 'channel')}
                 </div>
               </details>
@@ -1902,7 +1902,7 @@
                   </span>
                 </summary>
                 <div class="sec-body">
-                  <h5>Finger holes on the tool</h5>
+                  <h5>Notches on the tool</h5>
                   {@render holeRows(holes, 'hole')}
 
                   {#if versions.length > 1}
@@ -2123,7 +2123,7 @@
                 bind:offsetHeight={menuHeight}
                 bind:this={addMenuEl}
                 role="group"
-                aria-label={addMenu.picked ? 'Layout' : 'Add finger hole'}
+                aria-label={addMenu.picked ? 'Layout' : 'Add Notch'}
                 data-testid="finger-hole-menu"
               >
                 {#each menuRows as row (row.label)}

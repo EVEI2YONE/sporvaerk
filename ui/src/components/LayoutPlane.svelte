@@ -1474,7 +1474,7 @@
           }}
           role="button"
           tabindex={ring.length >= 3 ? 0 : -1}
-          aria-label={`Move the finger hole at ${ch.x.toFixed(1)}, ${ch.y.toFixed(1)} mm`}
+          aria-label={`Move the notch at ${ch.x.toFixed(1)}, ${ch.y.toFixed(1)} mm`}
           aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
           data-plane-role="channel"
           data-key={onBin ? `c${target.index}` : undefined}
@@ -1497,7 +1497,7 @@
           class="rotate-handle"
           role="button"
           tabindex="0"
-          aria-label="Turn the finger hole: drag to any angle"
+          aria-label="Turn the notch: drag to any angle"
           data-plane-role="rotate"
           data-testid={`${onBin ? 'channel' : 'hole'}-rotate-${key}`}
           onpointerdown={(e) => startHoleDrag(e, target, ch, true)}

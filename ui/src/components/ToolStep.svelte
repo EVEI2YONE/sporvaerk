@@ -34,7 +34,7 @@
     {size.width.toFixed(1)} × {size.height.toFixed(1)} mm · {tool.outline.length} points ·
     {tool.thickness_mm === null ? 'no thickness set' : `${tool.thickness_mm} mm thick`}
     {#if tool.stations.length > 0}· thickness profile{/if}
-    {#if tool.finger_holes.length > 0}· {tool.finger_holes.length} finger hole(s){/if}
+    {#if tool.finger_holes.length > 0}· with notches{/if}
   </p>
   {#if versions.length > 1}
     <div class="versions" data-testid="tool-versions">

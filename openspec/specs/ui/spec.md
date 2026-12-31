@@ -1542,7 +1542,7 @@ remove handles.
 
 ### Requirement: A pill at the top of the 2D plane holds its tools
 
-The 2D pane MUST show a centred toolbar with Finger hole (C), Snap (G, Off, 1 mm and 5 mm), Alignment (on or off: guides and their snapping, kept in the browser), Grid (total: lines every 42 mm from the bin edge, numbered in mm; inside: the same from the margin's edge, with the margin and the usable size written above, and a cell the pitch does not fill shaded with its length; the Dimensions summary and size line state the same size as the view; kept in the browser; the numbers keep one size on screen and stay at the view's edge when zoomed). A dropped item MUST land flush with a grid or margin line within half a snap step, else a whole number of steps from where the grid starts, Recenter and Keyboard shortcuts (?). Finger hole MUST open a shape picker with the bin centre as its placement point. Selecting is the plane's normal state: pressing Finger hole again, Esc or V MUST close the picker. The pill MUST use generic parts that take no bin state. The Board group MUST omit snap and placement controls.
+The 2D pane MUST show a centred toolbar, which folds away to one Tools button (kept in the browser), with Add Notch (C), Snap (G, Off, 1 mm and 5 mm), Alignment (on or off: guides and their snapping, kept in the browser), Grid (total: lines every 42 mm from the bin edge, numbered in mm; inside: the same from the margin's edge, with the margin and the usable size written above, and a cell the pitch does not fill shaded with its length; the Dimensions summary and size line state the same size as the view; kept in the browser; the numbers keep one size on screen and stay at the view's edge when zoomed). A dropped item MUST land flush with a grid or margin line within half a snap step, else a whole number of steps from where the grid starts, Recenter and Keyboard shortcuts (?). Add Notch MUST open a shape picker with the bin centre as its placement point. Selecting is the plane's normal state: pressing Add Notch again, Esc or V MUST close the picker. Key badges MUST show only while Alt is held; tooltips name the keys. The pill MUST use generic parts that take no bin state. The Board group MUST omit snap and placement controls.
 
 #### Scenario: The pill sits centred over the plane
 
@@ -1551,7 +1551,7 @@ The 2D pane MUST show a centred toolbar with Finger hole (C), Snap (G, Off, 1 mm
 
 #### Scenario: Channel adds a scoop and is disabled without a grid
 
-- **WHEN** the user presses Finger hole in the toolbar
+- **WHEN** the user presses Add Notch in the toolbar
 - **THEN** the shape picker opens and choosing Channel places that shape at the bin centre
 - **AND** the button is disabled without a grid
 
@@ -1568,7 +1568,7 @@ The 2D pane MUST show a centred toolbar with Finger hole (C), Snap (G, Off, 1 mm
 #### Scenario: The key list names every plane key
 
 - **WHEN** the user presses ? or the keyboard button
-- **THEN** the list shows Select (V), Finger hole (C), Snap (G) and Keyboard shortcuts (?)
+- **THEN** the list shows Select (V), Add Notch (C), Snap (G) and Keyboard shortcuts (?)
 
 ### Requirement: The plane's strokes keep one screen width
 

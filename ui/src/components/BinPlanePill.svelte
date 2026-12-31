@@ -6,7 +6,7 @@
   import PillButton from './PillButton.svelte';
   import PillField from './PillField.svelte';
 
-  /** The pill at the top of the 2D plane: the plane's own tools — Finger hole, Snap, Collisions, Recenter and the keyboard list. */
+  /** The pill at the top of the 2D plane: the plane's own tools — Add Notch, Snap, Collisions, Recenter and the keyboard list. */
   let {
     snapStep = $bindable(),
     helpOpen = false,
@@ -40,16 +40,40 @@
     onrecenter: () => void;
     ontogglehelp: () => void;
   } = $props();
+
+  let open = $state(localStorage.getItem('sporvaerk-tools') !== 'closed');
+  function toggleOpen() {
+    open = !open;
+    localStorage.setItem('sporvaerk-tools', open ? 'open' : 'closed');
+  }
+  /** Alt held: the key badges show. */
+  let keys = $state(false);
+  function holdAlt(event: KeyboardEvent) {
+    if (event.key !== 'Alt') return;
+    event.preventDefault(); // or releasing it moves the focus to the browser's menu
+    keys = event.type === 'keydown';
+  }
 </script>
 
-<Pill label="Layout plane" testid="plane-pill">
+<svelte:window onkeydown={holdAlt} onkeyup={holdAlt} onblur={() => (keys = false)} />
+
+<Pill label="Layout plane" testid="plane-pill" class={keys ? 'keys' : ''}>
   <PillButton
-    label="Finger hole"
+    label={open ? 'Hide tools' : 'Tools'}
+    icon={open ? 'minus' : 'plus'}
+    iconOnly={open}
+    expanded={open}
+    testid="pill-toggle"
+    onclick={toggleOpen}
+  />
+  {#if open}
+  <PillButton
+    label="Add Notch"
     icon="channel"
     chord={['C']}
     testid="pill-channel"
     disabled={busy || !canAdd}
-    title="Choose a finger hole shape at the bin centre (C)"
+    title="Choose a notch shape to add at the bin centre"
     expanded={addOpen}
     onclick={onadd}
   />
@@ -58,7 +82,7 @@
       id="pill-snap"
       bind:value={snapStep}
       data-testid="snap-step"
-      title="Snap a dropped tool to this step"
+      title="Drops land flush with a grid or margin line, or a whole step from where the grid starts"
     >
       {#each SNAP_STEPS as s (s)}
         <option value={s}>{s === 0 ? 'Off' : `${s} mm`}</option>
@@ -109,6 +133,7 @@
     testid="pill-keys"
     onclick={ontogglehelp}
   />
+  {/if}
 </Pill>
 
 {#if helpOpen}
@@ -129,6 +154,9 @@
 {/if}
 
 <style>
+  :global(.pill[aria-label='Layout plane']:not(.keys) .kbd) {
+    display: none;
+  }
   .sep {
     width: 1px;
     height: 1.1rem;
