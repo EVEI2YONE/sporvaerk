@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { Cut, Placement, Point, Label } from '../lib/api';
+  import { untrack } from 'svelte';
+  import { realId, type Cut, type Placement, type Point, type Label } from '../lib/api';
   import {
     GRID_PITCH_MM,
     channelHalfExtent,
@@ -97,6 +98,8 @@
     onlabel,
     onitems,
     onaddmenu,
+    activeId,
+    onpick,
     holes = new Map(),
     onholes,
   }: {
@@ -134,6 +137,9 @@
     onlabel?: (labels: Label[]) => void;
     /** A change to several items at once; `refit` when they no longer fit the grid. */
     onitems?: (next: PlaneItems, refit: boolean) => void;
+    /** The drawer's tool, and the word back when another is picked here. */
+    activeId?: number;
+    onpick?: (toolId: number) => void;
   } = $props();
 
   const { width, height } = $derived(gridMm(grid));
@@ -255,10 +261,17 @@
 
   // Keys of channels and labels are list positions, so a longer or shorter board starts over.
   // Derived, so a new list of the same length (a move, a rebuild) keeps the selection.
+  // Either way the drawer's tool ends up picked, so the list and the plane agree.
   const counts = $derived(`${placements.length} ${channels.length} ${labels.length}`);
+  let counted = '';
   $effect(() => {
-    void counts;
-    selected = new Set();
+    const id = activeId;
+    const now = counts;
+    untrack(() => {
+      const held = [...selected].some((k) => k[0] === 't' && realId(Number(k.slice(1))) === id);
+      if (now !== counted || !held) selected = withGroups(board, [`t${id}`]);
+      counted = now;
+    });
   });
 
   const shown = $derived(
@@ -437,7 +450,7 @@
 
   /** A press on the floor — not on a pocket, channel or handle — drags the view. */
   function startPan(e: PointerEvent) {
-    if (e.button !== 0 || e.shiftKey) return;
+    if (e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey) return;
     if ((e.target as Element | null)?.closest('[data-plane-role]')) return;
     e.preventDefault();
     const from = zoom;
@@ -654,7 +667,9 @@
     if (!released) return;
     // snap at the drop, then clamp: the clamp has the last word at the wall
     const final = held(snapAndClamp(released, grid, tools.get(d.toolId) ?? [], insetMm, snapStep));
-    if (final.x_mm !== d.startPlacement.x_mm || final.y_mm !== d.startPlacement.y_mm) {
+    // the clamp rounds to 0.01 mm: a plain click must not count as a move and rebuild
+    const s = d.startPlacement;
+    if (Math.abs(final.x_mm - s.x_mm) > 0.01 || Math.abs(final.y_mm - s.y_mm) > 0.01) {
       lastTools = rememberMove(lastTools, d.toolId, { p: d.startPlacement, grid });
       onplace(final);
     }
@@ -875,6 +890,9 @@
     return band.length >= 3 ? band : pointsOf(key);
   }
 
+  /** The selection's handles keep their size on screen as the bin grows. */
+  const knob = $derived(Math.max(1.4, box.w / 180) / zoom.scale);
+
   const selBox = $derived.by(() => {
     const pts = [...selected].flatMap(pointsOf);
     return pts.length ? bounds(pts) : null;
@@ -919,11 +937,14 @@
     const key = handle ? null : (el.closest('[data-key]')?.getAttribute('data-key') ?? null);
     const floor = !el.closest('[data-plane-role]');
     const picked = key !== null && selected.has(key);
-    press = { x: e.clientX, y: e.clientY, key, floor, add: e.shiftKey, drop: e.shiftKey && picked };
+    const add = e.shiftKey || e.ctrlKey || e.metaKey;
+    press = { x: e.clientX, y: e.clientY, key, floor, add, drop: add && picked };
     if (key !== null) {
-      if (!picked) selected = e.shiftKey ? toggleKey(board, selected, key) : withGroups(board, [key]);
+      if (!picked) selected = add ? toggleKey(board, selected, key) : withGroups(board, [key]);
+      // the tool under the press becomes the one the drawer shows
+      if (key[0] === 't' && !press.drop) onpick?.(Number(key.slice(1)));
       if (selected.size > 1) startGesture(e, 'move');
-    } else if (floor && e.shiftKey) {
+    } else if (floor && add) {
       svg?.setPointerCapture?.(e.pointerId);
       marquee = { from: toMm(e), to: toMm(e) };
     }
@@ -973,7 +994,8 @@
     }
     const wall = inside(g, next);
     next = { ...next, dx: (next.dx ?? 0) + wall.dx, dy: (next.dy ?? 0) + wall.dy };
-    if (!blocked(g, next)) change = next;
+    // only a move stops at a neighbour's band: after a turn or resize the API moves them apart
+    if (g.kind !== 'move' || !blocked(g, next)) change = next;
   }
 
   function releasePlane(e: PointerEvent) {
@@ -982,6 +1004,10 @@
         ? press
         : null;
     press = null;
+    if (gesture?.kind === 'turn' && clicked) {
+      gesture = null;
+      apply({ deg: 90 });
+    }
     if (gesture) {
       const { dx, dy, deg, scale = 1 } = change;
       const changed = Boolean(dx || dy || deg || scale !== 1);
@@ -1130,6 +1156,7 @@
         {/if}
         <!-- the grip: the whole pocket is the handle, this marks its centre -->
         <circle cx={it.c.x} cy={it.c.y} r={1.6 / zoom.scale} class="grip" pointer-events="none" />
+        {#if selected.size < 2 || !selected.has(`t${it.p.tool_id}`)}
         <!-- the turn handle: drag to any angle (it snaps near a quarter turn), click for 90° -->
         <g
           transform={`translate(${it.rot.x} ${it.rot.y}) scale(${1 / zoom.scale})`}
@@ -1147,6 +1174,7 @@
           <circle r="2.8" class="rot-bg" />
           <path d="M -0.9 1.9 A 2.1 2.1 0 1 1 1.9 -0.9" class="rot-arrow" />
         </g>
+        {/if}
         {#if rotating && rotating.toolId === it.p.tool_id}
           <text
             class="rot-readout"
@@ -1346,7 +1374,7 @@
         data-testid="selection-box"
       />
       <g
-        transform={`translate(${selBox.minX} ${selBox.minY}) scale(${1 / zoom.scale})`}
+        transform={`translate(${selBox.minX} ${selBox.minY}) scale(${knob})`}
         class="rotate-handle"
         role="button"
         tabindex="-1"
@@ -1359,7 +1387,7 @@
         <path d="M -0.9 1.9 A 2.1 2.1 0 1 1 1.9 -0.9" class="rot-arrow" />
       </g>
       <g
-        transform={`translate(${selBox.maxX} ${selBox.maxY}) scale(${1 / zoom.scale})`}
+        transform={`translate(${selBox.maxX} ${selBox.maxY}) scale(${knob})`}
         class="size-handle"
         role="button"
         tabindex="-1"

@@ -326,6 +326,13 @@ export interface Placement {
   group?: number | null;
 }
 
+/** A bin may hold several copies of a tool: the board numbers the extra ones into
+ *  `tool_id`, and the API only ever sees the tool's own. */
+export const INSTANCE = 1_000_000;
+export const realId = (id: number) => id % INSTANCE;
+export const asSent = (list: Placement[]) =>
+  list.map((p) => ({ ...p, tool_id: realId(p.tool_id) }));
+
 /** Build a bin from placements the caller names: the backend owns clearance, inset, grid.
  *  With no grid named (null) the backend fits it to the placed pockets and centres the group. */
 export function layoutBin(
@@ -333,7 +340,7 @@ export function layoutBin(
   placements: Placement[],
   opts: BinOptions = {},
 ): Promise<BinResult> {
-  return stl('/api/bins/layout', { ...(grid ?? {}), ...opts, placements });
+  return stl('/api/bins/layout', { ...(grid ?? {}), ...opts, placements: asSent(placements) });
 }
 
 /** One placed pocket's ring as the layout cut it: the outline grown by the fit clearance and
@@ -365,7 +372,7 @@ export function layoutRings(
 ): Promise<RingsResult> {
   return request<RingsResult>('/api/bins/layout?rings=1', {
     method: 'POST',
-    body: JSON.stringify({ ...(grid ?? {}), ...opts, placements }),
+    body: JSON.stringify({ ...(grid ?? {}), ...opts, placements: asSent(placements) }),
   });
 }
 
