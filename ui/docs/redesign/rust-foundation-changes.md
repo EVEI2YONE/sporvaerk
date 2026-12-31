@@ -56,3 +56,15 @@ Where it differs from `rust-foundation`:
 
 Not tested: the server code was not compiled and the app was not built or run. The helper unit
 tests passed (337) with a stand-in runner; `viewer.test.ts` could not load.
+
+## Bin labels (r101 to r105)
+Listed in `rust-foundation-changes-r101-r105.csv`, then merged up to `4b535a3` (Phases 14 to 18).
+In the redesign the labels are a drawer section, typed changes wait like other settings, and only
+the primary mouse button drags or turns a label.
+
+Open, left unfixed on request (all read from code, not run; `rust-foundation` has the same code):
+- Saved labels are not loaded when a bin is reopened, so the next save would erase them.
+- A label inside the walls may be buried in the solid.
+- Dragging a label would pan the view instead: the plane's pan handler also takes the press.
+
+Not compiled, built or run. Helper unit tests passed (337); `viewer.test.ts` could not load.
