@@ -97,6 +97,7 @@
     onlabel,
     onitems,
     onaddmenu,
+    align = true,
     activeId,
     onpick,
     holes = new Map(),
@@ -130,6 +131,8 @@
     onchannel?: (channels: Cut[]) => void;
     /** Open the right-click menu at a point on the plane. */
     onaddmenu: (point: Point, event: MouseEvent, picked: Picked) => void;
+    /** Whether drags and resizes show alignment guides and snap to them; Alt skips one drag. */
+    align?: boolean;
     /** Each tool's finger holes, in its own outline's frame. */
     holes?: Map<number, Cut[]>;
     /** The next hole list for a tool. */
@@ -337,6 +340,7 @@
   /** Every line the moving items can line up with: the other tools' centres, edges and
    *  handles, the channels' and labels' centres and the bin's interior edges and centre. */
   function alignTargets(skip: Set<string>): AlignLine[] {
+    if (!align) return [];
     const out: AlignLine[] = [
       ...alignLines(
         [
@@ -1149,7 +1153,7 @@
     const mine = bounds(g.points);
     let best = { off: reach, scale, guides: [] as AlignLine[] };
     for (const key of allKeys(board)) {
-      if (selected.has(key)) continue;
+      if (!align || selected.has(key)) continue;
       const other = bounds(pointsOf(key));
       for (const [axis, lo, hi] of [['x', 'minX', 'maxX'], ['y', 'minY', 'maxY']] as const) {
         const own = mine[hi] - mine[lo];

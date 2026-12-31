@@ -1519,7 +1519,7 @@ remove handles.
 
 ### Requirement: A pill at the top of the 2D plane holds its tools
 
-The 2D pane MUST show a centred toolbar with Finger hole (C), Snap (G, Off, 1 mm and 5 mm), Recenter and Keyboard shortcuts (?). Finger hole MUST open a shape picker with the bin centre as its placement point. Selecting is the plane's normal state: pressing Finger hole again, Esc or V MUST close the picker. The pill MUST use generic parts that take no bin state. The Board group MUST omit snap and placement controls.
+The 2D pane MUST show a centred toolbar with Finger hole (C), Snap (G, Off, 1 mm and 5 mm), Alignment (on or off: guides and their snapping, kept in the browser), Recenter and Keyboard shortcuts (?). Finger hole MUST open a shape picker with the bin centre as its placement point. Selecting is the plane's normal state: pressing Finger hole again, Esc or V MUST close the picker. The pill MUST use generic parts that take no bin state. The Board group MUST omit snap and placement controls.
 
 #### Scenario: The pill sits centred over the plane
 

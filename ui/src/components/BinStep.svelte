@@ -168,6 +168,12 @@
   let snapStep = $state(0);
   /** The step the G key restores when snap is off. */
   let lastSnap = $state(1);
+  /** Alignment guides while dragging: a preference of this browser, not part of the bin. */
+  let align = $state(localStorage.getItem('sporvaerk-align') !== 'off');
+  function toggleAlign() {
+    align = !align;
+    localStorage.setItem('sporvaerk-align', align ? 'on' : 'off');
+  }
   /** Whether the plane's ? key list is open. */
   let pillHelp = $state(false);
   let loaded = $state(false);
@@ -1945,6 +1951,7 @@
                   {insetMm}
                   {interior}
                   {collide}
+                  {align}
                   {pocketRings}
                   {snapStep}
                   busy={planeBusy}
@@ -1998,6 +2005,8 @@
               busy={planeBusy}
               {collide}
               ontogglecollide={() => ((collide = !collide), void request('keep'))}
+              {align}
+              ontogglealign={toggleAlign}
               canAdd={!!plane}
               canRecenter={placements.length > 0}
               addOpen={addMenu !== null && !addMenu.screen}

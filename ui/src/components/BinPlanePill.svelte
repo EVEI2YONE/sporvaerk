@@ -14,6 +14,8 @@
     canAdd = true,
     collide = true,
     ontogglecollide,
+    align = true,
+    ontogglealign,
     canRecenter = true,
     addOpen = false,
     onadd,
@@ -26,6 +28,8 @@
     canAdd?: boolean;
     collide?: boolean;
     ontogglecollide: () => void;
+    align?: boolean;
+    ontogglealign: () => void;
     canRecenter?: boolean;
     addOpen?: boolean;
     onadd: () => void;
@@ -65,6 +69,14 @@
     disabled={busy}
     title={collide ? 'Tools push each other apart. Press to let them overlap.' : 'Tools may overlap. Press to keep them apart.'}
     onclick={ontogglecollide}
+  />
+  <PillButton
+    label="Alignment"
+    icon="align"
+    pressed={align}
+    testid="pill-align"
+    title={align ? 'Drags snap to alignment guides (Alt skips one). Press to turn off.' : 'Alignment guides are off. Press to turn on.'}
+    onclick={ontogglealign}
   />
   <PillButton
     label="Recenter"
