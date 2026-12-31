@@ -104,7 +104,7 @@ export function removeToolFromBoard(
   if (!isToolInBin(placements, toolId)) {
     return { kind: 'noop' as const, placements, activeId };
   }
-  const rest = removePlacement(placements, toolId);
+  const rest = withInstances(removePlacement(placements, toolId));
   if (rest.length === 0) {
     return {
       kind: 'discard' as const,

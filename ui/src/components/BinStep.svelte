@@ -1083,7 +1083,7 @@
       return;
     }
     ctx.dirty = true;
-    placements = withInstances(change.placements);
+    placements = change.placements;
     syncEntry(ctx, change.activeId);
     await request('fit');
   }
@@ -2465,6 +2465,9 @@
     padding: 0.35rem 0.5rem 0.2rem;
     border-top: 1px solid var(--line-2);
     color: var(--muted);
+  }
+  .menu-head:first-child {
+    border-top: 0;
   }
   .shapes {
     display: grid;

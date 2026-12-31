@@ -725,7 +725,7 @@ watertightness MUST be the `x-sporvaerk-*` header values, never computed in the 
 
 ### Requirement: Several tools share the layout plane
 
-The board MUST list placements and count. **Tools** MUST show each outline tool (at least three points) once, checked when placed; Board MUST have no + <name> chips. Ticking MUST add and auto-fit; unticking MUST remove as the plane handle does. Clicking a row MUST place an unplaced tool and activate it for per-tool settings, with distinct active and ticked states. An empty board MUST show the placeholder and delete its stored bin by id.
+The board MUST list placements and count. **Tools** MUST show each outline tool (at least three points) once, with a − number + count of its copies; Board MUST have no + <name> chips. Raising the count MUST add and auto-fit; lowering it MUST remove the newest copy. Clicking a row MUST place an unplaced tool and activate it for per-tool settings, with distinct active and ticked states. An empty board MUST show the placeholder and delete its stored bin by id.
 
 #### Scenario: A second tool joins the board
 

@@ -859,8 +859,11 @@
   }
 
   // An element that left the board has nothing to go back to.
-  $effect(() => {
-    lastTools = prune(lastTools, placements.map((p) => p.tool_id));
+  let previousToolCount = 0;
+  $effect.pre(() => {
+    const ids = placements.map((p) => p.tool_id);
+    untrack(() => (lastTools = ids.length < previousToolCount ? {} : prune(lastTools, ids)));
+    previousToolCount = ids.length;
   });
 
   // Removing a channel shifts the indices of the ones that follow it.
