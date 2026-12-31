@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { realId, type Cut, type Placement, type Point, type Label } from '../lib/api';
+  import { outlineBox } from '../lib/outline';
   import {
     GRID_PITCH_MM,
     channelHalfExtent,
@@ -1047,7 +1048,24 @@
       corners: [at(b.minX, b.minY), at(b.maxX, b.minY), at(b.maxX, b.maxY), at(b.minX, b.maxY)],
       turn: at((b.minX + b.maxX) / 2, b.minY - 3 * knob),
       size: at(b.maxX, b.maxY),
+      under: at((b.minX + b.maxX) / 2, b.maxY + 3 * knob),
+      beside: at(b.minX - 3 * knob, (b.minY + b.maxY) / 2),
     };
+  });
+
+  /** A lone tool's own width and height at its current size, clearance left out, each written
+   *  along the side of the box it measures. */
+  const measures = $derived.by(() => {
+    const p = selected.size === 1 ? view.placements.find((q) => selected.has(`t${q.tool_id}`)) : null;
+    if (!p || !selBox) return [];
+    const { width: w, height: h } = outlineBox(tools.get(p.tool_id) ?? []);
+    const mm = (v: number) => `${(v * (p.scale ?? 1)).toFixed(1)} mm`;
+    // never upside down
+    const level = (deg: number) => ((((deg + 90) % 180) + 180) % 180) - 90;
+    return [
+      { id: 'width', at: selBox.under, deg: level(selBox.deg), text: mm(w) },
+      { id: 'height', at: selBox.beside, deg: level(selBox.deg - 90), text: mm(h) },
+    ];
   });
 
   export function select(action: SelectAction) {
@@ -1478,6 +1496,17 @@
 
     {#if selBox}
       <path class="selection-box" d={ringPath(selBox.corners)} data-testid="selection-box" />
+      {#each measures as m (m.id)}
+        <text
+          class="rot-readout"
+          transform={`translate(${m.at.x} ${m.at.y}) rotate(${m.deg}) scale(${knob})`}
+          text-anchor="middle"
+          dominant-baseline="central"
+          data-testid={`measure-${m.id}`}
+        >
+          {m.text}
+        </text>
+      {/each}
       {#if selected.size > 1}
       <g
         transform={`translate(${selBox.turn.x} ${selBox.turn.y}) scale(${knob})`}
