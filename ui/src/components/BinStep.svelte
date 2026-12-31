@@ -1005,14 +1005,12 @@
   }
 
   /** A drag keeps the grid; a turn can need a wider one, so it fits (see modeFor). */
-  async function place(next: Placement, gridHint?: Grid | null) {
+  async function place(next: Placement) {
     clearRebuildTimers();
     const prev = placements.find((p) => p.tool_id === next.tool_id);
     if (prev) channels = carryPinnedChannels(channels, next.tool_id, prev, next);
     placements = upsertPlacement(placements, next);
-    // a reset carries the grid the element was in, so the restore is exact (no refit)
-    if (gridHint) grid = gridHint;
-    await request(gridHint ? 'keep' : prev ? modeFor(prev, next) : 'keep');
+    await request(prev ? modeFor(prev, next) : 'keep');
   }
 
   /** An arrow nudge moves the board at once; the request lands once the burst settles. */

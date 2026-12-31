@@ -1492,7 +1492,8 @@ its footprint and centre grip, and a tool outside every channel MUST still drag 
 The plane MUST remember where every placed tool, channel and label was before its last move — a
 drag, a turn, a resize or a burst of arrow nudges. R, or Reset position in the right-click menu,
 MUST put the selected items back there and post the board; the menu item MUST be disabled when
-nothing selected has moved. Delete or Backspace, or Remove in the menu, MUST take the selected
+nothing selected has moved. Only the selected items go back: if a tool's old spot has been taken
+since, it MUST land in the nearest spot inside the walls that is clear of the other tools. Delete or Backspace, or Remove in the menu, MUST take the selected
 items off the board. No key acts while a text field has focus. The canvas MUST NOT draw reset or
 remove handles.
 
@@ -1505,6 +1506,11 @@ remove handles.
 
 - **WHEN** the user nudges a channel three times with the arrow keys and presses R
 - **THEN** the channel returns to where it was before the first nudge
+
+#### Scenario: A reset never stacks tools
+
+- **WHEN** another tool now sits where the reset tool was
+- **THEN** the reset tool lands beside it and the other tool does not move
 
 #### Scenario: Delete removes the selection
 

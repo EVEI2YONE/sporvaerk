@@ -120,7 +120,7 @@
     snapStep?: number;
     busy?: boolean;
     /** A new placement; the grid it belonged to travels with a reset so the restore is exact. */
-    onplace: (placement: Placement, grid?: Grid | null) => void;
+    onplace: (placement: Placement) => void;
     /** An arrow-key nudge: the parent coalesces a burst into one request. */
     onnudge?: (placement: Placement) => void;
     /** A channel moved (drag or arrow key): the next channel list. */
@@ -205,7 +205,7 @@
   /** The element the pointer is over, read from the same markup a press hits. */
   let hover = $state<PlaneTarget>(null);
   /** Where each element was before its last move, so a reset can put it back. */
-  let lastTools = $state<Prev<{ p: Placement; grid: Grid }>>({});
+  let lastTools = $state<Prev<Placement>>({});
   let lastChannels = $state<Prev<Cut>>({});
   let lastLabels = $state<Prev<Label>>({});
   let previousChannelCount = 0;
@@ -429,7 +429,7 @@
     if (cancelled || !r.moved) return;
     const p = placements.find((q) => q.tool_id === r.toolId);
     if (!p || !preview || preview.rotation_deg === p.rotation_deg) return;
-    lastTools = rememberMove(lastTools, p.tool_id, { p, grid });
+    lastTools = rememberMove(lastTools, p.tool_id, p);
     onplace(preview);
   }
 
@@ -678,7 +678,7 @@
     // the clamp rounds to 0.01 mm: a plain click must not count as a move and rebuild
     const s = d.startPlacement;
     if (Math.abs(final.x_mm - s.x_mm) > 0.01 || Math.abs(final.y_mm - s.y_mm) > 0.01) {
-      lastTools = rememberMove(lastTools, d.toolId, { p: d.startPlacement, grid });
+      lastTools = rememberMove(lastTools, d.toolId, d.startPlacement);
       onplace(final);
     }
   }
@@ -847,7 +847,7 @@
     lastTools = rememberNudge(
       lastTools,
       placement.tool_id,
-      { p: placement, grid },
+      placement,
       sinceNudge(`t${placement.tool_id}`),
     );
     (onnudge ?? onplace)(held(next));
@@ -860,22 +860,26 @@
     return at === undefined ? null : Date.now() - at;
   }
 
-  /** Put a placed tool back where it was before its last move. */
-  function resetTool(toolId: number) {
-    const prev = lastTools[toolId];
-    if (!prev) return;
-    lastTools = forget(lastTools, toolId);
-    const group = placements.find((p) => p.tool_id === toolId)?.group;
-    onplace({ ...prev.p, group }, prev.grid);
-  }
-
-  /** Put a channel back where it was before its last move. */
-  function resetChannel(index: number) {
-    const prev = lastChannels[index];
-    if (!prev) return;
-    lastChannels = forget(lastChannels, index);
-    onchannel?.(channels.map((c, i) => (i === index ? prev : c)));
-  }
+  // A refit moves the tools as one: remembered places move with them.
+  let seen: { grid: Grid; placements: Placement[] } | null = null;
+  $effect.pre(() => {
+    const now = { grid, placements };
+    const was = seen;
+    seen = now;
+    if (!was || (was.grid.x === now.grid.x && was.grid.y === now.grid.y)) return;
+    const moves = now.placements.flatMap((p) => {
+      const o = was.placements.find((q) => q.tool_id === p.tool_id);
+      return o ? [{ x: p.x_mm - o.x_mm, y: p.y_mm - o.y_mm }] : [];
+    });
+    const middle = (v: number[]) => v.sort((a, b) => a - b)[v.length >> 1] ?? 0;
+    const dx = middle(moves.map((m) => m.x));
+    const dy = middle(moves.map((m) => m.y));
+    untrack(() => {
+      lastTools = Object.fromEntries(
+        Object.entries(lastTools).map(([id, p]) => [id, { ...p, x_mm: p.x_mm + dx, y_mm: p.y_mm + dy }]),
+      );
+    });
+  });
 
   // An element that left the board has nothing to go back to.
   let previousToolCount = 0;
@@ -896,7 +900,7 @@
   function remember(next: PlaneItems) {
     next.placements.forEach((p, i) => {
       const was = placements[i];
-      if (p !== was) lastTools = rememberMove(lastTools, was.tool_id, { p: was, grid });
+      if (p !== was) lastTools = rememberMove(lastTools, was.tool_id, was);
     });
     next.channels.forEach((c, i) => {
       if (c !== channels[i]) lastChannels = rememberMove(lastChannels, i, channels[i]);
@@ -912,16 +916,44 @@
     return memory[i] !== undefined;
   }
 
-  /** Put the picked items back where they were before their last move. Groups and pins stay. */
+  /** The room a tool takes at a pose: its margin band, or its pocket until that is known. */
+  function bandAt(p: Placement): Point[] {
+    const r = pocketRings.get(p.tool_id);
+    if (!r) return placedPoints(tools.get(p.tool_id) ?? [], p);
+    return ringAt(r.margin.length >= 3 ? r.margin : r.ring, r.at, p);
+  }
+
+  /** `to` inside the walls, or the nearest pose to it that is clear of `others`, if any is. */
+  function freeSpot(to: Placement, others: Point[][]): Placement | null {
+    for (let r = 0; r <= Math.max(width, height); r += 3) {
+      for (let a = 0; a < (r ? 16 : 1); a++) {
+        const turn = (a * Math.PI) / 8;
+        const at = held({ ...to, x_mm: to.x_mm + r * Math.cos(turn), y_mm: to.y_mm + r * Math.sin(turn) });
+        const band = bandAt(at);
+        if (!others.some((o) => ringsOverlap(band, o))) return at;
+      }
+    }
+    return null;
+  }
+
+  /** Put the picked items back where they were before their last move. The rest stay put: a
+   *  tool whose old spot has been taken since goes to the nearest clear one. Groups and pins
+   *  stay. */
   function resetPicked() {
-    const only = selected.size === 1 ? [...selected][0] : '';
-    if (only[0] === 't') return resetTool(Number(only.slice(1)));
+    const going = (p: Placement) => (selected.has(`t${p.tool_id}`) ? lastTools[p.tool_id] : undefined);
+    const taken = placements.filter((p) => !going(p)).map(bandAt);
+    // a turn or size going back needs a refit, as making it did
+    let refit = false;
     const next = {
       placements: placements.map((p) => {
-        const was = selected.has(`t${p.tool_id}`) && lastTools[p.tool_id]?.p;
+        const was = going(p);
         if (!was) return p;
         lastTools = forget(lastTools, p.tool_id);
-        return { ...was, group: p.group };
+        const to = { ...was, group: p.group };
+        const spot = freeSpot(to, taken);
+        refit ||= !spot || was.rotation_deg !== p.rotation_deg || was.scale !== p.scale;
+        taken.push(bandAt(spot ?? to));
+        return spot ?? to;
       }),
       channels: channels.map((c, i) => {
         // a channel pinned to a picked tool goes back with it
@@ -946,7 +978,7 @@
     ) {
       return;
     }
-    onitems?.(next, false);
+    onitems?.(next, refit);
   }
 
   // Removing a channel shifts the indices of the ones that follow it.
