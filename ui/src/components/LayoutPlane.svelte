@@ -216,6 +216,8 @@
   const nudgedAt: Record<string, number> = {};
   /** The picked items' keys (see `lib/selection.ts`). */
   let selected = $state.raw(new Set<string>());
+  /** A tool's own finger hole, picked on its own: picking the tool does not pick its holes. */
+  let pickedHole = $state('');
   /** A group move, or a turn or resize from the selection's handles. */
   let gesture = $state.raw<{
     kind: 'move' | 'turn' | 'size';
@@ -692,6 +694,7 @@
     if (!busy && at.x >= 0 && at.x <= width && at.y >= 0 && at.y <= height) {
       // a right click on an unpicked item picks it first
       const key = (e.target as Element).closest('[data-key]')?.getAttribute('data-key');
+      if (key) pickedHole = '';
       if (key && !selected.has(key)) selected = withGroups(board, [key]);
       // a tool's own finger hole is not a selectable item: offer its removal by name
       const id = (e.target as Element).getAttribute('data-hole');
@@ -743,6 +746,8 @@
   ]);
 
   function changeHole({ toolId, index }: HoleTarget, next?: Cut) {
+    // the holes after a removed one move up: the pick would land on a neighbour
+    if (!next) pickedHole = '';
     if (toolId === null) {
       onchannel?.(next
         ? channels.map((c, i) => (i === index ? next : c))
@@ -1042,8 +1047,11 @@
   });
 
   export function select(action: SelectAction) {
+    const hole = shownHoles.find((h) => !h.onBin && h.key === pickedHole);
+    if (action === 'all' || action === 'none') pickedHole = '';
     if (action === 'all') selected = allKeys(board);
     else if (action === 'none') selected = new Set();
+    else if (action === 'remove' && hole && !busy) changeHole(hole.target);
     else if (busy || selected.size < (action === 'group' ? 2 : 1)) return;
     else if (action === 'reset') resetPicked();
     else if (action === 'size') {
@@ -1088,6 +1096,8 @@
     const key = handle ? null : (el.closest('[data-key]')?.getAttribute('data-key') ?? null);
     const floor = !el.closest('[data-plane-role]');
     const picked = key !== null && selected.has(key);
+    if (!handle) pickedHole = el.closest('[data-hole]')?.getAttribute('data-hole') ?? '';
+    if (pickedHole) selected = new Set();
     const add = e.shiftKey || e.ctrlKey || e.metaKey;
     press = { x: e.clientX, y: e.clientY, key, floor, add, drop: add && picked };
     if (key !== null) {
@@ -1376,7 +1386,7 @@
           d={ring.length >= 3 ? ringPath(ring) : ''}
           class={{
             'channel-rect': true,
-            selected: onBin && selected.has(`c${target.index}`),
+            selected: onBin ? selected.has(`c${target.index}`) : pickedHole === key,
             dragging: dragChannel !== null && holeKey(dragChannel.target) === key,
           }}
           role="button"
@@ -1393,18 +1403,8 @@
           onpointercancel={endHoleDrag}
           onkeydown={(e) => nudgeHoleKey(e, target, ch)}
         />
-        {#if ring.length >= 3}
-          <circle
-            cx={ch.x}
-            cy={ch.y}
-            r={1.6 / zoom.scale}
-            class="grip"
-            pointer-events="none"
-            data-testid={onBin ? 'channel-grip-' + key : undefined}
-          />
-        {/if}
       </g>
-      {@const picked = selected.has(onBin ? `c${target.index}` : `t${target.toolId}`)}
+      {@const picked = onBin ? selected.has(`c${target.index}`) : pickedHole === key}
       <!-- the turn handle, above the hole: drag to any angle (it snaps near a quarter turn) -->
       {#if picked && !(onBin && selected.size > 1) && (ring.length >= 3 || (dragChannel && holeKey(dragChannel.target) === key))}
         <g
@@ -1700,9 +1700,6 @@
     font-size: 3px;
     pointer-events: none;
     user-select: none;
-  }
-  .grip {
-    fill: var(--accent);
   }
   .rot-bg {
     fill: var(--panel);

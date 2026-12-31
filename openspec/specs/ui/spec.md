@@ -1351,13 +1351,13 @@ pointer is over — the same markup a press hits — and leaving the plane MUST 
 
 ### Requirement: A channel is drawn on the plane and can be dragged
 
-The plane MUST draw every finger hole's footprint with a centre grip and rotation and removal handles. Dragging or nudging MUST move the hole, snapping on drop and clamping bin-owned holes to the keep-out. Arrows MUST nudge 0.5 mm (2 mm with Shift). Each edit MUST save to the current owner and rebuild the bin.
+The plane MUST draw every finger hole's footprint and give the picked one a rotation handle; picking a tool MUST NOT pick its holes. Dragging or nudging MUST move the hole, snapping on drop and clamping bin-owned holes to the keep-out. Arrows MUST nudge 0.5 mm (2 mm with Shift). Each edit MUST save to the current owner and rebuild the bin.
 
 #### Scenario: A channel appears on the plane
 
 - **WHEN** a board has one channel
-- **THEN** the plane draws its rectangle at its centre, with `data-testid="channel-0"` and a
-  grip point, and the cursor over it is the grabbing hand
+- **THEN** the plane draws its rectangle at its centre, with `data-testid="channel-0"`, and the
+  cursor over it is the grabbing hand
 
 #### Scenario: Dragging a channel moves it and the bin follows
 
@@ -1475,7 +1475,7 @@ Cutout group MUST show Clearance as a slider with no preset chips.
 
 On the layout plane every channel MUST be drawn above the placed tools, so where a channel's
 footprint overlaps a pocket a press grabs the channel, not the tool. The channel MUST keep
-its footprint and centre grip, and a tool outside every channel MUST still drag as before.
+its footprint, and a tool outside every channel MUST still drag as before.
 
 #### Scenario: A press on the overlap grabs the channel
 
