@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { Cut } from './api';
 import { cutInToolFrame, cutOnPlane, placedPoints, placementFrame } from './layout';
 import {
+  describe as summary,
   limitScale,
+  originalSize,
+  removeItems,
   regroup,
   shiftInside,
   toggleKey,
@@ -89,5 +92,20 @@ describe('a tool in a turned selection', () => {
     const after = placedPoints(outline, out.placements[0])[1];
     expect(after.x).toBeCloseTo((before.x - before.y) * Math.SQRT1_2, 6);
     expect(after.y).toBeCloseTo((before.x + before.y) * Math.SQRT1_2, 6);
+  });
+});
+
+describe('menu actions', () => {
+  const big = { ...items, placements: [{ ...items.placements[0], scale: 2 }] };
+
+  it('says what is picked, and restores the traced size', () => {
+    expect(summary(big, new Set(['t1']))).toEqual({ count: 1, grouped: false, resized: true });
+    expect(originalSize(big, new Set(['t1'])).placements[0].scale).toBeUndefined();
+  });
+
+  it('removes the pick and frees what was pinned to a removed tool', () => {
+    const out = removeItems(items, new Set(['t1', 'c0']));
+    expect(out.placements).toEqual([]);
+    expect(out.channels).toEqual([{ ...hole, pinned_to: null }]);
   });
 });

@@ -55,13 +55,17 @@
   import {
     allKeys,
     bounds,
+    describe,
     limitScale,
+    originalSize,
     regroup,
+    removeItems,
     shiftInside,
     toggleKey,
     transformItems,
     transformPoint,
     withGroups,
+    type Picked,
     type PlaneItems,
     type SelectAction,
     type Transform,
@@ -120,8 +124,8 @@
     onremove?: (toolId: number) => void;
     /** A channel moved (drag or arrow key): the next channel list. */
     onchannel?: (channels: Cut[]) => void;
-    /** Open the shape picker at a point on the plane. */
-    onaddmenu: (point: Point, event: MouseEvent) => void;
+    /** Open the right-click menu at a point on the plane. */
+    onaddmenu: (point: Point, event: MouseEvent, picked: Picked) => void;
     /** Each tool's finger holes, in its own outline's frame. */
     holes?: Map<number, Cut[]>;
     /** The next hole list for a tool. */
@@ -658,7 +662,10 @@
     e.preventDefault();
     const at = toMm(e);
     if (!busy && at.x >= 0 && at.x <= width && at.y >= 0 && at.y <= height) {
-      onaddmenu(at, e);
+      // a right click on an unpicked item picks it first
+      const key = (e.target as Element).closest('[data-key]')?.getAttribute('data-key');
+      if (key && !selected.has(key)) selected = withGroups(board, [key]);
+      onaddmenu(at, e, describe(board, selected));
     }
   }
 
@@ -868,8 +875,22 @@
   export function select(action: SelectAction) {
     if (action === 'all') selected = allKeys(board);
     else if (action === 'none') selected = new Set();
-    else if (!busy && selected.size > (action === 'group' ? 1 : 0))
-      onitems?.(regroup(board, selected, action === 'group'), false);
+    else if (busy || selected.size < (action === 'group' ? 2 : 1)) return;
+    else if (action === 'turn') apply({ deg: 90 });
+    else if (action === 'size') onitems?.(originalSize(board, selected), false);
+    else if (action === 'remove') {
+      const next = removeItems(board, selected);
+      onitems?.(next, next.placements.length < placements.length);
+    } else onitems?.(regroup(board, selected, action === 'group'), false);
+  }
+
+  /** Change the pick at once, kept inside the walls. */
+  function apply(change: Transform) {
+    const points = [...selected].flatMap(pointsOf);
+    const centre = outlineCentre(points);
+    const wall = shiftInside(bounds(points.map((p) => transformPoint(p, centre, change))), inner);
+    const held = { ...change, dx: (change.dx ?? 0) + wall.dx, dy: (change.dy ?? 0) + wall.dy };
+    onitems?.(transformItems(board, selected, centre, held, tools), !wall.fits);
   }
 
   function startGesture(e: PointerEvent, kind: 'move' | 'turn' | 'size') {
@@ -985,14 +1006,7 @@
     if (!dir || selected.size < 2 || !selected.has(key)) return false;
     e.preventDefault();
     const step = e.shiftKey ? 2 : 0.5;
-    const next = { dx: dir[0] * step, dy: dir[1] * step };
-    const origin = { x: 0, y: 0 };
-    const box = bounds([...selected].flatMap(pointsOf).map((p) => transformPoint(p, origin, next)));
-    const wall = shiftInside(box, inner);
-    onitems?.(
-      transformItems(board, selected, origin, { dx: next.dx + wall.dx, dy: next.dy + wall.dy }, tools),
-      false,
-    );
+    apply({ dx: dir[0] * step, dy: dir[1] * step });
     return true;
   }
 

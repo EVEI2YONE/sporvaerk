@@ -4,7 +4,14 @@
 import type { Cut, Label, Placement, Point } from './api';
 import { normaliseDegrees, placementFrame, scaleCut, type Interior } from './layout';
 
-export type SelectAction = 'all' | 'none' | 'group' | 'ungroup';
+export type SelectAction = 'all' | 'none' | 'group' | 'ungroup' | 'turn' | 'size' | 'remove';
+
+/** What a menu needs to know about the pick. */
+export interface Picked {
+  count: number;
+  grouped: boolean;
+  resized: boolean;
+}
 
 /** Everything on the plane that can be selected. */
 export interface PlaneItems {
@@ -75,6 +82,36 @@ export function regroup(items: PlaneItems, keys: Set<string>, join: boolean): Pl
   const group = join ? Math.max(0, ...[...groups(items).values()].map((g) => g ?? 0)) + 1 : null;
   const set = <T>(v: T): T => ({ ...v, group });
   return mapItems(items, (k) => keys.has(k), { tool: set, channel: set, label: set });
+}
+
+export function describe(items: PlaneItems, keys: Set<string>): Picked {
+  const of = groups(items);
+  return {
+    count: keys.size,
+    grouped: [...keys].some((k) => of.get(k) != null),
+    resized: items.placements.some((p) => keys.has(`t${p.tool_id}`) && (p.scale ?? 1) !== 1),
+  };
+}
+
+/** The picked tools back at their traced size. */
+export function originalSize(items: PlaneItems, keys: Set<string>): PlaneItems {
+  return {
+    ...items,
+    placements: items.placements.map((p) =>
+      keys.has(`t${p.tool_id}`) ? { ...p, scale: undefined } : p,
+    ),
+  };
+}
+
+/** The board without the picked items; a channel pinned to a removed tool is freed. */
+export function removeItems(items: PlaneItems, keys: Set<string>): PlaneItems {
+  return {
+    placements: items.placements.filter((p) => !keys.has(`t${p.tool_id}`)),
+    channels: items.channels
+      .filter((_, i) => !keys.has(`c${i}`))
+      .map((c) => (c.pinned_to && keys.has(`t${c.pinned_to}`) ? { ...c, pinned_to: null } : c)),
+    labels: items.labels.filter((_, i) => !keys.has(`l${i}`)),
+  };
 }
 
 /** Where a point lands: resized and turned about `centre`, then shifted. */

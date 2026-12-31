@@ -31,7 +31,7 @@
     type BinStart,
   } from '../lib/binTools';
   import { matchBinShortcut } from '../lib/binShortcuts';
-  import type { PlaneItems, SelectAction } from '../lib/selection';
+  import type { Picked, PlaneItems, SelectAction } from '../lib/selection';
   import { formatBinInfo, outlineBox } from '../lib/outline';
   import { alignedNote } from '../lib/summary';
   import {
@@ -169,7 +169,21 @@
     addFingerHole: (at: Point, shape: HoleShape) => void;
     select: (action: SelectAction) => void;
   }>();
-  let addMenu = $state<{ at: Point; screen?: Point } | null>(null);
+  /** The finger hole shapes; a right click (`screen`, `picked`) adds the layout actions. */
+  let addMenu = $state<{ at: Point; screen?: Point; picked?: Picked } | null>(null);
+  const menuActions = $derived.by(() => {
+    const s = addMenu?.picked;
+    if (!s) return [];
+    const all: [SelectAction, string, boolean][] = [
+      ['group', 'Group', s.count > 1],
+      ['ungroup', 'Ungroup', s.grouped],
+      ['turn', 'Rotate 90°', s.count > 0],
+      ['size', 'Original size', s.resized],
+      ['remove', 'Remove', s.count > 0],
+      ['all', 'Select all', true],
+    ];
+    return all.filter(([, , shown]) => shown);
+  });
   let addMenuEl = $state<HTMLDivElement>();
   const planeBusy = $derived(!loaded || generating || holesBusy || historyBusy || turnBusy);
 
@@ -185,8 +199,8 @@
     addMenu = addMenu && !addMenu.screen ? null : { at: gridCentre(grid) };
   }
 
-  function openAddMenu(at: Point, event: MouseEvent) {
-    addMenu = { at, screen: { x: event.clientX, y: event.clientY } };
+  function openAddMenu(at: Point, event: MouseEvent, picked: Picked) {
+    addMenu = { at, screen: { x: event.clientX, y: event.clientY }, picked };
   }
 
   function dismissAddMenu(event: PointerEvent) {
@@ -201,6 +215,11 @@
     const { at } = addMenu;
     addMenu = null;
     plane?.addFingerHole(at, shape);
+  }
+
+  function chooseAction(run: () => void) {
+    addMenu = null;
+    run();
   }
   /** An arrow-key burst coalesces into one request (trailing debounce). */
   let nudgeTimer = $state.raw<ReturnType<typeof setTimeout> | null>(null);
@@ -1036,10 +1055,10 @@
   }
 
   /** Add a label at the bin's centre and rebuild the board. */
-  function addLabel() {
+  function addLabel(at?: Point) {
     const g = grid;
-    const x = g ? (g.x * 42) / 2 : 21;
-    const y = g ? (g.y * 42) / 2 : 21;
+    const x = at?.x ?? (g ? (g.x * 42) / 2 : 21);
+    const y = at?.y ?? (g ? (g.y * 42) / 2 : 21);
     labels = [
       ...labels,
       {
@@ -1075,7 +1094,19 @@
    *  `refit` grows the grid when the selection no longer fits it. */
   async function setItems(next: PlaneItems, refit: boolean) {
     clearRebuildTimers();
+    const removed = next.placements.length < placements.length;
+    if (removed && next.placements.length === 0) {
+      if (boardHistory !== null) boardHistory = recordDiscard(boardHistory);
+      await discardBoard();
+      return;
+    }
     ({ placements, channels, labels } = next);
+    if (removed) {
+      const active = activeForPlacements(placements, tool?.id ?? null);
+      if (active !== null && active !== tool?.id) switchActiveTool(active);
+      ctx.dirty = true;
+      syncEntry(ctx, active);
+    }
     await request(refit ? 'fit' : 'keep');
   }
 
@@ -1803,11 +1834,20 @@
                 style:--menu-y={addMenu.screen ? `${addMenu.screen.y}px` : undefined}
                 bind:this={addMenuEl}
                 role="group"
-                aria-label="Add finger hole"
+                aria-label={addMenu.picked ? 'Layout' : 'Add finger hole'}
                 data-testid="finger-hole-menu"
               >
+                {#if addMenu.picked}
+                  {@const at = addMenu.at}
+                  {#each menuActions as [action, label] (action)}
+                    <button type="button" onclick={() => chooseAction(() => plane?.select(action))}>{label}</button>
+                  {/each}
+                  <button type="button" onclick={() => chooseAction(() => addLabel(at))}>Add label here</button>
+                  <button type="button" onclick={() => chooseAction(() => void fit())}>Recenter</button>
+                  <span class="menu-head">Add finger hole</span>
+                {/if}
                 {#each HOLE_SHAPES as shape (shape)}
-                  <button type="button" onclick={() => chooseHole(shape)}>{shapeLabel(shape)}</button>
+                  <button type="button" class="shape" onclick={() => chooseHole(shape)}>{shapeLabel(shape)}</button>
                 {/each}
               </div>
             {/if}
@@ -2252,6 +2292,7 @@
     z-index: 6;
     width: 10rem;
     max-height: min(15rem, 100vh);
+    align-content: start;
     overflow-y: auto;
     padding: 0.3rem;
     display: grid;
@@ -2263,11 +2304,20 @@
   .hole-menu.context {
     position: fixed;
     left: clamp(0px, var(--menu-x), calc(100vw - 10rem));
-    top: clamp(0px, var(--menu-y), calc(100vh - 15rem));
+    top: clamp(0px, var(--menu-y), calc(100vh - 24rem));
+    max-height: min(24rem, 100vh);
   }
   .hole-menu button {
     text-align: left;
+    font-size: var(--text-xs);
+  }
+  .hole-menu .shape {
     text-transform: capitalize;
+  }
+  .menu-head {
+    padding-top: 0.3rem;
+    border-top: 1px solid var(--line-2);
+    color: var(--muted);
     font-size: var(--text-xs);
   }
 </style>
