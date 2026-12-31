@@ -23,6 +23,7 @@ export interface Cut {
   depth_override?: number | null;
   /** The tool this cut is pinned to: a channel pinned to a placed tool rides its moves. */
   pinned_to?: number | null;
+  group?: number | null;
 }
 
 export interface Tool {
@@ -299,6 +300,10 @@ export interface Placement {
   x_mm: number;
   y_mm: number;
   rotation_deg: number;
+  /** Resized on the plane: the outline and its finger holes are scaled by this. */
+  scale?: number;
+  /** Items sharing a number are selected and transformed together. */
+  group?: number | null;
 }
 
 /** Build a bin from placements the caller names: the backend owns clearance, inset, grid.
@@ -355,6 +360,7 @@ export interface Label {
   depth_mm: number;
   family: 'sans' | 'serif';
   mode: 'raised' | 'engraved';
+  group?: number | null;
 }
 
 export interface BinSaveBody {
