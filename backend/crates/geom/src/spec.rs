@@ -37,6 +37,54 @@ pub struct BinSpec {
     /// are cut whether or not the bin holds any tools, and are clipped to the bin interior.
     #[serde(default)]
     pub channels: Vec<Cut>,
+    /// Text labels on the bin's top face, raised or engraved.
+    #[serde(default)]
+    pub labels: Vec<Label>,
+}
+
+/// A font face a label can be set in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum LabelFamily {
+    #[default]
+    Sans,
+    Serif,
+}
+
+/// Whether a label stands proud of the surface or is cut into it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum LabelMode {
+    #[default]
+    Raised,
+    Engraved,
+}
+
+/// A text label on the bin's top face, anchored at its centre in the layout frame.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Label {
+    pub text: String,
+    #[serde(default)]
+    pub x_mm: f64,
+    #[serde(default)]
+    pub y_mm: f64,
+    #[serde(default)]
+    pub rotation_deg: f64,
+    #[serde(default = "default_label_size")]
+    pub size_mm: f64,
+    #[serde(default = "default_label_depth")]
+    pub depth_mm: f64,
+    #[serde(default)]
+    pub family: LabelFamily,
+    #[serde(default)]
+    pub mode: LabelMode,
+}
+
+fn default_label_size() -> f64 {
+    6.0
+}
+fn default_label_depth() -> f64 {
+    0.6
 }
 
 fn default_true() -> bool {
@@ -70,6 +118,7 @@ impl Default for BinSpec {
             cutout_depth: 20.0,
             cutout_chamfer: 0.0,
             channels: Vec::new(),
+            labels: Vec::new(),
         }
     }
 }

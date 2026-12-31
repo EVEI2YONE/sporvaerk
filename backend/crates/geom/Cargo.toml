@@ -9,3 +9,4 @@ sporvaerk-core = { path = "../core" }
 serde.workspace = true
 thiserror.workspace = true
 manifold-rust = "0.19"
+ttf-parser = "0.25"

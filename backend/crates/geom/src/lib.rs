@@ -17,6 +17,7 @@ pub mod shell;
 pub mod smooth;
 pub mod spec;
 pub mod stl;
+pub mod text;
 
 pub use bridge::{ToolPocket, ToolProfile, placed_pocket, pocket_for_tool};
 pub use chamfer::{effective_chamfer, pocket_chamfer};
@@ -163,6 +164,20 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
         }
     }
 
+    // labels: text on the top face, raised (unioned) or engraved (cut) by its depth
+    let mut raised: Vec<Manifold> = Vec::new();
+    for label in &spec.labels {
+        if label.text.trim().is_empty() {
+            continue;
+        }
+        if let Some(solid) = crate::text::label_at(label, wall_top_z, outer_w, outer_h) {
+            match label.mode {
+                crate::spec::LabelMode::Raised => raised.push(solid),
+                crate::spec::LabelMode::Engraved => cutters.push(solid),
+            }
+        }
+    }
+
     // finger channels: bin-level scoops that join several pockets. They belong to the bin,
     // not to a tool, so they cut whether or not the bin holds tools, at the bin's cutout
     // depth (or their own override), and are clipped to the interior so they never breach
@@ -246,6 +261,11 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
             Manifold::batch_boolean(&cutters, manifold_rust::types::OpType::Add)
         };
         body = body.difference(&all);
+    }
+
+    // raised labels stand on the top face: union them into the finished body
+    for solid in &raised {
+        body += solid;
     }
 
     let solid = body.translate(Vec3::new(0.0, 0.0, 0.0));
