@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { curve, type Knot } from '../lib/section';
+  import { curve, MAX_KNOTS, type Knot } from '../lib/section';
 
   /** One cross section drawn to scale in mm: its points to drag, the photo of that view behind
    *  it, and zoom and pan. `off` is what the other line adds under a point and `unit` the mm one
@@ -202,7 +202,7 @@
       class={['grip', { picked: picked === i }]}
       cx={k.at * length}
       cy={tall - level(k.at)}
-      r={size * 0.55}
+      r={size * 0.42}
       role="slider"
       tabindex="0"
       aria-label="Point {i + 1}"
@@ -215,7 +215,7 @@
   {/each}
 </svg>
 <div class="row">
-  <button type="button" class="ghost" disabled={knots.length >= 64} onclick={append} data-testid="section-{name}-add">Add point</button>
+  <button type="button" class="ghost" disabled={knots.length >= MAX_KNOTS} onclick={append} data-testid="section-{name}-add">Add point</button>
   {#if sel !== null}
     <label>
       Rise (mm)
@@ -289,7 +289,7 @@
   }
   .floor {
     fill: var(--accent-muted);
-    fill-opacity: 0.6;
+    fill-opacity: 0.35;
   }
   .line {
     stroke: var(--accent);
@@ -300,16 +300,17 @@
     pointer-events: none;
   }
   .grip {
-    fill: var(--bg);
-    fill-opacity: 0.6;
-    stroke: var(--accent);
-    stroke-width: 2;
+    /* as the paper corners' handles: see-through, so the photo shows */
+    fill: rgba(122, 184, 255, 0.45);
+    stroke: #fff;
+    stroke-width: 1;
     vector-effect: non-scaling-stroke;
     cursor: grab;
   }
   .grip.picked {
     fill: var(--accent);
-    fill-opacity: 1;
+    fill-opacity: 0.6;
+    stroke: var(--accent);
   }
   label {
     margin: 0;

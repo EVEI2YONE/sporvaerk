@@ -162,7 +162,7 @@ function fromSide(s: ToolShots, view: string, ring: Point[]) {
   return {
     across: (f: number, half: number) =>
       across(uv, along.lo + (turn(f) - half) * along.span, along.lo + (turn(f) + half) * along.span),
-    points: uv.map((p) => turn((p.u - along.lo) / along.span)),
+    points: lowerEdge(uv).map((p) => turn((p.u - along.lo) / along.span)),
     length: along.span,
   };
 }
@@ -180,14 +180,17 @@ function fromEnd(s: ToolShots, view: string, ring: Point[]) {
   return {
     rise: (at: number, half: number) =>
       Math.min(1, Math.max(0, (across(uv, lo + (at - half) * width, lo + (at + half) * width)[0] - low) / width)),
-    points: uv.map((p) => (p.u - lo) / width),
+    points: lowerEdge(uv).map((p) => (p.u - lo) / width),
     height: Math.max(...uv.map((p) => p.v)) - low,
   };
 }
 
-/** Where the views' own traced points are, kept off the very tips, which have no width. */
+/** A ring's points on its lower edge: the ones the floor is read from. */
+const lowerEdge = (uv: { u: number; v: number }[]) => uv.filter((p) => p.v - across(uv, p.u, p.u)[0] < 0.05);
+
+/** Where the views' own lower-edge points are along their length. */
 const ownPoints = (views: { points: number[] }[]) =>
-  [...new Set(views.flatMap((v) => v.points).map((f) => Math.round(Math.min(0.99, Math.max(0.01, f)) * 1000) / 1000))].sort(
+  [...new Set(views.flatMap((v) => v.points).map((f) => Math.round(Math.min(1, Math.max(0, f)) * 1000) / 1000))].sort(
     (a, b) => a - b,
   );
 
@@ -311,7 +314,8 @@ export function depthFrom(s: ToolShots, outline: Point[], exact = false) {
       thickness_mm: tenth(Math.max(...(read.length ? read.map((v) => v.thickness[k]) : ends.map((e) => e.height)))),
       under: read.length ? tenth(Math.min(...read.map((v) => v.under[k]))) : 0,
     }))
-    .filter((v) => v.thickness_mm > 0)
+    // a traced tip has no thickness, but its height off the ground is still a point of the floor
+    .filter((v) => exact || v.thickness_mm > 0)
     .sort((a, b) => a.u - b.u);
   // the pocket's strips run along the profile axis turned a quarter; the ends' run left to right
   const flipped = crossFlipped(frontTop, to.deg);

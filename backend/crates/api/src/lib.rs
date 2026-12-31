@@ -356,9 +356,9 @@ fn with_cross(mut pocket: Pocket, tool: Option<&Tool>) -> Pocket {
     pocket
 }
 
-/// A hand-tuned section's points: at most 64, in order from 0 to 1, rising 0 to `most`.
+/// A hand-tuned section's points: at most 256, in order from 0 to 1, rising 0 to `most`.
 fn knots_fit(knots: &[sporvaerk_core::Knot], most: f64) -> bool {
-    knots.len() <= 64
+    knots.len() <= 256
         && knots.windows(2).all(|w| w[0].at <= w[1].at)
         && knots
             .iter()

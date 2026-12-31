@@ -462,9 +462,10 @@
   async function saveShots(tool: Tool, outline: Point[]) {
     try {
       const p = depthFrom(shots, outline);
-      const own = shots.section;
+      const traced = p ? fromPhotos(shots, outline, true) : undefined;
+      // as traced unless the user picked otherwise
+      const own = shots.section ?? traced;
       if (p || own) {
-        const traced = p ? fromPhotos(shots, outline, true) : undefined;
         const shape = { under: p?.under ?? [], cross: p?.cross ?? [], length: own?.length, width: own?.width, traced };
         const axis = own?.deg ?? p!.axisDeg;
         const step = tool.profile_step_mm ?? 0.1;

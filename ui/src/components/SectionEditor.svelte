@@ -53,7 +53,7 @@
     C: lines.point(f, cross[0]),
     D: lines.point(f, cross[1]),
   });
-  const knob = $derived(pad / 3);
+  const knob = $derived(pad / 4);
   const handle = $derived(lines.point(-knob / (Math.hypot(ends.B.x - ends.A.x, ends.B.y - ends.A.y) || 1) / 0.5, here.v));
 
   /** Each graph: its points, what the other line adds under one of them, the mm one unit of rise
@@ -124,9 +124,6 @@
 <div class="section" data-testid="section-editor">
   <div class="row" role="group" aria-label="Floor profile">
     <span>Profile</span>
-    <button type="button" class={['ghost', { on: !exact }]} aria-pressed={!exact} onclick={() => choose(smooth)} data-testid="section-smooth">
-      Smoothed
-    </button>
     <button
       type="button"
       class={['ghost', { on: exact }]}
@@ -136,6 +133,9 @@
       data-testid="section-exact"
     >
       As traced
+    </button>
+    <button type="button" class={['ghost', { on: !exact }]} aria-pressed={!exact} onclick={() => choose(smooth)} data-testid="section-smooth">
+      Smoothed
     </button>
   </div>
   <p class="muted">
@@ -253,10 +253,9 @@
     pointer-events: none;
   }
   .grip {
-    fill: var(--bg);
-    fill-opacity: 0.6;
-    stroke: var(--accent);
-    stroke-width: 2;
+    fill: rgba(122, 184, 255, 0.45);
+    stroke: #fff;
+    stroke-width: 1;
     vector-effect: non-scaling-stroke;
     cursor: grab;
   }

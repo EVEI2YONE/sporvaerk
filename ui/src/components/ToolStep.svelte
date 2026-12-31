@@ -31,22 +31,27 @@
   let draft = $state.raw<Section | null>(null);
   let note = $state('');
   const stored = $derived(fromTool(tool));
-  const tuned = $derived(!!tool.profile_shape?.length?.length);
+  /** Sections of the user's own are kept, not just the ones as traced. */
+  const tuned = $derived.by(() => {
+    const { length = [], width = [], traced } = tool.profile_shape ?? {};
+    return length.length > 0 && JSON.stringify([length, width]) !== JSON.stringify([traced?.length, traced?.width]);
+  });
   const smooth = $derived(
     fromTool({ ...tool, profile_shape: tool.profile_shape && { ...tool.profile_shape, length: [], width: [] } }),
   );
 
-  /** Keep the sections on the tool; with none, drop back to what the photos said. */
+  /** Keep the sections on the tool; with none, drop back to the ones as traced. */
   async function saveSections(own: Section | null) {
     const { under = [], cross = [], traced } = tool.profile_shape ?? {};
     const shape = { under, cross, traced };
+    const kept = own ?? traced;
     try {
       const res = await setThicknessProfile(
         tool.id,
         tool.stations,
         tool.profile_step_mm ?? 0.1,
-        own?.deg ?? tool.profile_axis_deg ?? stored.deg,
-        { ...shape, length: own?.length, width: own?.width },
+        kept?.deg ?? tool.profile_axis_deg ?? stored.deg,
+        { ...shape, length: kept?.length, width: kept?.width },
       );
       draft = null;
       note = 'Saved. Bins with this tool use it the next time they are built.';
@@ -109,7 +114,7 @@
         onchange={(next) => ((draft = next), (note = ''))}
       />
       <div class="section-save">
-        <button type="button" class="primary" disabled={!draft} onclick={() => saveSections(draft === smooth ? null : draft)} data-testid="tool-section-save">
+        <button type="button" class="primary" disabled={!draft} onclick={() => saveSections(draft)} data-testid="tool-section-save">
           Save cross section
         </button>
         {#if tuned}

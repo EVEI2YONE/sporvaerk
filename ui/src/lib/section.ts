@@ -147,10 +147,15 @@ const straight = (s: Section): Section => ({
   width: s.width.map((k) => ({ ...k, sharp: true })),
 });
 
-/** At most as many points as the backend takes, staying within `tolerance` where it can. */
+/** The most points a section holds, as the backend takes them. */
+export const MAX_KNOTS = 256;
+
+/** The points within `tolerance` of the same curve, and no more than the backend takes. With no
+ *  tolerance every point is kept that fits. */
 function thinned(knots: Knot[], tolerance: number): Knot[] {
+  if (!tolerance && knots.length <= MAX_KNOTS) return knots;
   const out = simplify(knots, tolerance);
-  return out.length > 64 ? thinned(knots, tolerance * 1.3) : out;
+  return out.length > MAX_KNOTS ? thinned(knots, tolerance * 1.3 || 0.05) : out;
 }
 
 /** The best guess from a profile: stations along `deg`, the underside's height at each and the
@@ -186,7 +191,7 @@ function fromProfile(
 export function fromPhotos(shots: ToolShots, outline: Point[], exact = false): Section {
   const p = depthFrom(shots, outline, exact);
   if (!p) return fromProfile(outline, lengthDeg(outline), [], [], []);
-  const guess = fromProfile(outline, p.axisDeg, p.stations, p.under, p.cross, p.crossAt, exact ? 0.15 : 0.4);
+  const guess = fromProfile(outline, p.axisDeg, p.stations, p.under, p.cross, p.crossAt, exact ? 0 : 0.4);
   return exact ? straight(guess) : guess;
 }
 

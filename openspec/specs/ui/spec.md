@@ -2079,9 +2079,10 @@ The traced front and the tool page MUST offer a **Cross section (+)** panel: the
 photo where one is at hand) with a crosshair that can be moved and turned, and the floor's section
 along each of its two lines, first as the photos give it. The user MUST be able to drag, add and
 remove points, set a point's rise in mm and make its turn sharp or smooth, and go back to the best
-guess. The panel MUST offer **Smoothed** (the traced edge's bumps evened out, in a curve) or **As
-traced** (straight lines through the side and end photos' own points), and the saved tool keeps the
-traced points so the choice can be made later. Each section is drawn to one scale in mm with rules, can be zoomed and panned,
+guess. The panel MUST offer **As traced**, listed first and the default wherever the side or end
+photos were traced (straight lines through every point traced on their lower edge), or
+**Smoothed** (the traced edge's bumps evened out, in a curve), and the saved tool keeps the traced
+points so the choice can be made later. Each section is drawn to one scale in mm with rules, can be zoomed and panned,
 and Add point puts the new point at the line's end. In the trace step the side photo (along) and
 the end photo (across) MUST show behind the sections, lined up, with a slider to fade them out. The sections are saved with the tool and the pocket floor and STL follow them.
 
