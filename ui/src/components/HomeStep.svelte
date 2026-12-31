@@ -3,6 +3,7 @@
   import type { SavedBin, Tool } from '../lib/api';
   import { hasOutline, startFromSavedBin } from '../lib/binTools';
   import { binLabel, cleanName, filterTools, shouldRename, toolCardMeta, trashLabel } from '../lib/home';
+  import BinThumb from './BinThumb.svelte';
   import Icon from './Icon.svelte';
   import ToolThumb from './ToolThumb.svelte';
   import ThemeToggle from './ThemeToggle.svelte';
@@ -61,7 +62,7 @@
   let query = $state('');
   let sort = $state<'new' | 'old' | 'name'>('new');
   // The library's three lists. Permanent actions ask first.
-  let tab = $state<'tools' | 'bins' | 'trash'>('tools');
+  let tab = $state<'bins' | 'tools' | 'trash'>('bins');
   let picked = $state<number[]>([]);
   const chosen = $derived(picked.filter((id) => tools.some((t) => t.id === id)));
   /** The tool just trashed, while its Undo is offered. */
@@ -232,16 +233,16 @@
         <button
           type="button"
           role="tab"
-          aria-selected={tab === 'tools'}
-          onclick={() => (tab = 'tools')}
-          data-testid="close-trash">Tools ({tools.length})</button
+          aria-selected={tab === 'bins'}
+          onclick={() => (tab = 'bins')}
+          data-testid="tab-bins">Bins ({bins.length})</button
         >
         <button
           type="button"
           role="tab"
-          aria-selected={tab === 'bins'}
-          onclick={() => (tab = 'bins')}
-          data-testid="tab-bins">Saved bins ({bins.length})</button
+          aria-selected={tab === 'tools'}
+          onclick={() => (tab = 'tools')}
+          data-testid="close-trash">Tools ({tools.length})</button
         >
         <button
           type="button"
@@ -355,10 +356,11 @@
             <p>No saved bins yet. Upload a photo or press New bin to start one.</p>
           </div>
         {:else}
-          <ul class="bins">
+          <ul class="cards">
             {#each [...bins].reverse() as bin (bin.id)}
-              <li>
-                <button type="button" class="bin-open" disabled={!startFromSavedBin(bin, tools)} onclick={() => onopenbin?.(bin)} data-testid="bin-{bin.id}">
+              <li class="bin">
+                <button type="button" class="card-body bin-open" disabled={!startFromSavedBin(bin, tools)} onclick={() => onopenbin?.(bin)} data-testid="bin-{bin.id}">
+                  <span class="preview"><BinThumb {bin} tools={[...tools, ...trashed]} /></span>
                   <span class="title">{binLabel(bin, tools)}</span>
                   <span class="meta">{bin.grid_x}×{bin.grid_y} grid · {bin.height_units} units</span>
                 </button>
@@ -493,22 +495,21 @@
     margin: 0;
     accent-color: var(--accent);
   }
-  .bins {
-    list-style: none;
-    padding: 0;
-    display: grid;
-    gap: 0.5rem;
-  }
-  .bins li {
+  .bin {
     display: flex;
-    gap: 0.5rem;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+  .bin > button:last-child {
+    align-self: flex-end;
   }
   .bin-open {
-    flex: 1;
-    display: flex;
-    justify-content: space-between;
-    gap: 0.5rem;
-    text-align: left;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .preview {
+    display: block;
+    height: 9rem;
   }
   .resume {
     font-size: 0.82rem;

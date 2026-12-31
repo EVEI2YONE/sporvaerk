@@ -1764,7 +1764,7 @@ bin holding them; with none checked it MUST open an empty fresh bin.
 
 #### Scenario: Opening a saved bin from Home uses its id
 
-- **WHEN** the user opens a saved bin from Home's Saved bins tab
+- **WHEN** the user opens a saved bin from Home's Bins tab
 - **THEN** the bin view loads that stored row by its id only, and reports an error if that id
   is missing rather than opening another bin
 
@@ -1986,4 +1986,14 @@ tools still stay inside the walls.
 
 - **WHEN** Collisions is off and a middle tool is dragged onto its neighbour
 - **THEN** it moves there and the neighbour stays put
+
+### Requirement: Home lists saved bins first
+
+The library's tabs MUST read **Bins**, **Tools**, **Trash** in that order and open on Bins. Each
+saved bin MUST show a preview drawn from its stored layout.
+
+#### Scenario: Home opens on the bins
+
+- **WHEN** the home page is shown
+- **THEN** the Bins tab is selected and each bin card shows its pockets from above
 
