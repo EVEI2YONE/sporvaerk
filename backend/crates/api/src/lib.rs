@@ -1532,6 +1532,9 @@ pub struct BinBody {
     /// `DEFAULT_MARGIN_MM`.
     #[serde(default = "default_margin")]
     pub margin_mm: f64,
+    /// Kept with the bin for the UI: the grid stays instead of resizing to its contents.
+    #[serde(default)]
+    pub fixed_size: bool,
     /// Bin-level finger channels, in bin-layout millimetres; each centre is clamped into
     /// the wall keep-out before it is cut.
     #[serde(default)]
@@ -1586,6 +1589,7 @@ fn bin_draft(body: &BinBody) -> Result<BinDraft, ApiError> {
         cutout_chamfer: body.cutout_chamfer,
         padding: body.padding,
         margin_mm: body.margin_mm,
+        fixed_size: body.fixed_size,
         placements,
         channels: body.channels.clone(),
         labels: body

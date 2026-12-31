@@ -1963,3 +1963,15 @@ bin step MUST NOT offer photo uploads.
 - **WHEN** a side photo with a sheet is added and Generate bin is pressed
 - **THEN** the new tool keeps the photo and its thickness profile comes from the side outline
 
+### Requirement: The bin resizes to fit or keeps a fixed size
+
+Dimensions MUST offer **Bin size**: **Resizes to fit** (the default), where adding, turning or
+removing tools refits the grid, and **Fixed**, which shows the grid width and length in cells and
+keeps them through every change. Only those fields and Fit grid MUST change a fixed grid. The
+choice MUST be kept with the bin.
+
+#### Scenario: A turn in a fixed bin keeps the grid
+
+- **WHEN** the bin is Fixed and a tool is turned
+- **THEN** the request names the current grid
+

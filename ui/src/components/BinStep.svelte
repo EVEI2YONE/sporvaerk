@@ -242,8 +242,6 @@
     const side = Math.max(maxX - minX, maxY - minY) * 1.15;
     return { d: ringPath(ring), box: `${-side / 2} ${-side / 2} ${side} ${side}` };
   }
-  /** A grid typed by hand is kept, even where a margin band no longer fits it. */
-  let gridByHand = false;
   /** An arrow-key burst coalesces into one request (trailing debounce). */
   let nudgeTimer = $state.raw<ReturnType<typeof setTimeout> | null>(null);
   /** A drag or typing in a setting coalesces into one rebuild (trailing debounce). */
@@ -290,6 +288,9 @@
   let margin = $state('5');
   let magnets = $state(true);
   let lip = $state(true);
+  const TOO_SMALL = 'The tools do not fit this fixed size. Make it bigger, or let it resize to fit.';
+  /** A fixed bin keeps its grid: only Fit grid or a typed size changes it. */
+  let fixedSize = $state(false);
 
   /** Position and shape fields in the cut's stored frame. */
   const HOLE_PLACE = [
@@ -336,8 +337,9 @@
   /** Post the board. `fit` omits the grid (the API sizes it and centres the group); `keep`
    *  names the grid so the placements are honoured exactly as sent. A user change is queued
    *  for the store; a board that was just loaded is not. */
-  async function request(mode: 'fit' | 'keep', save = true) {
+  async function request(mode: 'fit' | 'keep', save = true, byHand = false) {
     if (placements.length === 0) return;
+    if (mode === 'fit' && fixedSize && grid && !byHand) mode = 'keep';
     retryOp = null;
     if (save) ctx.dirty = true;
     const opts = options();
@@ -360,12 +362,11 @@
           return false;
         }
         // a margin band too big for the grid cannot be moved inside it: grow the bin instead
-        if (mode === 'keep' && save && !gridByHand && answer.pockets.some(tooBig(answer.interior))) {
+        if (mode === 'keep' && save && !fixedSize && answer.pockets.some(tooBig(answer.interior))) {
           URL.revokeObjectURL(res.url);
           void request('fit', save);
           return false;
         }
-        if (mode === 'fit') gridByHand = false;
         pocketRings = new Map(
           answer.pockets.map((r, i) => [
             sent[i].tool_id,
@@ -380,6 +381,10 @@
         if (answer.channels.length === channels.length) channels = answer.channels;
         const g = parseGrid(res.grid);
         if (g) grid = g;
+        // a fixed bin does not grow, so say when something no longer fits it
+        if (fixedSize && answer.pockets.some((r) => tooBig(answer.interior)({ margin: r.margin?.length ? r.margin : r.outer }))) {
+          error = TOO_SMALL;
+        }
         // adopt where the API actually cut: after a fit the group has been re-centred
         const answered = parsePlacements(res.placements);
         // the answer has positions and turns only: scale and group stay as they were
@@ -396,12 +401,16 @@
         return true;
       } catch (e) {
         // tools turned or resized into each other may not separate in this grid: fit one
-        if (mode === 'keep' && save && !gridByHand && mine === seq && String(e).includes('cannot keep')) {
+        const cramped = String(e).includes('cannot keep');
+        if (mode === 'keep' && save && !fixedSize && mine === seq && cramped) {
           void request('fit', save);
           return false;
         }
         if (mine === seq && myCtx.live && !destroyed) {
           error = e instanceof Error ? e.message : String(e);
+          if (fixedSize && cramped) {
+            error = TOO_SMALL;
+          }
           retryOp = () => {
             if (placements.length > 0) void request(mode, save);
           };
@@ -490,6 +499,7 @@
     lip = st.stacking_lip;
     padding = String(st.padding);
     margin = String(st.margin_mm);
+    fixedSize = !!st.fixed_size;
     queueSave();
     await request('keep', false);
   }
@@ -549,6 +559,7 @@
       clearance: opts.clearance ?? 1,
       padding: opts.padding ?? 0,
       margin_mm: opts.margin_mm ?? 5,
+      fixed_size: fixedSize,
       channels,
       name: binName,
       labels,
@@ -564,6 +575,7 @@
     margin = '5';
     magnets = true;
     lip = true;
+    fixedSize = false;
     channels = [];
     labels = [];
     binName = '';
@@ -673,6 +685,7 @@
     lip = row.stacking_lip;
     padding = String(row.padding ?? 0);
     margin = String(row.margin_mm ?? 5);
+    fixedSize = !!row.fixed_size;
     channels = row.channels ?? [];
     labels = row.labels ?? [];
     saveState = 'idle';
@@ -867,6 +880,7 @@
       margin_mm: Number(margin),
       magnets,
       stacking_lip: lip,
+      fixed_size: fixedSize,
       channels,
       labels,
     };
@@ -1113,7 +1127,14 @@
 
   async function fit() {
     clearRebuildTimers();
-    await request('fit');
+    await request('fit', true, true);
+  }
+
+  function setFixed(on: boolean) {
+    fixedSize = on;
+    if (!on) return void request('fit');
+    recordBoardState();
+    queueSave();
   }
 
   /** Add a label at the bin's centre and rebuild the board. */
@@ -1215,11 +1236,10 @@
     }, 300);
   }
 
-  /** A grid typed by hand holds until Fit grid, or a tool is added or taken off. */
+  /** The size of a fixed bin, typed in grid cells. */
   async function setGrid(axis: 'x' | 'y', cells: number) {
     if (!grid || !Number.isInteger(cells) || cells < 1) return;
     grid = { ...grid, [axis]: cells };
-    gridByHand = true;
     setMargin(margin);
   }
 
@@ -1489,6 +1509,36 @@
                       grid fits automatically
                     {/if}
                   </p>
+                  <div class="fields">
+                    <div class="field">
+                      <label for="bin-size">Bin size</label>
+                      <select
+                        id="bin-size"
+                        value={fixedSize ? 'fixed' : 'auto'}
+                        data-testid="bin-size"
+                        onchange={(e) => setFixed(e.currentTarget.value === 'fixed')}
+                      >
+                        <option value="auto">Resizes to fit</option>
+                        <option value="fixed">Fixed</option>
+                      </select>
+                    </div>
+                    {#if fixedSize && grid}
+                      {#each ['x', 'y'] as const as axis (axis)}
+                        <div class="field">
+                          <label for="grid-{axis}">Grid {axis === 'x' ? 'width' : 'length'} (cells)</label>
+                          <input
+                            id="grid-{axis}"
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={grid[axis]}
+                            data-testid="grid-{axis}"
+                            onchange={(e) => setGrid(axis, Number(e.currentTarget.value))}
+                          />
+                        </div>
+                      {/each}
+                    {/if}
+                  </div>
                   <details class="adv">
                     <summary>Advanced</summary>
                     <div class="fields">
@@ -1502,22 +1552,6 @@
                         testid="margin"
                         oninput={(v) => setMargin(v)}
                       />
-                      {#if grid}
-                        {#each ['x', 'y'] as const as axis (axis)}
-                          <div class="field">
-                            <label for="grid-{axis}">Grid {axis === 'x' ? 'width' : 'length'} (cells)</label>
-                            <input
-                              id="grid-{axis}"
-                              type="number"
-                              min="1"
-                              step="1"
-                              value={grid[axis]}
-                              data-testid="grid-{axis}"
-                              onchange={(e) => setGrid(axis, Number(e.currentTarget.value))}
-                            />
-                          </div>
-                        {/each}
-                      {/if}
                     </div>
                   </details>
                 </div>

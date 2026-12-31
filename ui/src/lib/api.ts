@@ -84,6 +84,8 @@ export interface BinOptions {
   channels?: Cut[];
   /** Text labels on the bin's top face, raised or engraved. */
   labels?: Label[];
+  /** The grid stays as it is instead of resizing to its contents; kept with the bin. */
+  fixed_size?: boolean;
 }
 
 /** A tracing session: the upload, the scale chosen for it and the outline it produced. */
@@ -389,6 +391,7 @@ export interface BinSaveBody {
   cutout_chamfer: number;
   padding: number;
   margin_mm: number;
+  fixed_size?: boolean;
   placements: Placement[];
   channels?: Cut[];
   name?: string;

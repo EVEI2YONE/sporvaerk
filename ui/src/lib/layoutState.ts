@@ -175,6 +175,8 @@ export interface BoardSnapshot {
   name?: string;
   /** Text labels on the bin's top face. */
   labels?: Label[];
+  /** The grid stays as it is instead of resizing to its contents. */
+  fixed_size?: boolean;
 }
 
 /** Two placements lists are the same when every entry matches within 0.01 mm — the API answers
@@ -208,6 +210,7 @@ export function sameBoard(a: BoardSnapshot, b: BoardSnapshot): boolean {
     a.clearance === b.clearance &&
     a.padding === b.padding &&
     a.margin_mm === b.margin_mm &&
+    !a.fixed_size === !b.fixed_size &&
     (a.name ?? '') === (b.name ?? '') &&
     samePlacements(a.placements, b.placements) &&
     sameChannels(a.channels, b.channels) &&
@@ -249,6 +252,7 @@ export function binBody(s: BoardSnapshot): BinSaveBody {
     cutout_chamfer: s.cutout_chamfer,
     padding: s.padding,
     margin_mm: s.margin_mm,
+    fixed_size: s.fixed_size,
     placements: asSent(s.placements),
     channels: s.channels,
     name: s.name,
