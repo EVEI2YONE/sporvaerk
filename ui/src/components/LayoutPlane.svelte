@@ -48,7 +48,7 @@
     nudgeChannel,
     pocketAtPoint,
     nudgePlacement,
-    snapAndClamp,
+    snapPlacement,
     snapAndClampChannel,
   } from '../lib/layoutState';
   import { forget, prune, rememberMove, rememberNudge, type Prev } from '../lib/reset';
@@ -222,6 +222,8 @@
     kind: 'move' | 'turn' | 'size';
     start: Point;
     centre: Point;
+    points: Point[];
+    pad: Point;
     walls: Point[];
   } | null>(null);
   let change = $state.raw<Transform>({});
@@ -313,18 +315,25 @@
     return r && r.margin.length >= 3 ? holdInside(p, r.margin, r.at, inner) : p;
   }
 
-  /** Snap window for Ctrl alignment, mm. */
-  const ALIGN_MM = 3;
-
   /** A tool's handles — its finger hole centres — in the layout frame. */
   function handles(toolId: number, p: Placement): Point[] {
     const outline = tools.get(toolId) ?? [];
     return (holes.get(toolId) ?? []).map((h) => placedPoint(h, outline, p));
   }
 
-  /** Every line the dragged tool can line up with: the other tools' centres, edges and
-   *  handles, the channels' centres and the bin's interior edges and centre. */
-  function alignTargets(skip: number): AlignLine[] {
+  /** A snap that leaves a Shift-locked axis, and its guide, as the lock put them. */
+  function besideLock(lock: AlignLine[], snap: ReturnType<typeof alignSnap>) {
+    const free = (axis: string) => !lock.some((l) => l.axis === axis);
+    return {
+      dx: free('x') ? snap.dx : 0,
+      dy: free('y') ? snap.dy : 0,
+      guides: [...lock, ...snap.guides.filter((l) => free(l.axis))],
+    };
+  }
+
+  /** Every line the moving items can line up with: the other tools' centres, edges and
+   *  handles, the channels' and labels' centres and the bin's interior edges and centre. */
+  function alignTargets(skip: Set<string>): AlignLine[] {
     const out: AlignLine[] = [
       ...alignLines(
         [
@@ -337,15 +346,18 @@
       ),
     ];
     for (const it of items) {
-      if (it.p.tool_id === skip) continue;
+      if (skip.has(`t${it.p.tool_id}`)) continue;
       out.push(...alignLines(it.pts, handles(it.p.tool_id, it.p)));
     }
-    for (const c of channels) {
-      out.push({ axis: 'x', v: c.x }, { axis: 'y', v: c.y });
-    }
-    for (const l of labels) {
-      out.push({ axis: 'x', v: l.x_mm }, { axis: 'y', v: l.y_mm });
-    }
+    channels.forEach((c, i) => {
+      // a channel pinned to a moving tool rides it, so it is no landmark either
+      if (!skip.has(`c${i}`) && !skip.has(`t${c.pinned_to}`)) {
+        out.push({ axis: 'x', v: c.x }, { axis: 'y', v: c.y });
+      }
+    });
+    labels.forEach((l, i) => {
+      if (!skip.has(`l${i}`)) out.push({ axis: 'x', v: l.x_mm }, { axis: 'y', v: l.y_mm });
+    });
     return out;
   }
 
@@ -566,8 +578,9 @@
         guides = [{ axis: 'x', v: x }];
       }
     }
-    if (e.ctrlKey || e.metaKey) {
-      const snap = alignSnap(alignLines([{ x, y }], []), alignTargets(-1), ALIGN_MM);
+    if (!e.altKey) {
+      const near = alignSnap(alignLines([{ x, y }], []), alignTargets(new Set([`l${d.index}`])), reach);
+      const snap = besideLock(guides, near);
       x += snap.dx;
       y += snap.dy;
       guides = snap.guides;
@@ -603,7 +616,7 @@
       tools.get(d.toolId) ?? [],
       insetMm,
     );
-    // Shift locks the move to its dominant axis; Ctrl lines it up with the other objects
+    // Shift locks the move to its dominant axis; it lines up with the others unless Alt is held
     let cand = candidate;
     let guides: AlignLine[] = [];
     if (e.shiftKey) {
@@ -618,14 +631,15 @@
         guides = [{ axis: 'x', v: d.startPlacement.x_mm }];
       }
     }
-    if (e.ctrlKey || e.metaKey) {
+    if (!e.altKey) {
       const ring0 = pocketRings.get(d.toolId);
       const ring = ring0 && ring0.ring.length >= 3 ? ringAt(ring0.ring, ring0.at, cand) : [];
-      const snap = alignSnap(
+      const near = alignSnap(
         alignLines(ring, handles(cand.tool_id, cand)),
-        alignTargets(d.toolId),
-        ALIGN_MM,
+        alignTargets(new Set([`t${d.toolId}`])),
+        reach,
       );
+      const snap = besideLock(guides, near);
       if (snap.dx !== 0 || snap.dy !== 0) {
         cand = { ...cand, x_mm: cand.x_mm + snap.dx, y_mm: cand.y_mm + snap.dy };
       }
@@ -651,12 +665,16 @@
     if (!d) return;
     (e.currentTarget as Element).releasePointerCapture?.(e.pointerId);
     const released = dragPreview;
+    const lined = alignGuides;
     dragging = null;
     alignGuides = [];
     dragPreview = null;
     if (!released) return;
     // snap at the drop, then clamp: the clamp has the last word at the wall
-    const final = held(snapAndClamp(released, grid, tools.get(d.toolId) ?? [], insetMm, snapStep));
+    // an axis that lined up with another object keeps that over the grid step
+    const stepped = snapPlacement(released, snapStep);
+    for (const { axis } of lined) stepped[`${axis}_mm`] = released[`${axis}_mm`];
+    const final = held(clampPlacement(stepped, grid, tools.get(d.toolId) ?? [], insetMm));
     // the clamp rounds to 0.01 mm: a plain click must not count as a move and rebuild
     const s = d.startPlacement;
     if (Math.abs(final.x_mm - s.x_mm) > 0.01 || Math.abs(final.y_mm - s.y_mm) > 0.01) {
@@ -757,6 +775,11 @@
     if (d.turn) {
       const raw = normaliseDegrees((c.rotation ?? 0) + angleOf(now, c) - angleOf(d.start, c));
       moved = { ...c, rotation: e.shiftKey ? Math.round(raw * 100) / 100 : snapTurn(raw) };
+    } else if (d.target.toolId === null && !e.altKey) {
+      const skip = new Set([`c${d.target.index}`]);
+      const snap = alignSnap(alignLines(cutFootprint(moved)), alignTargets(skip), reach);
+      moved = { ...moved, x: moved.x + snap.dx, y: moved.y + snap.dy };
+      alignGuides = snap.guides;
     }
     channelPreview = positionHole(d.target, moved, 0);
   }
@@ -770,10 +793,12 @@
     if (!d) return;
     (e.currentTarget as Element).releasePointerCapture?.(e.pointerId);
     const released = channelPreview;
+    const lined = alignGuides.length > 0;
+    alignGuides = [];
     dragChannel = null;
     channelPreview = null;
     if (busy || !released || e.type === 'pointercancel' || !d.moved) return;
-    const final = positionHole(d.target, released, d.turn ? 0 : snapStep);
+    const final = positionHole(d.target, released, d.turn || lined ? 0 : snapStep);
     const { x, y, rotation } = d.startCut;
     if (final.x === x && final.y === y && final.rotation === rotation) return;
     if (d.target.toolId === null) {
@@ -883,6 +908,10 @@
   /** The selection's handles keep their size on screen as the bin grows. */
   const knob = $derived(Math.max(1.4, box.w / 180) / zoom.scale);
 
+  /** How near a line or size has to be to snap onto it: gentle, about 1 mm on a small bin and
+   *  a few pixels at any size or zoom. */
+  const reach = $derived(0.75 * knob);
+
   const selBox = $derived.by(() => {
     const pts = [...selected].flatMap(pointsOf);
     return pts.length ? bounds(pts) : null;
@@ -913,9 +942,9 @@
     e.preventDefault();
     (e.target as SVGElement).focus?.();
     svg?.setPointerCapture?.(e.pointerId);
-    const centre = outlineCentre([...selected].flatMap(pointsOf));
+    const points = [...selected].flatMap(pointsOf);
     change = {};
-    gesture = { kind, start: toMm(e), centre, walls: [...selected].flatMap(wallsOf) };
+    gesture = { kind, start: toMm(e), centre: outlineCentre(points), points, pad: padOf(points), walls: [...selected].flatMap(wallsOf) };
   }
 
   /** Captured ahead of the elements' own drags: it picks, and takes over for several items. */
@@ -958,6 +987,40 @@
     });
   }
 
+  /** How much of a lone tool's pocket is clearance, which a resize leaves as it is. */
+  function padOf(points: Point[]): Point {
+    const p = selected.size === 1 ? placements.find((q) => selected.has(`t${q.tool_id}`)) : null;
+    const outline = p ? (tools.get(p.tool_id) ?? []) : [];
+    if (!p || !outline.length) return { x: 0, y: 0 };
+    const [ring, bare] = [bounds(points), bounds(placedPoints(outline, p))];
+    return {
+      x: ring.maxX - ring.minX - (bare.maxX - bare.minX),
+      y: ring.maxY - ring.minY - (bare.maxY - bare.minY),
+    };
+  }
+
+  /** A resize factor nudged so the pick's width or height equals another item's, with a guide
+   *  along both pairs of edges. */
+  function matchSize(g: Gesture, scale: number): { scale: number; guides: AlignLine[] } {
+    const mine = bounds(g.points);
+    let best = { off: reach, scale, guides: [] as AlignLine[] };
+    for (const key of allKeys(board)) {
+      if (selected.has(key)) continue;
+      const other = bounds(pointsOf(key));
+      for (const [axis, lo, hi] of [['x', 'minX', 'maxX'], ['y', 'minY', 'maxY']] as const) {
+        const own = mine[hi] - mine[lo];
+        const want = other[hi] - other[lo];
+        const off = Math.abs(own * scale - want);
+        const bare = own - g.pad[axis];
+        if (bare <= 0 || off > best.off) continue;
+        const half = want / 2;
+        const lines = [other[lo], other[hi], g.centre[axis] - half, g.centre[axis] + half];
+        best = { off, scale: (want - g.pad[axis]) / bare, guides: lines.map((v) => ({ axis, v })) };
+      }
+    }
+    return best;
+  }
+
   function movePlane(e: PointerEvent) {
     if (marquee) marquee = { ...marquee, to: toMm(e) };
     const g = gesture;
@@ -965,26 +1028,42 @@
     if (!g || (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 3)) return;
     const now = toMm(e);
     let next: Transform;
+    let guides: AlignLine[] = [];
     if (g.kind === 'move') {
       let dx = now.x - g.start.x;
       let dy = now.y - g.start.y;
       if (e.shiftKey) Math.abs(dx) >= Math.abs(dy) ? (dy = 0) : (dx = 0);
+      const lockX = e.shiftKey && dx === 0;
+      const lockY = e.shiftKey && dy === 0;
       if (snapStep > 0) {
         dx = Math.round(dx / snapStep) * snapStep;
         dy = Math.round(dy / snapStep) * snapStep;
+      }
+      if (!e.altKey) {
+        const moved = alignLines(g.points.map((p) => ({ x: p.x + dx, y: p.y + dy })));
+        const snap = alignSnap(moved, alignTargets(selected), reach);
+        if (!lockX) dx += snap.dx;
+        if (!lockY) dy += snap.dy;
+        guides = snap.guides.filter((l) => !(l.axis === 'x' ? lockX : lockY));
       }
       next = { dx, dy };
     } else if (g.kind === 'turn') {
       const raw = normaliseDegrees(angleOf(now, g.centre) - angleOf(g.start, g.centre));
       next = { deg: e.shiftKey ? Math.round(raw / 15) * 15 : snapTurn(raw) };
     } else {
-      const reach = (p: Point) => Math.hypot(p.x - g.centre.x, p.y - g.centre.y);
-      next = { scale: limitScale(board, selected, reach(now) / (reach(g.start) || 1)) };
+      const from = (p: Point) => Math.hypot(p.x - g.centre.x, p.y - g.centre.y);
+      let scale = from(now) / (from(g.start) || 1);
+      if (!e.altKey) ({ scale, guides } = matchSize(g, scale));
+      next = { scale: limitScale(board, selected, scale) };
+      if (next.scale !== scale) guides = [];
     }
     const wall = inside(g, next);
     next = { ...next, dx: (next.dx ?? 0) + wall.dx, dy: (next.dy ?? 0) + wall.dy };
     // only a move stops at a neighbour's band: after a turn or resize the API moves them apart
-    if (g.kind !== 'move' || !blocked(g, next)) change = next;
+    if (g.kind === 'move' && blocked(g, next)) return;
+    change = next;
+    // a wall that pushed the pick back has taken it off its line
+    alignGuides = guides.filter((l) => !(l.axis === 'x' ? wall.dx : wall.dy));
   }
 
   function releasePlane(e: PointerEvent) {
@@ -1001,6 +1080,7 @@
       gesture = null;
       if (changed && e.type !== 'pointercancel') onitems?.(next, !fits);
     }
+    alignGuides = [];
     if (marquee && !clicked) {
       const area = bounds([marquee.from, marquee.to]);
       const hit = [...allKeys(board)].filter((key) => {
@@ -1404,7 +1484,7 @@
       />
     {/if}
 
-    {#each alignGuides as g (`${g.axis}${g.v}`)}
+    {#each alignGuides as g, i (i)}
       <g data-testid="align-guide">
         <line
           class="align-glow"

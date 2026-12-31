@@ -719,7 +719,7 @@ watertightness MUST be the `x-sporvaerk-*` header values, never computed in the 
 
 #### Scenario: A quarter turn rotates the pocket
 
-- **WHEN** the user presses the rotate handle
+- **WHEN** the user drags the rotate handle a quarter of the way round
 - **THEN** the placement's rotation goes up by 90 degrees, is posted, and the drawn pocket and
   the 3D mesh both show the turned tool
 
@@ -813,10 +813,10 @@ runs. A click on the handle MUST NOT turn it.
 - **WHEN** the user drags the turn handle
 - **THEN** the plane shows the rotation in whole degrees (e.g. `90°`) until the pointer is released
 
-#### Scenario: A click on the turn handle turns a quarter turn
+#### Scenario: A click on the turn handle does nothing
 
 - **WHEN** the user presses and releases the turn handle without moving
-- **THEN** the tool turns 90 degrees
+- **THEN** the tool's rotation is unchanged
 
 ### Requirement: A dropped tool snaps to the chosen step
 
@@ -1880,23 +1880,35 @@ it is posted, and taking the tool off the board MUST free its channels.
 - **WHEN** the user removes a tool that has a pinned channel
 - **THEN** the channel stays on the board with its pin cleared
 
-### Requirement: Shift constrains and Ctrl aligns on the plane
+### Requirement: Shift constrains a drag and drags snap into line
 
-Dragging a tool MUST lock the move to its dominant axis while Shift is held, and MUST line the
-tool up with the other objects' notable lines — the other tools' centres, pocket edges and
-handles, the channels' centres and the bin's interior edges and centre — while Ctrl (Cmd) is
-held, snapping within 3 mm and drawing a guide per snapped axis. Turning MUST snap to 15
-degree steps on Shift and to another tool's angle or a quarter turn on Ctrl.
+Dragging a tool MUST lock the move to its dominant axis while Shift is held. A dragged tool,
+group, bin finger hole or label MUST line up with the other objects' notable lines — the other
+tools' centres, pocket edges and handles, the channels' and labels' centres and the bin's
+interior edges and centre — and a resize MUST match another item's width or height, unless Alt
+is held. The snap MUST be gentle (about 1 mm on a small bin) and draw a guide per snapped line.
+Turning MUST snap to 15 degree steps on Shift and to another tool's angle or a quarter turn on
+Ctrl.
 
 #### Scenario: Shift locks a drag to one axis
 
 - **WHEN** a tool is dragged 20 mm right and 4 mm down with Shift held
 - **THEN** it moves only in x
 
-#### Scenario: Ctrl lines two tools' handles up
+#### Scenario: A drag lines two tools' handles up
 
-- **WHEN** the dragged tool's handle is within 3 mm of another tool's handle's y with Ctrl held
+- **WHEN** the dragged tool's handle is within 1 mm of another tool's handle's y
 - **THEN** the drag snaps to that y and a horizontal guide is drawn at it
+
+#### Scenario: A resize matches another tool's height
+
+- **WHEN** a resized tool's height comes within 1 mm of another tool's
+- **THEN** it takes that height and guides mark both edges
+
+#### Scenario: Alt moves freely
+
+- **WHEN** a tool is dragged with Alt held
+- **THEN** it does not snap and no guide is drawn
 
 #### Scenario: A turn snaps to 15 degree steps on Shift
 
@@ -1909,9 +1921,9 @@ While a drag or a turn is snapping, the plane MUST draw the line it snaps to ove
 else: a bright dashed thin line with a soft glow, spanning the bin interior, one per snapped
 axis. Shift's locked axis MUST show its line too, and the line MUST clear when the drag ends.
 
-#### Scenario: A Ctrl snap draws the line on top
+#### Scenario: A snap draws the line on top
 
-- **WHEN** a Ctrl drag snaps a tool to another tool's centre line
+- **WHEN** a drag snaps a tool to another tool's centre line
 - **THEN** a dashed line with a glow is drawn over the pockets at that coordinate
 
 #### Scenario: Shift shows the locked line
@@ -1929,7 +1941,7 @@ axis. Shift's locked axis MUST show its line too, and the line MUST clear when t
 The drawer MUST offer a **Labels** group with add and remove, and per label a text field, a
 **Sans**/**Serif** select, a **Raised**/**Engraved** select, and size, depth and rotation
 fields. The plane MUST draw each label's text at its anchor and rotation; a drag MUST lock to
-the dominant axis on Shift and snap to other objects' lines within 3 mm on Ctrl, drawing a
+the dominant axis on Shift and snap to other objects' lines unless Alt is held, drawing a
 guide.
 
 #### Scenario: A label is added and edited
@@ -1939,22 +1951,22 @@ guide.
 
 #### Scenario: A label drags with the alignment keys
 
-- **WHEN** a label is dragged with Ctrl held near another object's centre line
+- **WHEN** a label is dragged near another object's centre line
 - **THEN** it snaps to that line and draws a guide
 
 ### Requirement: A label turns on the plane with its own handle
 
-The plane MUST draw a rotate handle on every label. Dragging it MUST turn the label about its
+The plane MUST draw a rotate handle above a selected label. Dragging it MUST turn the label about its
 anchor — Shift snaps to 15 degree steps, Ctrl to another tool's or label's angle, a free drag
-snaps near a quarter turn — and a click MUST turn it a quarter turn. The turn MUST be posted
-to the board.
+snaps near a quarter turn — and a click MUST NOT turn it. The turn MUST be posted to the
+board.
 
 #### Scenario: A label turns from its handle
 
 - **WHEN** the label handle is dragged with Shift held
 - **THEN** the label's rotation lands on a multiple of 15 degrees and the board is saved
 
-#### Scenario: A click turns the label a quarter turn
+#### Scenario: A click on the label handle does nothing
 
 - **WHEN** the label handle is clicked without dragging
-- **THEN** the label's rotation rises by 90 degrees
+- **THEN** the label's rotation is unchanged
