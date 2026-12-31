@@ -28,28 +28,19 @@ export function clampZoom(scale: number): number {
   return clamp(scale, MIN_ZOOM, MAX_ZOOM);
 }
 
-/**
- * Keep the content covering the wrap: no gap appears at any edge while zoomed in, and a photo
- * zoomed out below fit is centred in the frame (the legacy editor allows 50%).
- */
+/** How much of the frame the photo keeps covering, so a pan never loses it. */
+const KEEP = 0.25;
+
+/** The photo moves freely at any zoom, as long as that much of the frame still shows it. */
 export function clampPan(v: ZoomState, width: number, height: number): ZoomState {
-  if (v.scale <= 1) {
-    return {
-      scale: v.scale,
-      tx: (width - width * v.scale) / 2,
-      ty: (height - height * v.scale) / 2,
-    };
-  }
-  return {
-    scale: v.scale,
-    tx: clamp(v.tx, width - width * v.scale, 0),
-    ty: clamp(v.ty, height - height * v.scale, 0),
-  };
+  const held = (t: number, size: number) =>
+    clamp(t, size * (KEEP - v.scale), size * (1 - KEEP));
+  return { scale: v.scale, tx: held(v.tx, width), ty: held(v.ty, height) };
 }
 
 /**
  * Multiply the zoom by `factor` about a point in wrap CSS pixels (the cursor), so the image
- * point under that point stays where it is. `bounded` keeps the content covering the wrap.
+ * point under that point stays where it is. `bounded` keeps the photo in reach.
  */
 export function zoomAbout(
   v: ZoomState,

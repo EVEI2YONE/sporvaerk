@@ -975,7 +975,7 @@
             <button onclick={zoomOut} disabled={zoom.scale <= 0.5} title="Zoom out" data-testid="zoom-out">−</button>
             <span class="zoom-level" data-testid="zoom-level">{zoomPercent}%</span>
             <button onclick={zoomIn} disabled={zoom.scale >= 20} title="Zoom in" data-testid="zoom-in">+</button>
-            <button onclick={resetZoom} disabled={zoom.scale === 1} title="Fit" data-testid="zoom-reset">Fit</button>
+            <button onclick={resetZoom} disabled={zoom.scale === 1 && !zoom.tx && !zoom.ty} title="Fit" data-testid="zoom-reset">Fit</button>
           </div>
         </div>
 

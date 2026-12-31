@@ -192,7 +192,8 @@ limits scale with the model.
 
 The Trace step MUST let the user zoom the uploaded photo about the cursor with the wheel, from
 fit (100%) up to 800%, pan it by dragging, and reset to fit, with the current zoom shown as a
-percentage and the view clamped so no gap appears inside the frame. Zooming about a point MUST
+percentage. A drag anywhere but on a handle MUST pan at any zoom, keeping at least a quarter of the
+frame covered by the photo. Zooming about a point MUST
 leave the image point under it stationary.
 
 #### Scenario: Zooming about the cursor keeps the image point under it still
@@ -207,10 +208,10 @@ leave the image point under it stationary.
 - **WHEN** the user zooms out below fit, or in past the ceiling
 - **THEN** the scale stops at 1 and 8 respectively, and at 100% the transform is the identity
 
-#### Scenario: Panning stops at the content edges
+#### Scenario: Panning keeps the photo in reach
 
-- **WHEN** the view is panned past an edge of the photo at any zoom
-- **THEN** the transform stops with that edge flush to the frame, never showing a gap
+- **WHEN** the view is dragged far off at any zoom
+- **THEN** the transform stops while a quarter of the frame still shows the photo
 
 #### Scenario: A handle drag does not pan the photo
 
@@ -344,7 +345,7 @@ wash under the outline rings, and MUST offer a checkbox that hides and shows it.
 
 The scale view and the traced result view MUST both zoom about the cursor and pan, keep
 separate zoom and pan state so switching views is lossless, zoom by 1.15 per notch over 50 % to
-2000 %, and centre the photo when zoomed below fit.
+2000 %, and pan at every zoom, below fit too.
 
 #### Scenario: Zoom survives a tab switch
 

@@ -409,8 +409,9 @@ describe('planeViewBox', () => {
   it('clamps the pan to the base box', () => {
     const v = panBy({ scale: 2, tx: 0, ty: 0 }, 1000, 1000, box.w, box.h);
     const [x, y] = planeViewBox(v, box).split(' ').map(Number);
-    expect(x).toBeCloseTo(box.x, 6);
-    expect(y).toBeCloseTo(box.y, 6);
+    // dragged as far as it goes: three quarters of the view lies beyond the base box's edge
+    expect(x).toBeCloseTo(box.x - box.w * 0.375, 6);
+    expect(y).toBeCloseTo(box.y - box.h * 0.375, 6);
   });
 });
 
