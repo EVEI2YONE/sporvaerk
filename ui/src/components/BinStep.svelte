@@ -283,9 +283,10 @@
     run = (async (): Promise<boolean> => {
       try {
         const asked = gridFor(mode, grid);
+        const sent = placements;
         const [res, answer] = await Promise.all([
-          layoutBin(asked, placements, opts),
-          layoutRings(asked, placements, opts),
+          layoutBin(asked, sent, opts),
+          layoutRings(asked, sent, opts),
         ]);
         if (mine !== seq || !myCtx.live) {
           URL.revokeObjectURL(res.url);
@@ -297,7 +298,7 @@
             {
               ring: r.outer.map(([x, y]) => ({ x, y })),
               margin: (r.margin ?? []).map(([x, y]) => ({ x, y })),
-              at: answer.placements[i] ?? placements[i],
+              at: { ...sent[i], ...answer.placements[i] },
             },
           ]),
         );
@@ -307,7 +308,9 @@
         if (g) grid = g;
         // adopt where the API actually cut: after a fit the group has been re-centred
         const answered = parsePlacements(res.placements);
-        if (answered && answered.length === placements.length) placements = answered;
+        // the answer has positions and turns only: scale and group stay as they were
+        if (answered && answered.length === placements.length)
+          placements = answered.map((a, i) => ({ ...placements[i], ...a }));
         if (destroyed) {
           URL.revokeObjectURL(res.url);
           return true;
@@ -342,6 +345,7 @@
       grid,
       placements,
       channels,
+      labels,
       name: binName,
       holes: placements.map((p) => [p.tool_id, holeMap.get(p.tool_id) ?? []]),
       height_units: opts.height_units ?? 0,

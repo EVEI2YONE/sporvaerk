@@ -70,6 +70,7 @@ export function sameBoardState(a: BoardState, b: BoardState): boolean {
   if (a.clearance !== b.clearance || a.padding !== b.padding) return false;
   if (a.margin_mm !== b.margin_mm || (a.name ?? '') !== (b.name ?? '')) return false;
   if (JSON.stringify(a.holes) !== JSON.stringify(b.holes)) return false;
+  if (JSON.stringify(a.labels ?? []) !== JSON.stringify(b.labels ?? [])) return false;
   return sameCuts(a.placements, b.placements) && sameChannels(a.channels, b.channels);
 }
 
@@ -83,7 +84,9 @@ function sameCuts(a: PlacementLike[], b: PlacementLike[]): boolean {
       p.tool_id === b[i].tool_id &&
       p.x_mm === b[i].x_mm &&
       p.y_mm === b[i].y_mm &&
-      p.rotation_deg === b[i].rotation_deg,
+      p.rotation_deg === b[i].rotation_deg &&
+      (p.scale ?? 1) === (b[i].scale ?? 1) &&
+      (p.group ?? null) === (b[i].group ?? null),
   );
 }
 
@@ -99,7 +102,9 @@ function sameChannels(a: CutLike[], b: CutLike[]): boolean {
       c.rotation === d.rotation &&
       (c.width ?? null) === (d.width ?? null) &&
       (c.height ?? null) === (d.height ?? null) &&
-      (c.depth_override ?? null) === (d.depth_override ?? null)
+      (c.depth_override ?? null) === (d.depth_override ?? null) &&
+      (c.corner_radius ?? null) === (d.corner_radius ?? null) &&
+      (c.group ?? null) === (d.group ?? null)
     );
   });
 }
