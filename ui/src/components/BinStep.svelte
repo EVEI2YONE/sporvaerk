@@ -1981,16 +1981,17 @@
                     {#if row.keys}<kbd>{row.keys}</kbd>{/if}
                   </button>
                 {/each}
-                <span class="menu-head">Add finger hole</span>
-                <div class="shapes">
+                <!-- a right click keeps the shapes folded away; the pill's button opens on them -->
+                <details class="shapes" open={!addMenu.screen}>
+                  <summary>+ Finger Hole</summary>
                   {#each HOLE_SHAPES as shape (shape)}
                     {@const icon = shapeIcon(shape)}
-                    <button type="button" title={shapeLabel(shape)} onclick={() => chooseHole(shape)}>
+                    <button type="button" onclick={() => chooseHole(shape)}>
                       <svg viewBox={icon.box} aria-hidden="true"><path d={icon.d} /></svg>
                       <span>{shapeLabel(shape)}</span>
                     </button>
                   {/each}
-                </div>
+                </details>
               </div>
             {/if}
           </div>
@@ -2492,27 +2493,27 @@
     color: var(--muted);
     font: inherit;
   }
-  .menu-head {
-    display: block;
-    padding: 0.35rem 0.5rem 0.2rem;
+  .shapes {
     border-top: 1px solid var(--line-2);
-    color: var(--muted);
   }
-  .menu-head:first-child {
+  .shapes:first-child {
     border-top: 0;
   }
-  .shapes {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 0.15rem;
+  .shapes summary {
+    padding: 0.25rem 0.5rem;
+    cursor: pointer;
+  }
+  .shapes summary:hover,
+  .shapes summary:focus-visible {
+    background: var(--accent-muted);
   }
   .shapes button {
-    display: grid;
-    justify-items: center;
-    gap: 0.15rem;
-    padding: 0.25rem 0.1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.25rem 0.75rem;
     text-transform: capitalize;
-    line-height: 1.1;
   }
   .shapes svg {
     width: 1.4rem;
