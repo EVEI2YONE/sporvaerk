@@ -107,6 +107,8 @@ pub struct Floor {
     along: Vec<(f64, f64)>,
     /// (part of the width from one side, rise as a part of the width).
     cross: Vec<(f64, f64)>,
+    /// Which points of `along` and `cross` are sharp turns.
+    sharp: [Vec<bool>; 2],
     /// (position along the axis, middle of the outline across it) and (position, its width).
     middle: Vec<(f64, f64)>,
     width: Vec<(f64, f64)>,
@@ -117,16 +119,17 @@ impl Floor {
     pub fn depth(&self, x: f64, y: f64) -> f64 {
         let (c, s) = self.axis;
         let (u, v) = (x * c + y * s, x * s - y * c);
-        let deep = curve(&self.along, u);
+        let deep = curve(&self.along, &self.sharp[0], u);
         if self.cross.is_empty() {
             return deep;
         }
-        let width = curve(&self.width, u);
+        let width = curve(&self.width, &[], u);
         if width <= 1e-9 {
             return deep;
         }
-        let across = ((v - curve(&self.middle, u)) / width + 0.5).clamp(0.0, 1.0);
-        (deep - curve(&self.cross, across) * width).max(MIN_POCKET_DEPTH_MM.min(deep))
+        let across = ((v - curve(&self.middle, &[], u)) / width + 0.5).clamp(0.0, 1.0);
+        let rise = curve(&self.cross, &self.sharp[1], across);
+        (deep - rise * width).max(MIN_POCKET_DEPTH_MM.min(deep))
     }
 
     /// The shallowest the floor gets.
@@ -139,8 +142,8 @@ impl Floor {
 }
 
 /// A smooth curve through points sorted by x that never overshoots them (Fritsch–Carlson),
-/// held level past both ends.
-fn curve(points: &[(f64, f64)], x: f64) -> f64 {
+/// held level past both ends. A sharp point is run into straight, leaving a crease there.
+fn curve(points: &[(f64, f64)], sharp: &[bool], x: f64) -> f64 {
     let n = points.len();
     let i = points.partition_point(|p| p.0 <= x);
     if i == 0 {
@@ -149,8 +152,20 @@ fn curve(points: &[(f64, f64)], x: f64) -> f64 {
     if i == n {
         return points[n - 1].1;
     }
-    let secant = |k: usize| (points[k + 1].1 - points[k].1) / (points[k + 1].0 - points[k].0);
-    let slope = |k: usize| {
+    // two points at one place are a step: nothing runs smoothly into it
+    let secant = |k: usize| {
+        let wide = points[k + 1].0 - points[k].0;
+        if wide <= 1e-9 {
+            0.0
+        } else {
+            (points[k + 1].1 - points[k].1) / wide
+        }
+    };
+    // the slope at point `k`, seen from the segment `of`
+    let slope = |k: usize, of: usize| {
+        if sharp.get(k) == Some(&true) && points[of + 1].0 - points[of].0 > 1e-9 {
+            return secant(of);
+        }
         if k == 0 || k == n - 1 || points[k + 1].0 - points[k].0 <= 1e-9 {
             return 0.0;
         }
@@ -166,9 +181,9 @@ fn curve(points: &[(f64, f64)], x: f64) -> f64 {
     let t = (x - x0) / h;
     let (t2, t3) = (t * t, t * t * t);
     y0 * (2.0 * t3 - 3.0 * t2 + 1.0)
-        + slope(i - 1) * h * (t3 - 2.0 * t2 + t)
+        + slope(i - 1, i - 1) * h * (t3 - 2.0 * t2 + t)
         + y1 * (3.0 * t2 - 2.0 * t3)
-        + slope(i) * h * (t3 - t2)
+        + slope(i, i - 1) * h * (t3 - t2)
 }
 
 /// Each sample as `of` its neighbours and itself.
@@ -234,7 +249,32 @@ pub fn profile_floor(
     for point in &mut along {
         point.1 = ceiling.min(MIN_POCKET_DEPTH_MM.max(point.1 - over));
     }
-    if profile.cross.is_empty() && along.iter().all(|p| (p.1 - ceiling).abs() < 1e-9) {
+    let floor_at = |rise: f64| ceiling.min(MIN_POCKET_DEPTH_MM.max(rise));
+    let mut sharp = [Vec::new(), Vec::new()];
+    if !profile.length.is_empty() {
+        // the stations only say how deep the pocket goes; the section shapes it from there
+        let top = along.iter().map(|p| p.1).fold(0.0, f64::max);
+        along = profile
+            .length
+            .iter()
+            .map(|k| (u_min + k.at * span, floor_at(top - k.rise)))
+            .collect();
+        sharp[0] = profile.length.iter().map(|k| k.sharp).collect();
+    }
+    let strips = profile.cross.len() as f64;
+    let cross: Vec<(f64, f64)> = if profile.width.is_empty() {
+        let at = |k: usize| (k as f64 + 0.5) / strips;
+        profile
+            .cross
+            .iter()
+            .enumerate()
+            .map(|(k, rise)| (at(k), *rise))
+            .collect()
+    } else {
+        sharp[1] = profile.width.iter().map(|k| k.sharp).collect();
+        profile.width.iter().map(|k| (k.at, k.rise)).collect()
+    };
+    if cross.is_empty() && along.iter().all(|p| (p.1 - ceiling).abs() < 1e-9) {
         return None;
     }
 
@@ -260,16 +300,11 @@ pub fn profile_floor(
     let middles: Vec<f64> = extents.iter().map(|(lo, hi)| (lo + hi) / 2.0).collect();
     // never read wider than nearby, so a traced edge's noise does not reach the floor
     let low = near(&widths, |v| v.iter().copied().fold(f64::INFINITY, f64::min));
-    let strips = profile.cross.len() as f64;
     Some(Floor {
         axis: (c, s),
         along,
-        cross: profile
-            .cross
-            .iter()
-            .enumerate()
-            .map(|(k, rise)| ((k as f64 + 0.5) / strips, *rise))
-            .collect(),
+        cross,
+        sharp,
         middle: at.iter().copied().zip(near(&middles, mean)).collect(),
         width: at.iter().copied().zip(near(&low, mean)).collect(),
     })

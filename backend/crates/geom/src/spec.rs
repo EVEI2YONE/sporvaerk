@@ -145,6 +145,12 @@ pub struct DepthProfile {
     /// The underside's rise in strips across the tool, as a part of its width.
     #[serde(default)]
     pub cross: Vec<f64>,
+    /// Hand-tuned sections (rise in mm along the axis, and in parts of the width across it):
+    /// when given they replace the stations' floor and `cross`.
+    #[serde(default)]
+    pub length: Vec<sporvaerk_core::Knot>,
+    #[serde(default)]
+    pub width: Vec<sporvaerk_core::Knot>,
 }
 
 /// A pocket to cut: an outline (layout frame, mm from the bin's top-left), optional holes,

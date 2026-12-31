@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { correctedPreviewUrl, maskPreviewUrl, type Tool } from '../lib/api';
+  import { correctedPreviewUrl, maskPreviewUrl, setThicknessProfile, type Tool } from '../lib/api';
+  import { fromTool, type Section } from '../lib/section';
+  import SectionEditor from './SectionEditor.svelte';
   import { outlineBox } from '../lib/outline';
   import ToolThumb from './ToolThumb.svelte';
 
@@ -12,6 +14,7 @@
     onretrace,
     onview,
     onrestore,
+    onsaved,
   }: {
     tool: Tool;
     /** Every version of this tool, oldest first. */
@@ -20,7 +23,34 @@
     onretrace: (tool: Tool) => void;
     onview: (id: number) => void;
     onrestore: (tool: Tool) => void;
+    onsaved: (tool: Tool) => void;
   } = $props();
+
+  let sectionOpen = $state(false);
+  /** The user's unsaved cross sections; null shows what the tool holds. */
+  let draft = $state.raw<Section | null>(null);
+  let note = $state('');
+  const stored = $derived(fromTool(tool));
+  const tuned = $derived(!!tool.profile_shape?.length?.length);
+
+  /** Keep the sections on the tool; with none, drop back to what the photos said. */
+  async function saveSections(own: Section | null) {
+    const shape = { under: tool.profile_shape?.under ?? [], cross: tool.profile_shape?.cross ?? [] };
+    try {
+      const res = await setThicknessProfile(
+        tool.id,
+        tool.stations,
+        tool.profile_step_mm ?? 0.1,
+        own?.deg ?? tool.profile_axis_deg ?? stored.deg,
+        { ...shape, length: own?.length, width: own?.width },
+      );
+      draft = null;
+      note = 'Saved. Bins with this tool use it the next time they are built.';
+      onsaved(res.tool);
+    } catch (e) {
+      note = e instanceof Error ? e.message : String(e);
+    }
+  }
 
   const size = $derived(outlineBox(tool.outline));
   /** The trace's pictures failed to load: the session is gone. */
@@ -63,6 +93,23 @@
       <figcaption>Outline</figcaption>
     </figure>
   </div>
+  <details class="section" data-testid="tool-section" bind:open={sectionOpen}>
+    <summary>Cross section (+)</summary>
+    {#if sectionOpen}
+      <SectionEditor outline={tool.outline} guess={stored} value={draft} onchange={(next) => ((draft = next), (note = ''))} />
+      <div class="section-save">
+        <button type="button" class="primary" disabled={!draft} onclick={() => saveSections(draft)} data-testid="tool-section-save">
+          Save cross section
+        </button>
+        {#if tuned}
+          <button type="button" class="ghost" onclick={() => saveSections(null)} data-testid="tool-section-clear">
+            Remove my changes
+          </button>
+        {/if}
+        {#if note}<span class="meta" role="status">{note}</span>{/if}
+      </div>
+    {/if}
+  </details>
   {#if traced}
     <button type="button" class="primary" disabled={busy} onclick={() => onretrace(tool)} data-testid="tool-retrace">
       {busy ? 'Working…' : 'Make an updated version'}
@@ -76,6 +123,20 @@
 <style>
   .tool {
     padding: 0.75rem 1rem;
+  }
+  .section {
+    max-width: 32rem;
+    margin-bottom: var(--space-3, 0.75rem);
+  }
+  .section summary {
+    cursor: pointer;
+    color: var(--accent);
+  }
+  .section-save {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
   }
   h2 {
     font-size: 1.1rem;

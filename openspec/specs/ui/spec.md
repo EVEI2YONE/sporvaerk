@@ -2073,3 +2073,15 @@ bin creates the new tool and leaves the old one as it was.
 - **WHEN** the user clicks a tool card
 - **THEN** the tool page is shown and no bin request is made
 
+### Requirement: The floor's cross sections are tuned from a crosshair
+
+The traced front and the tool page MUST offer a **Cross section (+)** panel: the outline (on its
+photo where one is at hand) with a crosshair that can be moved and turned, and the floor's section
+along each of its two lines, first as the photos give it. The user MUST be able to drag, add and
+remove points, set a point's rise in mm and make its turn sharp or smooth, and go back to the best
+guess. The sections are saved with the tool and the pocket floor and STL follow them.
+
+#### Scenario: A point is raised and saved
+
+- **WHEN** a point is added to the section along the tool, set to 12 mm and saved
+- **THEN** the tool keeps the section and a bin built from it has a floor 12 mm higher there

@@ -559,6 +559,8 @@ mod tests {
                 },
             ],
             cross: Vec::new(),
+            length: Vec::new(),
+            width: Vec::new(),
         });
         let bin = build_bin(&spec, &[pocket]).unwrap();
         // depth(u) = (t_max + t(u)) / 2 runs 20 -> 14, mean 17 mm over a 40 x 20 outline
@@ -569,6 +571,46 @@ mod tests {
             "profiled cut",
         );
         assert!(bin.is_watertight());
+    }
+
+    #[test]
+    fn hand_tuned_sections_shape_the_floor_with_sharp_and_smooth_joins() {
+        let knot = |at, rise, sharp| sporvaerk_core::Knot { at, rise, sharp };
+        let removed = |sharp: bool| {
+            let mut pocket = rect_pocket(42.0, 42.0, 40.0, 20.0);
+            pocket.profile = Some(DepthProfile {
+                axis_deg: 0.0,
+                t_max: 20.0,
+                step_mm: 0.1,
+                stations: vec![ProfileStation {
+                    f: 0.0,
+                    thickness_mm: 20.0,
+                }],
+                cross: Vec::new(),
+                length: vec![
+                    knot(0.0, 0.0, sharp),
+                    knot(0.4, 0.0, sharp),
+                    knot(0.6, 6.0, sharp),
+                    knot(1.0, 6.0, sharp),
+                ],
+                width: Vec::new(),
+            });
+            let spec = BinSpec {
+                grid_x: 2.0,
+                grid_y: 2.0,
+                height_units: 4.0,
+                magnets: false,
+                stacking_lip: false,
+                ..Default::default()
+            };
+            let cut = pocket::pocket_cutter(&pocket, &spec, 28.0, 25.0, 83.5, 83.5).unwrap();
+            assert!(cut.get_mesh_gl64(-1).is_watertight());
+            cut.volume()
+        };
+        // a ramp over the middle fifth, then 6 mm up over the last two fifths
+        let want = 40.0 * 20.0 * 20.0 - 20.0 * 6.0 * (4.0 + 16.0);
+        assert_close(removed(true), want, 40.0, "creased");
+        assert_close(removed(false), want, 40.0, "rounded");
     }
 
     #[test]
@@ -585,6 +627,8 @@ mod tests {
                 step_mm: 0.1,
                 stations: vec![station(0.45, 40.0), station(0.55, 28.0)],
                 cross,
+                length: Vec::new(),
+                width: Vec::new(),
             });
             let bin = build_bin(&spec, &[pocket]).unwrap();
             assert!(bin.is_watertight());

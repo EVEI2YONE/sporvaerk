@@ -400,6 +400,8 @@ pub fn nest_placed_tools(tools: &[NestTool], padding: f64, inset: f64) -> Option
                     })
                     .collect(),
                 cross: Vec::new(),
+                length: Vec::new(),
+                width: Vec::new(),
             })
         });
         out[p.tool] = Some(NestResult {

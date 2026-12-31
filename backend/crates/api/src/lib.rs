@@ -304,6 +304,16 @@ fn cut_stations(tool: &Tool) -> Vec<sporvaerk_core::ThicknessStation> {
         u: s.u,
         thickness_mm,
     };
+    let tuned = |s: &ProfileShape| !s.length.is_empty() || !s.width.is_empty();
+    if tool.stations.is_empty() && tool.profile_shape.as_ref().is_some_and(tuned) {
+        // nothing says how deep it goes: a station past any cut hangs the sections from the
+        // cut depth
+        let deep = sporvaerk_core::ThicknessStation {
+            u: 0.0,
+            thickness_mm: 1000.0,
+        };
+        return vec![deep];
+    }
     let under = tool
         .profile_shape
         .as_ref()
@@ -335,8 +345,19 @@ fn with_cross(mut pocket: Pocket, tool: Option<&Tool>) -> Pocket {
     let shape = tool.and_then(|t| t.profile_shape.as_ref());
     if let (Some(profile), Some(shape)) = (pocket.profile.as_mut(), shape) {
         profile.cross = shape.cross.clone();
+        profile.length = shape.length.clone();
+        profile.width = shape.width.clone();
     }
     pocket
+}
+
+/// A hand-tuned section's points: at most 64, in order from 0 to 1, rising 0 to `most`.
+fn knots_fit(knots: &[sporvaerk_core::Knot], most: f64) -> bool {
+    knots.len() <= 64
+        && knots.windows(2).all(|w| w[0].at <= w[1].at)
+        && knots
+            .iter()
+            .all(|k| (0.0..=1.0).contains(&k.at) && (0.0..=most).contains(&k.rise))
 }
 
 #[derive(Deserialize, Serialize)]
@@ -416,6 +437,8 @@ async fn set_profile(
         if under.iter().any(|v| !v.is_finite() || *v < 0.0)
             || shape.cross.iter().any(|v| !(0.0..=1.0).contains(v))
             || shape.cross.len() > 32
+            || !knots_fit(&shape.length, 500.0)
+            || !knots_fit(&shape.width, 1.0)
         {
             return Err(ApiError::Conflict("shape is out of range".into()));
         }
@@ -1955,7 +1978,7 @@ mod tests {
             profile_step_mm: None,
             profile_shape: Some(ProfileShape {
                 under,
-                cross: Vec::new(),
+                ..Default::default()
             }),
             smoothed: true,
             smooth_level: 0.5,

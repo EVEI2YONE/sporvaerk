@@ -78,6 +78,16 @@ pub const DEPTH_BAND_STEP_MM: f64 = 0.1;
 /// Stations thinner than this measured nothing: they carry no band.
 pub const MIN_STATION_THICKNESS_MM: f64 = 0.1;
 
+/// One point of a hand-tuned section: where it sits (0 to 1), how far the floor rises there,
+/// and whether the curve turns sharply at it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Knot {
+    pub at: f64,
+    pub rise: f64,
+    #[serde(default)]
+    pub sharp: bool,
+}
+
 /// One cuttable depth band: between `u0` and `u1` along the profile axis the pocket is cut
 /// to `depth_mm`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

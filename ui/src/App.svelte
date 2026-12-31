@@ -455,9 +455,12 @@
   async function saveShots(tool: Tool, outline: Point[]) {
     try {
       const p = depthFrom(shots, outline);
-      if (p) {
+      const own = shots.section;
+      if (p || own) {
+        const shape = { under: p?.under ?? [], cross: p?.cross ?? [], length: own?.length, width: own?.width };
+        const axis = own?.deg ?? p!.axisDeg;
         const step = tool.profile_step_mm ?? 0.1;
-        upsert((await setThicknessProfile(tool.id, p.stations, step, p.axisDeg, { under: p.under, cross: p.cross })).tool);
+        upsert((await setThicknessProfile(tool.id, p?.stations ?? [], step, axis, shape)).tool);
       }
       for (const [view, file] of Object.entries(shots.files)) {
         await putToolPhoto(tool.id, view, file);
@@ -582,6 +585,7 @@
             onretrace={retrace}
             onview={(id) => (viewingId = id)}
             onrestore={restoreVersion}
+            onsaved={upsert}
           />
         {/key}
       {:else if step === 'foam'}

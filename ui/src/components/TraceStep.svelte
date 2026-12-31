@@ -74,6 +74,8 @@
   import { onDestroy, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import ToolPhotos from './ToolPhotos.svelte';
+  import SectionEditor from './SectionEditor.svelte';
+  import { fromPhotos } from '../lib/section';
   import StatusMark from './StatusMark.svelte';
   import {
     defaultTop,
@@ -295,6 +297,7 @@
   // the first edit. `editing` stays a name because the dock, keys and handles read it.
   const editing = $derived(canvas.traced !== null && canvas.url !== null);
   let editMode = $state<'edit' | 'remove'>('edit');
+  let sectionOpen = $state(false);
   // Undo/redo over the ring: null until the first edit, then a history whose entries are
   // rings (one entry per finished drag, add, removal or nudge).
   let editHistory = $state<History<Point[]> | null>(null);
@@ -1939,6 +1942,33 @@
             <ToolPhotos bind:this={photos} {shots} outline={frontPoints} {model} {onshots} onshow={show} />
           </div>
         </details>
+
+        {#if traced && frontOutline && frontPoints.length > 2}
+          <details class="sec" data-testid="sec-section" bind:open={sectionOpen}>
+            <summary>
+              <span class="sec-name">Cross section (+)</span>
+              <span class="sec-val">{shots.section ? 'tuned' : 'best guess'}</span>
+            </summary>
+            {#if sectionOpen}
+              <div class="sec-body">
+                <SectionEditor
+                  outline={frontPoints}
+                  guess={fromPhotos(shots, frontPoints)}
+                  value={shots.section ?? null}
+                  onchange={(next) => onshots((s) => ({ ...s, section: next ?? undefined }))}
+                  photo={correctedUrl
+                    ? {
+                        url: correctedUrl,
+                        width: traced.photo_mm[0],
+                        height: traced.photo_mm[1],
+                        transform: `translate(${-frontOutline.origin_mm[0]} ${-frontOutline.origin_mm[1]}) rotate(${frontOutline.aligned_deg ?? 0})`,
+                      }
+                    : undefined}
+                />
+              </div>
+            {/if}
+          </details>
+        {/if}
 
         {#if pickedOutline && row}
           <div class="save-as">

@@ -42,6 +42,8 @@ export type ToolShots = {
   /** The photo edge each view's tool has its top at (an end photo: its front), where said:
    *  0 up, 1 right, 2 bottom, 3 left. */
   tops?: Record<string, number>;
+  /** The user's own cross sections of the floor, in place of what the photos give. */
+  section?: import('./section').Section;
   /** Side photos whose front face is on the other edge from the usual one. */
   backwards?: Record<string, boolean>;
   /** The step each photo still being read is on, by view; unset when none is. */

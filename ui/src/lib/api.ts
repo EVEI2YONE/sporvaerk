@@ -26,6 +26,15 @@ export interface Cut {
   group?: number | null;
 }
 
+/** What the photos, or the user's own cross sections, say about a tool's underside. */
+export interface ProfileShape {
+  under: number[];
+  cross: number[];
+  /** Hand-tuned sections, in place of the two above: see `section.ts`. */
+  length?: { at: number; rise: number; sharp?: boolean }[];
+  width?: { at: number; rise: number; sharp?: boolean }[];
+}
+
 export interface Tool {
   id: number;
   name: string;
@@ -36,7 +45,7 @@ export interface Tool {
   profile_axis_deg?: number | null;
   profile_step_mm?: number | null;
   /** The underside read from the photos: see `depthFrom`. */
-  profile_shape?: { under: number[]; cross: number[] } | null;
+  profile_shape?: ProfileShape | null;
   smoothed: boolean;
   smooth_level: number;
   finger_holes: Cut[];
@@ -306,7 +315,7 @@ export function setThicknessProfile(
   stations: Station[],
   stepMm: number,
   axisDeg: number,
-  shape?: { under: number[]; cross: number[] },
+  shape?: ProfileShape,
 ): Promise<ProfileResponse> {
   return request<ProfileResponse>(`/api/tools/${id}/thickness-profile`, {
     method: 'POST',

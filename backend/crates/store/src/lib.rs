@@ -5,7 +5,7 @@
 
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use sporvaerk_core::{Cut, Point};
+use sporvaerk_core::{Cut, Knot, Point};
 
 use std::path::Path;
 
@@ -70,6 +70,12 @@ pub struct ProfileShape {
     /// from the low end of the axis turned 90°. Empty: flat across.
     #[serde(default)]
     pub cross: Vec<f64>,
+    /// Hand-tuned sections, in place of `under` and `cross`: the floor's rise in mm along the
+    /// profile axis, and across it as a part of the tool's width.
+    #[serde(default)]
+    pub length: Vec<Knot>,
+    #[serde(default)]
+    pub width: Vec<Knot>,
 }
 
 /// One stored thickness station, in millimetres along the profile axis.

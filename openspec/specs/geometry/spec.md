@@ -56,6 +56,11 @@ above the 5 mm floor; the width ignores the end corners and the noise of a trace
 that collapses to the flat depth with no cross shape MUST cut one flat pocket. The exported mesh
 MUST be watertight, with no triangle collapsed at STL precision.
 
+A profile may carry hand-tuned sections: `length` points (position 0–1, rise in mm, sharp or
+smooth) replace the stations' floor, hanging from the deepest station, and `width` points (rise as
+a part of the width) replace the `cross` strips. A smooth point joins its neighbours in a curve and
+a sharp one is run into straight. With no stations at all the sections hang from the cut depth.
+
 #### Scenario: A 20 mm → 8 mm tool slopes
 
 - **WHEN** the 40 × 20 mm pocket carries a profile along x with stations f = 0 at 20 mm and
