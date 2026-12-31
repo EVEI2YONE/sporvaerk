@@ -289,8 +289,10 @@
       const pts = r && r.ring.length >= 3 ? ringAt(r.ring, r.at, p) : placedPoints(outline, p);
       // the tool's margin band: the ring the API keeps clear around it, moved with the preview
       const margin = r && r.margin.length >= 3 ? ringAt(r.margin, r.at, p) : [];
-      const rot = { x: outlineCentre(pts).x, y: pts.length ? bounds(pts).minY : 0 };
-      return { p, pts, margin, frame: placementFrame(outline, p), clip: clipToInterior(pts, inner), c: outlineCentre(pts), rot };
+      // while it turns or resizes, show the whole shape: the bin fits it on release
+      const loose = rotating?.toolId === p.tool_id || !!gesture;
+      const clip = loose ? pts : clipToInterior(pts, inner);
+      return { p, pts, margin, frame: placementFrame(outline, p), clip, c: outlineCentre(pts) };
     }),
   );
 
@@ -981,9 +983,27 @@
    *  a few pixels at any size or zoom. */
   const reach = $derived(0.75 * knob);
 
+  /** How far a lone pick is turned: its box and handles turn with it. */
+  function turnOf(key: string): number {
+    const i = Number(key.slice(1));
+    if (key[0] === 't') return items.find((it) => it.p.tool_id === i)?.p.rotation_deg ?? 0;
+    return (key[0] === 'c' ? view.channels[i]?.rotation : shownLabels[i]?.rotation_deg) ?? 0;
+  }
+
+  /** The box round the pick (upright round several), with where its handles sit. */
   const selBox = $derived.by(() => {
     const pts = [...selected].flatMap(pointsOf);
-    return pts.length ? bounds(pts) : null;
+    if (!pts.length) return null;
+    const deg = selected.size === 1 ? turnOf([...selected][0]) : 0;
+    const zero = { x: 0, y: 0 };
+    const b = bounds(pts.map((p) => transformPoint(p, zero, { deg: -deg })));
+    const at = (x: number, y: number) => transformPoint({ x, y }, zero, { deg });
+    return {
+      deg,
+      corners: [at(b.minX, b.minY), at(b.maxX, b.minY), at(b.maxX, b.maxY), at(b.minX, b.maxY)],
+      turn: at((b.minX + b.maxX) / 2, b.minY - 3 * knob),
+      size: at(b.maxX, b.maxY),
+    };
   });
 
   export function select(action: SelectAction) {
@@ -1285,7 +1305,7 @@
         {#if selected.size === 1 && selected.has(`t${it.p.tool_id}`)}
         <!-- the turn handle, above the tool: drag to any angle (it snaps near a quarter turn) -->
         <g
-          transform={`translate(${it.rot.x} ${it.rot.y - 3 * knob}) scale(${knob})`}
+          transform={`translate(${selBox?.turn.x} ${selBox?.turn.y}) scale(${knob})`}
           class="rotate-handle"
           role="button"
           tabindex="0"
@@ -1304,7 +1324,7 @@
         {#if rotating && rotating.toolId === it.p.tool_id}
           <text
             class="rot-readout"
-            transform={`translate(${it.rot.x} ${it.rot.y - 3 * knob}) scale(${knob})`}
+            transform={`translate(${selBox?.turn.x} ${selBox?.turn.y}) scale(${knob})`}
             y={-5}
             text-anchor="middle"
             data-testid={`turn-readout-${it.p.tool_id}`}
@@ -1354,7 +1374,9 @@
       <!-- the turn handle, above the hole: drag to any angle (it snaps near a quarter turn) -->
       {#if picked && !(onBin && selected.size > 1) && (ring.length >= 3 || (dragChannel && holeKey(dragChannel.target) === key))}
         <g
-          transform={`translate(${ch.x} ${ch.y - half.y - 3 * knob}) scale(${knob})`}
+          transform={onBin && selBox
+            ? `translate(${selBox.turn.x} ${selBox.turn.y}) scale(${knob})`
+            : `translate(${ch.x} ${ch.y - half.y - 3 * knob}) scale(${knob})`}
           class="rotate-handle"
           role="button"
           tabindex="0"
@@ -1403,7 +1425,7 @@
           tabindex="0"
           aria-label="Turn the label"
           data-testid={`label-rotate-${i}`}
-          transform={`translate(${cur.x_mm} ${cur.y_mm - cur.size_mm * 1.3}) scale(${1 / zoom.scale})`}
+          transform={`translate(${selBox?.turn.x} ${selBox?.turn.y}) scale(${knob})`}
           onpointerdown={(e) => startLabelRotate(e, i)}
           onpointermove={moveLabelRotate}
           onpointerup={(e) => endLabelRotate(e)}
@@ -1417,17 +1439,10 @@
     {/each}
 
     {#if selBox}
-      <rect
-        class="selection-box"
-        x={selBox.minX}
-        y={selBox.minY}
-        width={selBox.maxX - selBox.minX}
-        height={selBox.maxY - selBox.minY}
-        data-testid="selection-box"
-      />
+      <path class="selection-box" d={ringPath(selBox.corners)} data-testid="selection-box" />
       {#if selected.size > 1}
       <g
-        transform={`translate(${(selBox.minX + selBox.maxX) / 2} ${selBox.minY - 3 * knob}) scale(${knob})`}
+        transform={`translate(${selBox.turn.x} ${selBox.turn.y}) scale(${knob})`}
         class="rotate-handle"
         role="button"
         tabindex="-1"
@@ -1441,7 +1456,7 @@
       </g>
       {/if}
       <g
-        transform={`translate(${selBox.maxX} ${selBox.maxY}) scale(${knob})`}
+        transform={`translate(${selBox.size.x} ${selBox.size.y}) rotate(${selBox.deg}) scale(${knob})`}
         class="size-handle"
         role="button"
         tabindex="-1"

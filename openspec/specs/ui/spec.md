@@ -786,7 +786,9 @@ interior keep-out MUST be drawn. A stale answer MUST NOT replace a newer board.
 
 ### Requirement: Each placed tool carries its own handles
 
-A lone selected tool MUST have a turn handle above it, anchored to its own bounding box. Dragging the turn handle MUST
+A lone selected item's box MUST turn with it, with its turn handle above the box's own top and
+the resize handle at its corner; a box round several items stays upright. While an item turns
+or resizes its whole outline MUST be drawn, past the walls too, until the bin refits. Dragging the turn handle MUST
 turn the tool to any angle, snapping to the nearest quarter turn (0, 90, 180, 270 degrees)
 within 2 degrees of it unless Shift or Ctrl is held, and MUST show the angle in degrees while the drag
 runs. A click on the handle MUST NOT turn it.
