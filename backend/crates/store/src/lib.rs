@@ -144,6 +144,9 @@ pub struct BinDraft {
     /// The grid stays as it is instead of resizing to its contents.
     #[serde(default)]
     pub fixed_size: bool,
+    /// Pockets keep apart; off lets them overlap.
+    #[serde(default = "default_collide")]
+    pub collide: bool,
     pub placements: Vec<StoredPlacement>,
     /// Bin-level finger channels (a scoop that spans several pockets), a JSON Cut array.
     #[serde(default)]
@@ -175,6 +178,9 @@ pub struct Bin {
     /// The grid stays as it is instead of resizing to its contents.
     #[serde(default)]
     pub fixed_size: bool,
+    /// Pockets keep apart; off lets them overlap.
+    #[serde(default = "default_collide")]
+    pub collide: bool,
     pub placements: Vec<StoredPlacement>,
     /// Bin-level finger channels, a JSON Cut array.
     #[serde(default)]
@@ -319,11 +325,19 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE bins ADD COLUMN fixed_size INTEGER NOT NULL DEFAULT 0;
     ",
+    // 18 -> 19: a stored bin keeps whether its tools push each other apart.
+    "
+    ALTER TABLE bins ADD COLUMN collide INTEGER NOT NULL DEFAULT 1;
+    ",
 ];
 
 /// The outer margin a row stored before the column reads, mm: the core default.
 fn default_margin() -> f64 {
     5.0
+}
+
+fn default_collide() -> bool {
+    true
 }
 
 /// The column list every tool read shares.
@@ -924,12 +938,13 @@ impl Store {
             padding: row.get(13)?,
             margin_mm: row.get(14)?,
             fixed_size: row.get::<_, i64>(16)? != 0,
+            collide: row.get::<_, i64>(17)? != 0,
         })
     }
 
     const BIN_COLUMNS: &'static str = "id, name, grid_x, grid_y, height_units, magnets, \
         stacking_lip, cutout_depth, clearance, cutout_chamfer, placements, channels, created_at, \
-        padding, margin_mm, labels, fixed_size";
+        padding, margin_mm, labels, fixed_size, collide";
 
     /// Store a new bin from its draft; its placements keep the order given.
     pub fn create_bin(&mut self, draft: &BinDraft) -> Result<Bin, StoreError> {
@@ -939,7 +954,8 @@ impl Store {
         self.conn.execute(
             "INSERT INTO bins (name, grid_x, grid_y, height_units, magnets, stacking_lip, \
              cutout_depth, clearance, cutout_chamfer, placements, channels, padding, margin_mm, \
-             labels, fixed_size) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+             labels, fixed_size, collide) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, \
+             ?15, ?16)",
             rusqlite::params![
                 draft.name,
                 draft.grid_x,
@@ -955,7 +971,8 @@ impl Store {
                 draft.padding,
                 draft.margin_mm,
                 labels,
-                draft.fixed_size as i64
+                draft.fixed_size as i64,
+                draft.collide as i64
             ],
         )?;
         let id = self.conn.last_insert_rowid();
@@ -1000,7 +1017,7 @@ impl Store {
             "UPDATE bins SET name = ?1, grid_x = ?2, grid_y = ?3, height_units = ?4, \
              magnets = ?5, stacking_lip = ?6, cutout_depth = ?7, clearance = ?8, \
              cutout_chamfer = ?9, placements = ?10, channels = ?11, padding = ?12, \
-             margin_mm = ?13, labels = ?14, fixed_size = ?15 WHERE id = ?16",
+             margin_mm = ?13, labels = ?14, fixed_size = ?15, collide = ?16 WHERE id = ?17",
             rusqlite::params![
                 draft.name,
                 draft.grid_x,
@@ -1017,6 +1034,7 @@ impl Store {
                 draft.margin_mm,
                 labels,
                 draft.fixed_size as i64,
+                draft.collide as i64,
                 id
             ],
         )?;
@@ -1434,7 +1452,8 @@ mod tests {
                      ALTER TABLE bins DROP COLUMN padding; \
                      ALTER TABLE bins DROP COLUMN margin_mm; \
                      ALTER TABLE bins DROP COLUMN labels; \
-                     ALTER TABLE bins DROP COLUMN fixed_size; PRAGMA user_version = 9;",
+                     ALTER TABLE bins DROP COLUMN fixed_size; \
+                     ALTER TABLE bins DROP COLUMN collide; PRAGMA user_version = 9;",
                 )
                 .unwrap();
         }
@@ -1618,6 +1637,7 @@ mod tests {
             padding: 0.0,
             margin_mm: 5.0,
             fixed_size: false,
+            collide: true,
             placements,
             channels: Vec::new(),
             labels: Vec::new(),

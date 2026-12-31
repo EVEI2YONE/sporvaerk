@@ -841,6 +841,9 @@ pub struct LayoutRequest {
     /// Material kept between pockets and to the wall, mm. Defaults to 0.
     #[serde(default)]
     pub padding: f64,
+    /// Keep pockets apart. Off leaves them where they were put, overlapping or not.
+    #[serde(default = "default_true")]
+    pub collide: bool,
     #[serde(default)]
     pub cutout_chamfer: f64,
     /// The bin's outer margin, mm: nothing is cut closer to the edge than this. Defaults to
@@ -1327,13 +1330,16 @@ async fn layout_bin(
             // the tool margin: each pocket's footprint (grown by half the padding) stays
             // inside the interior and no two footprints overlap — two tools share the band
             let clamped = build(&resolved)?;
-            let shifts =
+            let shifts = if body.collide {
                 tool_margin_shifts(&clamped, body.padding, Some(interior)).ok_or_else(|| {
                     ApiError::Conflict(format!(
                         "the tools cannot keep a {} mm margin in this bin",
                         body.padding
                     ))
-                })?;
+                })?
+            } else {
+                Vec::new()
+            };
             for (r, (dx, dy)) in resolved.iter_mut().zip(shifts.iter()) {
                 r.1 += dx;
                 r.2 += dy;
@@ -1346,12 +1352,16 @@ async fn layout_bin(
             // (auto_size over the pocket bounds, with the interior inset and the padding).
             let first = build(&resolved)?;
             // separate the pockets by the tool margin before the grid is fitted to them
-            let shifts = tool_margin_shifts(&first, body.padding, None).ok_or_else(|| {
-                ApiError::Conflict(format!(
-                    "the tools cannot keep a {} mm margin",
-                    body.padding
-                ))
-            })?;
+            let shifts = if body.collide {
+                tool_margin_shifts(&first, body.padding, None).ok_or_else(|| {
+                    ApiError::Conflict(format!(
+                        "the tools cannot keep a {} mm margin",
+                        body.padding
+                    ))
+                })?
+            } else {
+                Vec::new()
+            };
             for (r, (dx, dy)) in resolved.iter_mut().zip(shifts.iter()) {
                 r.1 += dx;
                 r.2 += dy;
@@ -1526,6 +1536,9 @@ pub struct BinBody {
     /// Material kept between pockets and to the wall, mm. Defaults to 0.
     #[serde(default)]
     pub padding: f64,
+    /// Keep pockets apart. Off leaves them where they were put, overlapping or not.
+    #[serde(default = "default_true")]
+    pub collide: bool,
     #[serde(default)]
     pub cutout_chamfer: f64,
     /// The bin's outer margin, mm: nothing is cut closer to the edge than this. Defaults to
@@ -1590,6 +1603,7 @@ fn bin_draft(body: &BinBody) -> Result<BinDraft, ApiError> {
         padding: body.padding,
         margin_mm: body.margin_mm,
         fixed_size: body.fixed_size,
+        collide: body.collide,
         placements,
         channels: body.channels.clone(),
         labels: body

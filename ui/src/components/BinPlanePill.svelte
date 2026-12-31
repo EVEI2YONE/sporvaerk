@@ -7,12 +7,14 @@
   import PillField from './PillField.svelte';
 
   /** The pill at the top of the 2D plane: the plane's own tools — Select (the plane's one
-   *  mode), Finger hole, Snap, Recenter and the keyboard list. */
+   *  mode), Finger hole, Snap, Collisions, Recenter and the keyboard list. */
   let {
     snapStep = $bindable(),
     helpOpen = false,
     busy = false,
     canAdd = true,
+    collide = true,
+    ontogglecollide,
     canRecenter = true,
     addOpen = false,
     onadd,
@@ -23,6 +25,8 @@
     helpOpen?: boolean;
     busy?: boolean;
     canAdd?: boolean;
+    collide?: boolean;
+    ontogglecollide: () => void;
     canRecenter?: boolean;
     addOpen?: boolean;
     onadd: () => void;
@@ -63,6 +67,15 @@
       {/each}
     </select>
   </PillField>
+  <PillButton
+    label="Collisions"
+    icon="collide"
+    pressed={collide}
+    testid="pill-collide"
+    disabled={busy}
+    title={collide ? 'Tools push each other apart. Press to let them overlap.' : 'Tools may overlap. Press to keep them apart.'}
+    onclick={ontogglecollide}
+  />
   <PillButton
     label="Recenter"
     icon="maximize"

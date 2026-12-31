@@ -88,6 +88,7 @@
     pocketRings = new Map(),
     snapStep = 0,
     busy = false,
+    collide = true,
     onplace,
     onnudge,
     channels = [],
@@ -119,6 +120,8 @@
     /** Snap a dropped pocket to this step in mm; 0 leaves it where it was released. */
     snapStep?: number;
     busy?: boolean;
+    /** A dragged tool stops at another tool's margin band. */
+    collide?: boolean;
     /** A new placement; the grid it belonged to travels with a reset so the restore is exact. */
     onplace: (placement: Placement) => void;
     /** An arrow-key nudge: the parent coalesces a burst into one request. */
@@ -649,7 +652,7 @@
     cand = held(cand);
     // the tool margin: a dragged tool stops at another tool's band
     const mine = pocketRings.get(d.toolId);
-    if (mine && mine.margin.length >= 3) {
+    if (collide && mine && mine.margin.length >= 3) {
       const halo = ringAt(mine.margin, mine.at, cand);
       const blocked = items.some(
         (it) =>
@@ -950,7 +953,7 @@
         if (!was) return p;
         lastTools = forget(lastTools, p.tool_id);
         const to = { ...was, group: p.group };
-        const spot = freeSpot(to, taken);
+        const spot = collide ? freeSpot(to, taken) : held(to);
         refit ||= !spot || was.rotation_deg !== p.rotation_deg || was.scale !== p.scale;
         taken.push(bandAt(spot ?? to));
         return spot ?? to;
@@ -1107,6 +1110,7 @@
 
   /** Whether a picked tool's margin band would enter an unpicked one's. */
   function blocked(g: Gesture, next: Transform): boolean {
+    if (!collide) return false;
     return transformItems(board, selected, g.centre, next, tools).placements.some((p) => {
       const r = pocketRings.get(p.tool_id);
       if (!selected.has(`t${p.tool_id}`) || !r || r.margin.length < 3) return false;

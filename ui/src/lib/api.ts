@@ -86,6 +86,8 @@ export interface BinOptions {
   labels?: Label[];
   /** The grid stays as it is instead of resizing to its contents; kept with the bin. */
   fixed_size?: boolean;
+  /** Tools push each other apart (true when omitted); off lets them overlap. */
+  collide?: boolean;
 }
 
 /** A tracing session: the upload, the scale chosen for it and the outline it produced. */
@@ -392,6 +394,7 @@ export interface BinSaveBody {
   padding: number;
   margin_mm: number;
   fixed_size?: boolean;
+  collide?: boolean;
   placements: Placement[];
   channels?: Cut[];
   name?: string;

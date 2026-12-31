@@ -1975,3 +1975,15 @@ choice MUST be kept with the bin.
 - **WHEN** the bin is Fixed and a tool is turned
 - **THEN** the request names the current grid
 
+### Requirement: Collisions between tools can be switched off
+
+The plane's pill MUST offer a **Collisions** toggle, on by default. On, a dragged tool stops at
+another tool's margin band and the API keeps pockets apart. Off, tools MUST move freely over one
+another and the pockets are cut where they were put. The choice MUST be kept with the bin, and
+tools still stay inside the walls.
+
+#### Scenario: A tool passes its neighbour
+
+- **WHEN** Collisions is off and a middle tool is dragged onto its neighbour
+- **THEN** it moves there and the neighbour stays put
+

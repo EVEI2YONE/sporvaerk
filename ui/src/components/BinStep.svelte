@@ -291,6 +291,8 @@
   const TOO_SMALL = 'The tools do not fit this fixed size. Make it bigger, or let it resize to fit.';
   /** A fixed bin keeps its grid: only Fit grid or a typed size changes it. */
   let fixedSize = $state(false);
+  /** Tools push each other apart; off lets them overlap. */
+  let collide = $state(true);
 
   /** Position and shape fields in the cut's stored frame. */
   const HOLE_PLACE = [
@@ -500,6 +502,7 @@
     padding = String(st.padding);
     margin = String(st.margin_mm);
     fixedSize = !!st.fixed_size;
+    collide = st.collide ?? true;
     queueSave();
     await request('keep', false);
   }
@@ -560,6 +563,7 @@
       padding: opts.padding ?? 0,
       margin_mm: opts.margin_mm ?? 5,
       fixed_size: fixedSize,
+      collide,
       channels,
       name: binName,
       labels,
@@ -576,6 +580,7 @@
     magnets = true;
     lip = true;
     fixedSize = false;
+    collide = true;
     channels = [];
     labels = [];
     binName = '';
@@ -686,6 +691,7 @@
     padding = String(row.padding ?? 0);
     margin = String(row.margin_mm ?? 5);
     fixedSize = !!row.fixed_size;
+    collide = row.collide ?? true;
     channels = row.channels ?? [];
     labels = row.labels ?? [];
     saveState = 'idle';
@@ -881,6 +887,7 @@
       magnets,
       stacking_lip: lip,
       fixed_size: fixedSize,
+      collide,
       channels,
       labels,
     };
@@ -1909,6 +1916,7 @@
                   tools={toolMap}
                   {insetMm}
                   {interior}
+                  {collide}
                   {pocketRings}
                   {snapStep}
                   busy={planeBusy}
@@ -1941,6 +1949,8 @@
               bind:snapStep
               helpOpen={pillHelp}
               busy={planeBusy}
+              {collide}
+              ontogglecollide={() => ((collide = !collide), void request('keep'))}
               canAdd={!!plane}
               canRecenter={placements.length > 0}
               addOpen={addMenu !== null && !addMenu.screen}

@@ -69,7 +69,7 @@ export function sameBoardState(a: BoardState, b: BoardState): boolean {
   if (a.magnets !== b.magnets || a.stacking_lip !== b.stacking_lip) return false;
   if (a.clearance !== b.clearance || a.padding !== b.padding) return false;
   if (a.margin_mm !== b.margin_mm || (a.name ?? '') !== (b.name ?? '')) return false;
-  if (!a.fixed_size !== !b.fixed_size) return false;
+  if (!a.fixed_size !== !b.fixed_size || a.collide !== b.collide) return false;
   if (JSON.stringify(a.holes) !== JSON.stringify(b.holes)) return false;
   if (JSON.stringify(a.labels ?? []) !== JSON.stringify(b.labels ?? [])) return false;
   return sameCuts(a.placements, b.placements) && sameChannels(a.channels, b.channels);
