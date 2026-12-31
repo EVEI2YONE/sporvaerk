@@ -1994,7 +1994,9 @@ looked-at photo not traced yet, with the points as shown, saying what it skips, 
 when none qualify, with the reason shown. A traced photo MUST only be traced again on request.
 Traces MUST run one at a time, leaving every other photo usable. A photo not yet opened MUST carry a
 **!** mark with a hover tip; otherwise it shows its step (uploading, ready, needs length, queued,
-scaling, tracing, done or failed). Removing or replacing a photo MUST work at any point. A strip beside the photo, never over
+scaling, tracing, done or failed). Removing or replacing a photo MUST work at any point. Each photo MUST carry a red trash button at
+its top right: one press fills it and a second deletes; with no second press it MUST reset after a
+few seconds. A strip beside the photo, never over
 it, MUST switch the left pane between the front and the other photos, where traced points are
 edited as the front's are, each with its own undo steps. An edit to the side that sets the depth
 MUST change the depth. The back, top and bottom outlines change nothing in the model.

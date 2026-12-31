@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { setTraceReference, setTraceSheet, tracePhoto, uploadTrace, type Point } from '../lib/api';
   import { hasScale, shotState, sideDepth, type Sheet, type ToolShots } from '../lib/sideProfile';
   import { cornersFromPairs, cornersToPairs, insetQuad, largestOutline, orderCorners } from '../lib/trace';
@@ -87,10 +88,27 @@
     ...(view === s.sideView ? { side: undefined, sideView: undefined } : {}),
   });
 
+  /** The photo whose trash can was pressed once: a second press within a few seconds deletes. */
+  let armed = $state('');
+  let disarm: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => () => clearTimeout(disarm));
+
+  function bin(view: string) {
+    clearTimeout(disarm);
+    if (armed === view) {
+      armed = '';
+      remove(view);
+      return;
+    }
+    armed = view;
+    disarm = setTimeout(() => (armed = ''), 3000);
+  }
+
   function add(view: string, input: HTMLInputElement) {
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
+    armed = '';
     onshots((s) => ({ ...forget(s, view), files: { ...s.files, [view]: file } }));
     void upload(view, file);
   }
@@ -200,11 +218,19 @@
         onchange={(e) => add(slot.view, e.currentTarget)}
       />
     </label>
+    {#if urls[slot.view]}
+      <button
+        type="button"
+        class={['trash', armed === slot.view && 'armed']}
+        aria-label={`${armed === slot.view ? 'Confirm deleting' : 'Delete'} the ${slot.name} photo`}
+        title={armed === slot.view ? 'Press again to delete' : 'Delete'}
+        onclick={() => bin(slot.view)}
+      >
+        <Icon name="trash" />
+      </button>
+    {/if}
     <figcaption>
       <strong>{slot.name}</strong>
-      {#if urls[slot.view]}
-        <button type="button" onclick={() => remove(slot.view)}>Remove</button>
-      {/if}
       {#if shots.sheets?.[slot.view] && !shots.traces?.[slot.view] && !shots.reading?.[slot.view]}
         <button type="button" onclick={() => onshow(slot.view)}>Place points</button>
       {/if}
@@ -258,7 +284,22 @@
     margin: 0.4rem 0;
   }
   figure {
+    position: relative;
     margin: 0;
+  }
+  .trash {
+    position: absolute;
+    top: 0.3rem;
+    right: 0.3rem;
+    display: grid;
+    place-items: center;
+    padding: 0.25rem;
+    color: var(--danger);
+    border-color: var(--danger);
+    background: var(--elevated);
+  }
+  .trash.armed :global(svg) {
+    fill: currentColor;
   }
   .frame {
     position: relative;
@@ -289,7 +330,7 @@
   .corner {
     position: absolute;
     top: 0.3rem;
-    right: 0.3rem;
+    left: 0.3rem;
   }
   .state {
     position: absolute;
