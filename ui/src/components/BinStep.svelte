@@ -475,6 +475,7 @@
     magnets = true;
     lip = true;
     channels = [];
+    labels = [];
     binName = '';
   }
 
@@ -583,6 +584,7 @@
     padding = String(row.padding ?? 0);
     margin = String(row.margin_mm ?? 5);
     channels = row.channels ?? [];
+    labels = row.labels ?? [];
     saveState = 'idle';
     myCtx.lastSaved = snapshot();
     syncEntry(myCtx, nextActive ?? tool?.id ?? null);
@@ -1005,6 +1007,7 @@
     binResult = null;
     placements = [];
     channels = [];
+    labels = [];
     grid = null;
     error = null;
     retryOp = null;
