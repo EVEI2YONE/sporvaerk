@@ -142,8 +142,20 @@ a {
   color: var(--accent);
 }
 
-/* Every "Advanced" fold, in the theme's orange so it is found. */
+/* Every "Advanced" fold, in the theme's orange so it is found, with the arrows the section
+   headers use. */
 details > summary.advanced {
   color: var(--accent);
   cursor: pointer;
+  list-style: none;
+}
+details > summary.advanced::-webkit-details-marker {
+  display: none;
+}
+details > summary.advanced::before {
+  content: '▸';
+  margin-right: 0.4rem;
+}
+details[open] > summary.advanced::before {
+  content: '▾';
 }
