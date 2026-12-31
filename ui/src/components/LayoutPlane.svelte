@@ -1324,7 +1324,7 @@
     onpointerleave={() => (hover = null)}
   >
     <!-- the bin floor -->
-    <rect x="0" y="0" width={width} height={height} class="floor" rx="2" />
+    <rect x="0" y="0" width={width} height={height} class="floor" />
     <!-- the grid at its pitch -->
     {#each vLines as x (x)}
       <line x1={x} y1="0" x2={x} y2={height} class="grid-line" />
@@ -1340,6 +1340,15 @@
       {#each new Set([...hLines, height]) as y (y)}
         <text x={-1.2} y={y} text-anchor="end" dominant-baseline="central">{y}</text>
       {/each}
+      <!-- the margin is kept inside the edge: it takes from the size, it adds nothing to it -->
+      <path class="margin-span" d={`M 0 -1.8 H ${inner.minX} M 0 -3 v 2.4 M ${inner.minX} -3 v 2.4`} />
+      <g data-testid="margin-mm" dominant-baseline="central">
+        <!-- two short lines, so a one-cell bin still has room for them -->
+        <text x={inner.minX + 1.5} y={-5}>margin {+inner.minX.toFixed(1)} mm per side</text>
+        <text x={inner.minX + 1.5} y={-1.8}>
+          usable {+(inner.maxX - inner.minX).toFixed(1)} × {+(inner.maxY - inner.minY).toFixed(1)} mm
+        </text>
+      </g>
     </g>
     <!-- the interior keep-out the API's inset leaves: a pocket must stay inside it -->
     <rect
@@ -1626,7 +1635,7 @@
 
   .floor {
     fill: var(--elevated);
-    stroke: var(--line-2);
+    stroke: var(--muted);
     stroke-width: 1;
     vector-effect: non-scaling-stroke;
   }
@@ -1639,6 +1648,12 @@
     fill: var(--muted);
     pointer-events: none;
     user-select: none;
+  }
+  .margin-span {
+    fill: none;
+    stroke: rgb(59, 158, 206);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
   }
   .keepout {
     fill: none;
