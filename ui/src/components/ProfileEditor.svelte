@@ -55,7 +55,7 @@
 </script>
 
 <details class="adv">
-  <summary>Edit stations</summary>
+  <summary class="advanced">Edit stations</summary>
   <p class="muted">
     A station is the tool's thickness at one place along the direction below: at 90°, 0 % is the
     top end; at 0°, the left end.

@@ -164,7 +164,7 @@
   </label>
 {/if}
 <details>
-  <summary>More angles (advanced)</summary>
+  <summary class="advanced">More angles (advanced)</summary>
   <div class="cards">
     {#each MORE as slot (slot.view)}
       {@render card(slot)}
@@ -228,8 +228,10 @@
     width: 100%;
     color: var(--muted);
   }
-  .note,
   summary {
+    font-size: var(--text-xs);
+  }
+  .note {
     color: var(--muted);
     font-size: var(--text-xs);
   }
