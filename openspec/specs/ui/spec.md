@@ -308,15 +308,23 @@ candidates and the time the trace took, and MUST pick the largest candidate by d
 - **WHEN** the trace request fails
 - **THEN** the error is shown beside the button and no outline is drawn
 
-### Requirement: Confirming the scale traces the tool at once
+### Requirement: Confirming the scale traces only when asked to
 
-Applying a paper scale or a caliper scale MUST post the scale and then trace with the chosen
-model without another click, and the action buttons MUST read as working while both run. The
-trace MUST NOT start when the scale request itself fails.
+Applying a paper scale or a caliper scale MUST post the scale and MUST NOT trace, unless the
+Scale section's Advanced option "Trace as soon as the scale is applied" is on (off by default,
+kept in the browser). With it on, the trace MUST run with the chosen model without another click,
+and the action buttons MUST read as working while both run. The trace model MUST be chosen in the
+Trace section outside any fold, and the choice kept in the browser. The trace MUST NOT start when
+the scale request itself fails.
+
+#### Scenario: The scale alone by default
+
+- **WHEN** four corners are set and Apply paper scale is clicked
+- **THEN** the scale is stored, no trace starts, and Trace the tool is offered
 
 #### Scenario: One click after the corners
 
-- **WHEN** four corners are set and Apply paper scale is clicked
+- **WHEN** the option is on and Apply paper scale is clicked
 - **THEN** the scale is stored, the trace runs in the same action, and the candidate list, the
   mask and the outline appear
 
@@ -465,11 +473,11 @@ scale.
 - **THEN** the UI posts only the photo, opens the trace step on the paper corners view with the
   detected corners placed, and no `/sheet` or `/trace` request is made
 
-#### Scenario: Confirming the corners starts the trace
+#### Scenario: Confirming the corners posts the scale
 
 - **WHEN** the user clicks Apply paper scale
-- **THEN** the UI posts `/sheet` with the corners and then `/trace`, and shows the traced
-  result
+- **THEN** the UI posts `/sheet` with the corners, and `/trace` only with the trace-on-scale
+  option on
 
 ### Requirement: A press near a point grabs that point, not the view
 

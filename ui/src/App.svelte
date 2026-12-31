@@ -89,7 +89,9 @@
   let traced = $state<Traced | null>(null);
   let picked = $state<number | null>(null);
   // The trace model, and how long the last trace took (the API does not report it).
-  let model = $state('birefnet-v2');
+  // The model and whether a new scale traces on its own are preferences of this browser.
+  let model = $state(localStorage.getItem('sporvaerk-model') ?? 'birefnet-v2');
+  let autoTrace = $state(localStorage.getItem('sporvaerk-auto-trace') === 'on');
   // The outline smoothing level the traced ring is drawn (and cut) at; the backend's default
   // until the trace answers its own.
   let smoothLevel = $state(0.5);
@@ -357,8 +359,7 @@
       return;
     }
     busy = false;
-    // Confirming the scale is one step: the trace starts on its own in the chosen model.
-    await ontrace(model);
+    if (autoTrace) await ontrace(model);
   }
 
   async function onreference(start: [number, number], end: [number, number], lengthMm: number) {
@@ -377,7 +378,7 @@
       return;
     }
     busy = false;
-    await ontrace(model);
+    if (autoTrace) await ontrace(model);
   }
 
   async function ontrace(modelId: string) {
@@ -585,7 +586,9 @@
           {onreference}
           {ontrace}
           onpick={(i) => (picked = i)}
-          onmodel={(m) => (model = m)}
+          onmodel={(m) => ((model = m), localStorage.setItem('sporvaerk-model', m))}
+          {autoTrace}
+          onautotrace={(on) => ((autoTrace = on), localStorage.setItem('sporvaerk-auto-trace', on ? 'on' : 'off'))}
           onsmooth={onsmooth}
           onsymmetry={onsymmetry}
           {onoutline}

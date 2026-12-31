@@ -85,6 +85,8 @@
     ontrace,
     onpick,
     onmodel,
+    autoTrace,
+    onautotrace,
     onsmooth,
     onsymmetry,
     onoutline,
@@ -115,6 +117,9 @@
     ontrace: (model: string) => void;
     onpick: (index: number) => void;
     onmodel: (model: string) => void;
+    /** Whether applying the scale starts the trace too. */
+    autoTrace: boolean;
+    onautotrace: (on: boolean) => void;
     onsmooth: (level: number, symmetrize?: boolean) => void;
     onsymmetry: (on: boolean) => void;
     /** Save a hand-edited ring (the frame TracedOutline.points uses); true on success. */
@@ -539,7 +544,7 @@
     const ordered = orderCorners(corners);
     corners = ordered;
     view = 'photo';
-    // Confirming the scale starts the trace: the scale posts first, then `/trace`.
+    // The scale posts first; `/trace` follows only when the Advanced option asks for it.
     onsheet(cornersToPairs(ordered), paper);
   }
 
@@ -1238,7 +1243,7 @@
                   : 'No sheet detected — drag the four corners onto the sheet, or use the caliper measure.'}
               </p>
               <button class="primary" onclick={applySheet} disabled={busy || tracing || corners.length !== 4} data-testid="apply-sheet">
-                {tracing ? 'Scaling & tracing…' : 'Apply paper scale'}
+                {tracing && autoTrace ? 'Scaling & tracing…' : 'Apply paper scale'}
               </button>
             {:else}
               {#if noPaper}
@@ -1255,9 +1260,17 @@
                 {/if}
               </p>
               <button class="primary" onclick={applyReference} disabled={busy || tracing || !refStart || !refEnd || !(Number(refLength) > 0)} data-testid="apply-reference">
-                {tracing ? 'Scaling & tracing…' : 'Apply caliper scale'}
+                {tracing && autoTrace ? 'Scaling & tracing…' : 'Apply caliper scale'}
               </button>
             {/if}
+
+            <details>
+              <summary class="muted small">Advanced</summary>
+              <label class="small">
+                <input type="checkbox" checked={autoTrace} onchange={(e) => onautotrace(e.currentTarget.checked)} data-testid="auto-trace" />
+                Trace as soon as the scale is applied
+              </label>
+            </details>
 
             <p class="scale" data-testid="mm-per-px">
               {#if mmPerPx !== null}
@@ -1286,17 +1299,16 @@
             >
               {tracing ? 'Tracing…' : traced ? 'Trace again' : 'Trace the tool'}
             </button>
-            <details>
-              <summary class="muted small">Advanced</summary>
-              <label for="model">Trace model</label>
-              <select id="model" value={model} onchange={(e) => onmodel(e.currentTarget.value)} data-testid="model-select">
-                {#each MODELS as m (m.id)}
-                  <option value={m.id}>{m.label}</option>
-                {/each}
-              </select>
-            </details>
+            <label for="model">Trace model</label>
+            <select id="model" value={model} onchange={(e) => onmodel(e.currentTarget.value)} data-testid="model-select">
+              {#each MODELS as m (m.id)}
+                <option value={m.id}>{m.label}</option>
+              {/each}
+            </select>
             {#if !scaled}
-              <p class="muted small">Confirm the paper corners (or the caliper measure) — that starts the trace.</p>
+              <p class="muted small">
+                Confirm the paper corners (or the caliper measure){autoTrace ? ' — that starts the trace.' : ' first.'}
+              </p>
             {/if}
             {#if traced}
               <p class="trace-status" data-testid="trace-status">
