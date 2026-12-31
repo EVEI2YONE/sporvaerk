@@ -12,6 +12,7 @@ import {
   seedNewBinPlacements,
   startFromNewBin,
   startFromSavedBin,
+  toolFromTemplate,
 } from './binTools';
 
 const rect = (w: number, h: number): Point[] => [
@@ -156,5 +157,27 @@ describe('Home entry and write queue', () => {
     releaseFirst();
     await Promise.all([w1, w2, reader]);
     expect(events).toEqual(['w1:start', 'w1:done', 'w2:done', 'read']);
+  });
+});
+
+describe('toolFromTemplate', () => {
+  const knife = {
+    id: 1,
+    name: 'knife',
+    thickness_mm: 4,
+    stations: [{ u: 10, thickness_mm: 4 }],
+    outline: [{ x: 1, y: 2 }],
+    smoothed: false,
+    smooth_level: 0.5,
+    finger_holes: [{ x: 2, y: 0, radius: 5, shape: 'circle' as const, rotation: 0 }],
+  };
+
+  it('resizes the shape, not the thickness, and picks a free name', () => {
+    const small = toolFromTemplate(knife, 0.5, [knife, { name: 'Knife 50%' }]);
+    expect(small.name).toBe('knife 50% 2');
+    expect(small.outline).toEqual([{ x: 0.5, y: 1 }]);
+    expect(small.stations).toEqual([{ u: 5, thickness_mm: 4 }]);
+    expect([small.finger_holes[0].x, small.finger_holes[0].radius, small.thickness_mm]).toEqual([1, 2.5, 4]);
+    expect(toolFromTemplate(knife, 1, [knife]).name).toBe('knife copy');
   });
 });

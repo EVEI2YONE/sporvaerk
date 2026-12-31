@@ -8,6 +8,8 @@
     layoutRings,
     listBins,
     setFingerHoles,
+    createTool,
+    setThicknessProfile,
     straightenTool,
     turnTool,
     updateBin,
@@ -29,6 +31,7 @@
     removeToolFromBoard,
     seedNewBinPlacements,
     type BinStart,
+    toolFromTemplate,
   } from '../lib/binTools';
   import { matchBinShortcut } from '../lib/binShortcuts';
   import type { Picked, PlaneItems, SelectAction } from '../lib/selection';
@@ -999,6 +1002,40 @@
     }
   }
 
+  let copyPercent = $state<number | null>(100);
+  let copying = $state(false);
+  let copyError = $state<string | null>(null);
+
+  /** Any tool is a template: store a resized copy of the active one and add it to this bin. */
+  async function addCopy() {
+    const source = tool;
+    const percent = copyPercent ?? 0;
+    if (!source || copying) return;
+    if (percent < 10 || percent > 1000) {
+      copyError = 'Enter a size from 10 to 1000%.';
+      return;
+    }
+    copying = true;
+    copyError = null;
+    try {
+      const t = toolFromTemplate(source, percent / 100, tools);
+      let made = await createTool(t.name, t.thickness_mm, t.outline, t.smoothed, {
+        smooth_level: t.smooth_level,
+        finger_holes: t.finger_holes,
+      });
+      if (t.stations.length > 0) {
+        const step = t.profile_step_mm ?? 0.1;
+        made = (await setThicknessProfile(made.id, t.stations, step, t.profile_axis_deg ?? 0)).tool;
+      }
+      onupdated(made);
+      await addPlaced(made.id, true);
+    } catch (e) {
+      copyError = e instanceof Error ? e.message : String(e);
+    } finally {
+      copying = false;
+    }
+  }
+
   /** Remove a tool (shared by checkbox untick and the 2D plane); removing the last discards. */
   async function removePlaced(toolId: number) {
     if (!loaded || generating) return;
@@ -1374,6 +1411,19 @@
                     <li class="muted small">No tools with an outline yet.</li>
                   {/each}
                 </ul>
+                {#if tool.outline.length >= 3}
+                  <div class="tool-copy" data-testid="tool-copy">
+                    <label for="copy-size">Copy <strong>{tool.name}</strong> at</label>
+                    <input id="copy-size" type="number" min="10" max="1000" step="5" bind:value={copyPercent} />
+                    <span>%</span>
+                    <button type="button" disabled={copying || generating} onclick={() => void addCopy()}
+                      >{copying ? 'Adding…' : 'Add copy'}</button
+                    >
+                  </div>
+                  {#if copyError}
+                    <p class="error" role="alert" data-testid="copy-error">{copyError}</p>
+                  {/if}
+                {/if}
               </section>
 
               <details class="sec" open data-testid="sec-dimensions">
@@ -1952,6 +2002,21 @@
     margin: 0;
     padding: 0;
     min-width: 0;
+  }
+  .tool-copy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: 0.4rem;
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+  .tool-copy input {
+    width: 4.5rem;
+  }
+  .tool-copy button {
+    margin-left: auto;
   }
   .tools-group ul {
     list-style: none;

@@ -2,13 +2,29 @@
 // (ticked = placed in this bin, active = shown in the per-tool settings), and one session
 // descriptor so switching the active tool never reloads or replaces the board.
 
-import type { BinResult, Placement, Point, SavedBin } from './api';
-import type { Grid } from './layout';
+import type { BinResult, Placement, Point, SavedBin, Tool } from './api';
+import { scaleCut, type Grid } from './layout';
 import { addPlacement, removePlacement } from './layoutState';
 
 /** A tool can be cut into a bin once its outline has at least three vertices. */
 export function hasOutline(tool: { outline: Point[] }): boolean {
   return tool.outline.length >= 3;
+}
+
+/** A new tool made from a template: its shape resized by `s` about the tool's origin, named
+ *  "knife copy" or "knife 80%". Thickness, so pocket depth, stays as measured. */
+export function toolFromTemplate(tool: Tool, s: number, taken: { name: string }[]): Tool {
+  const names = new Set(taken.map((t) => t.name.trim().toLowerCase()));
+  const base = `${tool.name} ${s === 1 ? 'copy' : `${Math.round(s * 100)}%`}`;
+  let name = base;
+  for (let n = 2; names.has(name.toLowerCase()); n += 1) name = `${base} ${n}`;
+  return {
+    ...tool,
+    name,
+    outline: tool.outline.map((p) => ({ x: p.x * s, y: p.y * s })),
+    stations: tool.stations.map((t) => ({ ...t, u: t.u * s })),
+    finger_holes: tool.finger_holes.map((h) => ({ ...scaleCut(h, s), x: h.x * s, y: h.y * s })),
+  };
 }
 
 /** Whether a tool is currently placed in this bin (its checkbox is ticked). */

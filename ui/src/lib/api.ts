@@ -238,10 +238,11 @@ export function createTool(
   thicknessMm: number | null,
   outline: Point[] = [],
   smoothed = true,
+  extra: { smooth_level?: number; finger_holes?: Cut[] } = {},
 ): Promise<Tool> {
   return request<Tool>('/api/tools', {
     method: 'POST',
-    body: JSON.stringify({ name, thickness_mm: thicknessMm, outline, smoothed }),
+    body: JSON.stringify({ name, thickness_mm: thicknessMm, outline, smoothed, ...extra }),
   });
 }
 
