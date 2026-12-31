@@ -1332,6 +1332,15 @@
     {#each hLines as y (y)}
       <line x1="0" y1={y} x2={width} y2={y} class="grid-line" />
     {/each}
+    <!-- the running total in millimetres at each grid line, outside the bin -->
+    <g class="ruler" font-size={2.8 * Math.min(knob, 1)} data-testid="grid-mm">
+      {#each new Set([...vLines, width]) as x (x)}
+        <text x={x} y={height + 3.5} text-anchor="middle" dominant-baseline="central">{x}</text>
+      {/each}
+      {#each new Set([...hLines, height]) as y (y)}
+        <text x={-1.2} y={y} text-anchor="end" dominant-baseline="central">{y}</text>
+      {/each}
+    </g>
     <!-- the interior keep-out the API's inset leaves: a pocket must stay inside it -->
     <rect
       x={inner.minX}
@@ -1625,6 +1634,11 @@
     stroke: var(--line);
     stroke-width: 1;
     vector-effect: non-scaling-stroke;
+  }
+  .ruler {
+    fill: var(--muted);
+    pointer-events: none;
+    user-select: none;
   }
   .keepout {
     fill: none;
