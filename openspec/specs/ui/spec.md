@@ -510,10 +510,24 @@ on the point last pressed or focused, whatever element holds focus.
 - **WHEN** the user presses inside a point's reach and then presses ArrowRight
 - **THEN** that point moves 0.5 mm in x
 
+### Requirement: Several points move and turn together
+
+In Edit mode, Ctrl+A, Ctrl or Shift+click on a point, and Ctrl or Shift+drag on the photo MUST
+select several points. A selection of two or more MUST show its box with a round turn handle:
+dragging a selected point or inside the box MUST move them together, and dragging the handle MUST
+turn them about the box's centre (Shift in 15° steps). Each drag MUST be one undo step. A click on
+bare photo or Esc MUST clear the selection.
+
+#### Scenario: The whole outline is lined up with the photo
+
+- **WHEN** the user presses Ctrl+A, drags a point, then drags the round handle
+- **THEN** every point moves by the drag, then turns about the middle of the box
+
 ### Requirement: The point editor's shortcuts map to its actions
 
-`V` and `A` MUST select Edit mode, `X` Remove point, `Del` and `Backspace` MUST remove
-the selected point, the arrows MUST nudge it 0.5 mm (2 mm with Shift), `Ctrl+Z` MUST undo,
+`V` and `A` MUST select Edit mode, `X` Remove point, `Ctrl+A` MUST select every point, `Del` and
+`Backspace` MUST remove the selected points, the arrows MUST nudge them 0.5 mm (2 mm with Shift),
+`Ctrl+Z` MUST undo,
 `Ctrl+Shift+Z` and `Ctrl+Y` MUST redo, `Esc` MUST close the shortcut list, else clear the
 selection, else return to Edit mode, and `?` MUST show or hide the list.
 

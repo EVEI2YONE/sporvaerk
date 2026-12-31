@@ -15,6 +15,9 @@
     symmetryPercent,
   } from '../lib/trace';
   import {
+    MIN_OUTLINE_POINTS,
+    pickedBox,
+    transformPicked,
     deletePoint,
     editCursor,
     insertPointOnEdge,
@@ -39,6 +42,7 @@
     undo,
     type History,
   } from '../lib/history';
+  import { bounds, type Transform } from '../lib/selection';
   import { alignedNote, outlineSummary, scaleSummary, traceSummaryLine } from '../lib/summary';
   import {
     IDENTITY,
@@ -193,7 +197,11 @@
   // What the pointer is over right now, so the cursor can say what a press would do.
   let hoverTarget = $state<PressTarget | null>(null);
   // The point the keyboard acts on: the one pressed, or tabbed to.
-  let selected = $state<number | null>(null);
+  /** The picked vertices; two or more move and turn as one, in a box turned by `pickTurn`. */
+  let selected = $state.raw(new Set<number>());
+  let pickTurn = $state(0);
+  /** A Ctrl or Shift drag boxing more points. */
+  let marquee = $state<{ from: Point; to: Point } | null>(null);
   // The ? shortcut list, shown under the toolbar.
   let helpOpen = $state(false);
   let editError = $state<string | null>(null);
@@ -431,6 +439,7 @@
       // gesture. Away from the ring the press pans the view.
       if (editing && showResult && pickedOutline) {
         const target = pressTargetAt(event);
+        if (pressGroup(event, target)) return;
         if (target && (editMode === 'edit' || target.kind === 'vertex')) {
           beginPointEdit(event, target);
           return;
@@ -443,15 +452,19 @@
       const b = contentBox(el);
       let lx = event.clientX;
       let ly = event.clientY;
+      let travelled = 0;
       panning = true;
       const move = (e: PointerEvent) => {
         const dx = e.clientX - lx;
         const dy = e.clientY - ly;
         lx = e.clientX;
         ly = e.clientY;
+        travelled += Math.hypot(dx, dy);
         setZoom(panBy(zoom, dx, dy, b.width, b.height));
       };
       const up = () => {
+        // a click on bare photo drops the pick; a pan keeps it
+        if (travelled <= 3) pick([]);
         panning = false;
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
@@ -617,8 +630,22 @@
   const editHint = $derived(
     editMode === 'remove'
       ? 'click a point to remove it (an outline keeps at least three)'
-      : 'drag a point to move it · press the outline to add one · arrows nudge 0.5 mm (Shift 2 mm) · Delete removes',
+      : selected.size > 1
+        ? `${selected.size} selected: drag them to move · drag the round handle to turn (Shift 15° steps) · arrows nudge · Esc clears`
+        : 'drag a point to move it · press the outline to add one · Ctrl+A or Ctrl+drag picks several · arrows nudge 0.5 mm (Shift 2 mm)',
   );
+  const pick = (indices: Iterable<number>) => {
+    selected = new Set(indices);
+    pickTurn = 0;
+  };
+  /** The dashed box round a picked group, in the outline's frame; null for a lone point. */
+  const groupBox = $derived(
+    editMode === 'edit' && selected.size > 1
+      ? pickedBox(shownPoints, selected, pickTurn, imageLength(22, photoMmW, wrapWidth, zoom.scale))
+      : null,
+  );
+  /** Screen pixels in the result view's units, for the turn handle's drawing. */
+  const handleScale = $derived(imageLength(1, photoMmW, wrapWidth, zoom.scale));
 
   /** The dock's one click handler: modes switch, the rest act. */
   function runTool(id: EditorToolId) {
@@ -691,7 +718,7 @@
     cancelSave();
     editHistory = null;
     dragPoints = null;
-    selected = null;
+    pick([]);
     editError = null;
     saveState = 'idle';
   }
@@ -700,6 +727,7 @@
     if (!editHistory) return;
     const h = undo(editHistory);
     if (!h) return;
+    keepPick(current(h));
     editHistory = h;
     editError = null;
     queueSave(current(h));
@@ -709,9 +737,15 @@
     if (!editHistory) return;
     const h = redo(editHistory);
     if (!h) return;
+    keepPick(current(h));
     editHistory = h;
     editError = null;
     queueSave(current(h));
+  }
+
+  /** A stepped-to ring keeps the pick only while its points are the same ones. */
+  function keepPick(next: Point[]) {
+    pick(next.length === shownPoints.length ? selected : []);
   }
 
   /** Reset discards the unsaved edits: the ring returns to the last stored ring. */
@@ -719,7 +753,7 @@
     cancelSave();
     editHistory = null;
     dragPoints = null;
-    selected = null;
+    pick([]);
     editError = null;
     saveState = 'idle';
   }
@@ -733,8 +767,17 @@
     const next = deletePoint(shownPoints, index);
     if (next) {
       applyEdit(next);
-      selected = null;
+      pick([]);
     } else editError = 'an outline needs at least three points';
+  }
+
+  function removePicked() {
+    const next = shownPoints.filter((_, i) => !selected.has(i));
+    if (next.length < MIN_OUTLINE_POINTS) editError = 'an outline needs at least three points';
+    else {
+      applyEdit(next);
+      pick([]);
+    }
   }
 
   /** What a press on the ring means here: a point to grab, an edge to insert on, or nothing. */
@@ -765,7 +808,7 @@
    * release. `alwaysCommit` is for an insert: the ring already differs from the one on screen.
    */
   function grabDrag(base: Point[], index: number, grab: Point, alwaysCommit: boolean) {
-    selected = index;
+    pick([index]);
     dragPoints = base;
     const move = (e: PointerEvent) => {
       const q = toResultMm(e);
@@ -795,7 +838,7 @@
     const at = toResultMm(event);
     const base = shownPoints;
     if (target.kind === 'vertex') {
-      selected = target.index;
+      pick([target.index]);
       focusPoint(target.index);
       if (editMode === 'remove') {
         removeAt(target.index);
@@ -821,6 +864,97 @@
     );
   }
 
+  /** A press that picks or moves several points; false leaves it to the lone-point editor. */
+  function pressGroup(event: PointerEvent, target: PressTarget | null): boolean {
+    if (editMode !== 'edit') return false;
+    const at = toResultMm(event);
+    if (!at) return false;
+    const point = { x: at.x - editOrigin.x, y: at.y - editOrigin.y };
+    if ((event.target as Element | null)?.closest('.pick-turn')) {
+      trackGroup(event, point, 'turn');
+      return true;
+    }
+    if (event.ctrlKey || event.metaKey || event.shiftKey) {
+      boxPoints(event, point, target?.kind === 'vertex' ? target.index : null);
+      return true;
+    }
+    if (selected.size < 2) return false;
+    // a picked point, the ring between two of them, or bare space in their box moves them all
+    const n = shownPoints.length;
+    const held = !target
+      ? groupBox?.holds(point)
+      : selected.has(target.index) &&
+        (target.kind === 'vertex' || selected.has((target.index + 1) % n));
+    if (!held) return false;
+    trackGroup(event, point, 'move', target?.kind === 'vertex' ? target.index : null);
+    return true;
+  }
+
+  /** Drag the picked points together, or turn them about their box; one undo step on release.
+   *  A plain click on one of them (`lone`) picks just that one. */
+  function trackGroup(event: PointerEvent, from: Point, kind: 'move' | 'turn', lone: number | null = null) {
+    event.preventDefault();
+    const base = shownPoints;
+    const centre = groupBox?.centre;
+    if (!centre) return;
+    const angle = (p: Point) => (Math.atan2(p.y - centre.y, p.x - centre.x) * 180) / Math.PI;
+    const turned = pickTurn;
+    let moved = false;
+    const move = (e: PointerEvent) => {
+      const q = toResultMm(e);
+      if (!q) return;
+      const to = { x: q.x - editOrigin.x, y: q.y - editOrigin.y };
+      moved ||= Math.hypot(e.clientX - event.clientX, e.clientY - event.clientY) > 3;
+      if (!moved) return;
+      let change: Transform = { dx: to.x - from.x, dy: to.y - from.y };
+      if (kind === 'turn') {
+        const raw = angle(to) - angle(from);
+        const deg = e.shiftKey ? Math.round(raw / 15) * 15 : raw;
+        change = { deg };
+        pickTurn = turned + deg;
+      }
+      dragPoints = transformPicked(base, selected, centre, change);
+    };
+    const up = () => {
+      const final = dragPoints;
+      dragPoints = null;
+      if (final) applyEdit(final);
+      else if (lone !== null) pick([lone]);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+
+  /** A Ctrl or Shift drag boxes more points into the pick; a click on one adds or drops it. */
+  function boxPoints(event: PointerEvent, from: Point, under: number | null) {
+    event.preventDefault();
+    const move = (e: PointerEvent) => {
+      const q = toResultMm(e);
+      if (!q || Math.hypot(e.clientX - event.clientX, e.clientY - event.clientY) <= 3) return;
+      marquee = { from, to: { x: q.x - editOrigin.x, y: q.y - editOrigin.y } };
+    };
+    const up = () => {
+      if (marquee) {
+        const area = bounds([marquee.from, marquee.to]);
+        const inside = shownPoints.flatMap((p, i) =>
+          p.x >= area.minX && p.x <= area.maxX && p.y >= area.minY && p.y <= area.maxY ? [i] : [],
+        );
+        pick([...selected, ...inside]);
+      } else if (under !== null) {
+        const next = new Set(selected);
+        if (!next.delete(under)) next.add(under);
+        pick(next);
+      }
+      marquee = null;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+
   /** Run one shortcut; false when it had nothing to act on (the browser keeps the key). */
   function runShortcut(id: PointShortcutId): boolean {
     switch (id) {
@@ -828,12 +962,19 @@
       case 'remove':
         editMode = id;
         return true;
+      case 'all':
+        editMode = 'edit';
+        pick(shownPoints.keys());
+        return true;
       case 'leave':
         if (helpOpen) {
           helpOpen = false;
           return true;
         }
-        selected = null;
+        if (selected.size > 0) {
+          pick([]);
+          return true;
+        }
         if (editMode === 'edit') return false;
         editMode = 'edit';
         return true;
@@ -864,19 +1005,16 @@
     const onkey = (event: KeyboardEvent) => {
       if (isTypingTarget(event.target)) return;
       if (event.key === 'Delete' || event.key === 'Backspace') {
-        if (selected === null) return;
+        if (selected.size === 0) return;
         event.preventDefault();
-        removeAt(selected);
+        removePicked();
         return;
       }
       const step = nudgeDelta(event.key, event.shiftKey ? NUDGE_MM_SHIFT : NUDGE_MM);
       if (step) {
-        const i = selected;
-        if (i === null) return;
-        const p = shownPoints[i];
-        if (!p) return;
+        if (selected.size === 0) return;
         event.preventDefault();
-        applyEdit(movePoint(shownPoints, i, { x: p.x + step.dx, y: p.y + step.dy }));
+        applyEdit(transformPicked(shownPoints, selected, { x: 0, y: 0 }, step));
         return;
       }
       const id = matchPointShortcut(event);
@@ -1048,8 +1186,8 @@
                       <circle
                         cx={editOrigin.x + p.x}
                         cy={editOrigin.y + p.y}
-                        r={selected === k ? editHr * 1.4 : editHr}
-                        class="handle edit-point {editMode === 'remove' ? 'remove' : ''}{selected === k
+                        r={selected.has(k) ? editHr * 1.4 : editHr}
+                        class="handle edit-point {editMode === 'remove' ? 'remove' : ''}{selected.has(k)
                           ? ' selected'
                           : ''}"
                         role="slider"
@@ -1060,7 +1198,9 @@
                         aria-valuemax={Math.round(Math.max(photoMmW, photoMmH))}
                         aria-valuetext="{(editOrigin.x + p.x).toFixed(1)}, {(editOrigin.y + p.y).toFixed(1)} mm"
                         stroke-width={editStroke}
-                        onfocus={() => (selected = k)}
+                        onfocus={() => {
+                          if (!selected.has(k)) pick([k]);
+                        }}
                         data-testid="outline-point-{k}"
                       />
                     {/each}
@@ -1075,6 +1215,34 @@
                         data-testid="outline-midpoint-{k}"
                       />
                     {/each}
+                    {#if groupBox}
+                      <path
+                        class="pick-box"
+                        d={ringPath(groupBox.corners, editOrigin)}
+                        stroke-width={editStroke}
+                        data-testid="pick-box"
+                      />
+                      <g
+                        class="handle pick-turn"
+                        transform="translate({editOrigin.x + groupBox.handle.x} {editOrigin.y +
+                          groupBox.handle.y}) scale({handleScale})"
+                        data-testid="pick-turn"
+                      >
+                        <circle r="10" />
+                        <path d="M -3 6 A 7 7 0 1 1 6 -3" />
+                      </g>
+                    {/if}
+                    {#if marquee}
+                      <path
+                        class="pick-box"
+                        d={ringPath(
+                          [marquee.from, { x: marquee.to.x, y: marquee.from.y }, marquee.to, { x: marquee.from.x, y: marquee.to.y }],
+                          editOrigin,
+                        )}
+                        stroke-width={editStroke}
+                        data-testid="pick-marquee"
+                      />
+                    {/if}
                   {/if}
                 {/each}
               </svg>
@@ -1639,6 +1807,23 @@
   .edit-point.selected {
     fill: var(--node-selected);
     stroke: var(--accent);
+  }
+  .pick-box {
+    fill: none;
+    stroke: var(--accent);
+    stroke-dasharray: 4 3;
+    pointer-events: none;
+  }
+  .pick-turn circle {
+    fill: var(--elevated);
+    stroke: var(--accent);
+    stroke-width: 1.5;
+  }
+  .pick-turn path {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2;
+    stroke-linecap: round;
   }
   .edit-point.midpoint {
     fill: var(--node-create);
