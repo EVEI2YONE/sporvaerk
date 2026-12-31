@@ -34,3 +34,8 @@ anchor is inside the interior rect. An empty text adds nothing.
 
 - **WHEN** a label's anchor is inside the interior rect of a lipped bin
 - **THEN** it engraves into the tray floor, not the lip
+
+#### Scenario: An empty label adds nothing
+
+- **WHEN** a label's text is blank or its depth is 0
+- **THEN** the bin's volume is unchanged
