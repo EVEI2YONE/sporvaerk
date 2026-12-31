@@ -160,12 +160,27 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
     // depth (or their own override), and are clipped to the interior so they never breach
     // the wall.
     // labels: text on the top face, raised (unioned) or engraved (cut) by its depth
+    // the bin's real top: the stacking lip rises above the wall when it is present
+    let label_top_z = if spec.stacking_lip {
+        wall_top_z + shell::LIP_D0 + shell::LIP_D1 + shell::LIP_D2
+    } else {
+        wall_top_z
+    };
     let mut raised: Vec<Manifold> = Vec::new();
     for label in &spec.labels {
         if label.text.trim().is_empty() {
             continue;
         }
-        if let Some(solid) = crate::text::label_at(label, wall_top_z, outer_w, outer_h) {
+        // the surface a label sits on: the rim (or the lip top) on the rim band, the tray
+        // floor when its anchor is inside the interior — a lipped bin's rim is too narrow
+        let (ix0, iy0, ix1, iy1) = interior_layout_rect(spec);
+        let label_surface =
+            if label.x_mm > ix0 && label.x_mm < ix1 && label.y_mm > iy0 && label.y_mm < iy1 {
+                (label_top_z - spec.cutout_depth).max(shell::GF_BASE_HEIGHT)
+            } else {
+                label_top_z
+            };
+        if let Some(solid) = crate::text::label_at(label, label_surface, outer_w, outer_h) {
             match label.mode {
                 crate::spec::LabelMode::Raised => raised.push(solid),
                 crate::spec::LabelMode::Engraved => cutters.push(solid),
@@ -261,7 +276,7 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
 
     // raised labels stand on the top face: union them into the finished body
     for solid in &raised {
-        body += solid;
+        body = body.union(solid);
     }
 
     let solid = body.translate(Vec3::new(0.0, 0.0, 0.0));
