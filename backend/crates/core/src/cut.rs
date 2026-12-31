@@ -150,6 +150,9 @@ pub struct Cut {
     /// tool's moves and turns; the tool is never moved by the channel.
     #[serde(default)]
     pub pinned_to: Option<i64>,
+    /// Plane items sharing a number are selected and transformed together; cuts ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<u32>,
 }
 
 fn default_radius() -> f64 {

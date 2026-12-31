@@ -214,6 +214,7 @@ mod tests {
             depth_mm: 1.0,
             family: LabelFamily::Sans,
             mode,
+            group: None,
         }
     }
 

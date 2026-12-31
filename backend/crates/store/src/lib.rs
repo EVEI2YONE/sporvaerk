@@ -108,7 +108,7 @@ fn default_trace_level() -> f64 {
 }
 
 /// One placed tool on a stored bin's board: the pocket's bounding-box centre in the bin's
-/// layout frame (mm from the top-left) and the quarter turn it sits at.
+/// layout frame (mm from the top-left), the turn it sits at, and its resize and plane group.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StoredPlacement {
     pub tool_id: i64,
@@ -116,6 +116,10 @@ pub struct StoredPlacement {
     pub y_mm: f64,
     #[serde(default)]
     pub rotation_deg: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<u32>,
 }
 
 /// Everything a bin is stored from: its grid, its options and its placements in order.
@@ -1182,6 +1186,7 @@ mod tests {
             corner_radius: None,
             depth_override: Some(12.0),
             pinned_to: None,
+            group: None,
         }];
         let tool = store
             .create_tool("scooped", Some(20.0), &[], &holes)
@@ -1558,6 +1563,8 @@ mod tests {
             x_mm: x,
             y_mm: y,
             rotation_deg: rot,
+            scale: None,
+            group: None,
         }
     }
 

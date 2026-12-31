@@ -78,6 +78,9 @@ pub struct Label {
     pub family: LabelFamily,
     #[serde(default)]
     pub mode: LabelMode,
+    /// The plane group, as on a cut; the solid ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<u32>,
 }
 
 fn default_label_size() -> f64 {

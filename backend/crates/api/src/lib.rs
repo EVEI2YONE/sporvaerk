@@ -756,6 +756,48 @@ pub struct Placement {
     pub y_mm: f64,
     #[serde(default)]
     pub rotation_deg: f64,
+    /// Resized on the plane: the tool's outline, stations and finger holes grow by this.
+    #[serde(default)]
+    pub scale: Option<f64>,
+    #[serde(default)]
+    pub group: Option<u32>,
+}
+
+/// Refuse a placement turned by no finite angle, or resized beyond a tenth to ten times.
+fn check_placements(placements: &[Placement]) -> Result<(), ApiError> {
+    require(!placements.is_empty(), "placements must not be empty")?;
+    for p in placements {
+        if !p.rotation_deg.is_finite() {
+            return Err(ApiError::Conflict(format!(
+                "placement of tool {}: rotation_deg {} is not a finite angle",
+                p.tool_id, p.rotation_deg
+            )));
+        }
+        require(
+            p.scale.is_none_or(|s| (0.1..=10.0).contains(&s)),
+            "a placement's scale must be 0.1 to 10",
+        )?;
+    }
+    Ok(())
+}
+
+/// A tool resized about its own origin. Thicknesses, so pocket depths, stay as measured.
+fn scale_tool(tool: &mut sporvaerk_store::Tool, s: f64) {
+    for p in &mut tool.outline {
+        p.x *= s;
+        p.y *= s;
+    }
+    for station in &mut tool.stations {
+        station.u *= s;
+    }
+    for c in &mut tool.finger_holes {
+        c.x *= s;
+        c.y *= s;
+        c.radius *= s;
+        for size in [&mut c.width, &mut c.height, &mut c.corner_radius] {
+            *size = size.map(|v| v * s);
+        }
+    }
 }
 
 /// The query of `POST /api/bins/layout`: `rings=1` answers the rings the cut makes as JSON
@@ -1173,17 +1215,7 @@ async fn layout_bin(
 ) -> Result<Response, ApiError> {
     check_height(body.height_units)?;
     check_padding(body.padding)?;
-    if body.placements.is_empty() {
-        return Err(ApiError::Conflict("placements must not be empty".into()));
-    }
-    for p in &body.placements {
-        if !p.rotation_deg.is_finite() {
-            return Err(ApiError::Conflict(format!(
-                "placement of tool {}: rotation_deg {} is not a finite angle",
-                p.tool_id, p.rotation_deg
-            )));
-        }
-    }
+    check_placements(&body.placements)?;
     let named_grid = match (body.grid_x, body.grid_y) {
         (Some(x), Some(y)) => {
             if x <= 0.0 || y <= 0.0 {
@@ -1206,13 +1238,14 @@ async fn layout_bin(
         let store = state.lock_store()?;
         let mut out = Vec::with_capacity(body.placements.len());
         for p in &body.placements {
-            let t = store.get_tool(p.tool_id)?;
+            let mut t = store.get_tool(p.tool_id)?;
             if t.outline.len() < 3 {
                 return Err(ApiError::Conflict(format!(
                     "tool {} has no outline to place",
                     p.tool_id
                 )));
             }
+            scale_tool(&mut t, p.scale.unwrap_or(1.0));
             out.push(t);
         }
         out
@@ -1527,24 +1560,19 @@ fn bin_draft(body: &BinBody) -> Result<BinDraft, ApiError> {
     refuse_whole_grid(grid_x, grid_y)?;
     check_padding(body.padding)?;
     check_margin(body.margin_mm)?;
-    if body.placements.is_empty() {
-        return Err(ApiError::Conflict("placements must not be empty".into()));
-    }
-    let mut placements = Vec::with_capacity(body.placements.len());
-    for p in &body.placements {
-        if !p.rotation_deg.is_finite() {
-            return Err(ApiError::Conflict(format!(
-                "placement of tool {}: rotation_deg {} is not a finite angle",
-                p.tool_id, p.rotation_deg
-            )));
-        }
-        placements.push(StoredPlacement {
+    check_placements(&body.placements)?;
+    let placements = body
+        .placements
+        .iter()
+        .map(|p| StoredPlacement {
             tool_id: p.tool_id,
             x_mm: p.x_mm,
             y_mm: p.y_mm,
             rotation_deg: p.rotation_deg.rem_euclid(360.0),
-        });
-    }
+            scale: p.scale,
+            group: p.group,
+        })
+        .collect();
     Ok(BinDraft {
         name: body.name.trim().to_string(),
         grid_x,
