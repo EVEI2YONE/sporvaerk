@@ -141,8 +141,7 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
     // Tool holes can use the layout margin up to the wall/lip inset.
     let wall_clip = pocket::interior_rect(&BinSpec {
         margin_mm: 0.0,
-        channels: Vec::new(),
-        ..*spec
+        ..spec.clone()
     });
     let clip_tool_cut = |c| chamfer::clip_to_interior(c, &wall_clip, wall_top_z, max_depth);
     for p in pockets {

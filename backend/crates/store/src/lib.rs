@@ -1317,7 +1317,7 @@ mod tests {
             store
                 .conn
                 .execute_batch(
-                    "DROP TABLE bins; ALTER TABLE tools DROP COLUMN deleted_at; \
+                    "DROP TABLE tool_photos; DROP TABLE bins; ALTER TABLE tools DROP COLUMN deleted_at; \
                      ALTER TABLE traces DROP COLUMN aligned_deg; PRAGMA user_version = 8;",
                 )
                 .unwrap();
@@ -1415,7 +1415,7 @@ mod tests {
             store
                 .conn
                 .execute_batch(
-                    "ALTER TABLE tools DROP COLUMN deleted_at; \
+                    "DROP TABLE tool_photos; ALTER TABLE tools DROP COLUMN deleted_at; \
                      ALTER TABLE traces DROP COLUMN aligned_deg; \
                      ALTER TABLE bins DROP COLUMN channels; \
                      ALTER TABLE bins DROP COLUMN padding; \
