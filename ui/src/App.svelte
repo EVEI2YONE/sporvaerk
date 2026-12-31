@@ -36,9 +36,10 @@
   } from './lib/binTools';
   import { largestOutline } from './lib/trace';
   import { outlineBox } from './lib/outline';
-  import { nextToolName } from './lib/home';
+  import { nextToolName, nextVersionName } from './lib/home';
   import { profileFromSide, type ToolShots } from './lib/sideProfile';
   import HomeStep from './components/HomeStep.svelte';
+  import ToolStep from './components/ToolStep.svelte';
   import TraceStep from './components/TraceStep.svelte';
   import BinStep from './components/BinStep.svelte';
   import FoamStep from './components/FoamStep.svelte';
@@ -54,8 +55,8 @@
     type Trail,
   } from './lib/nav';
 
-  /** The single page's three views: the library, the trace workbench, the bin. */
-  type Step = 'home' | 'trace' | 'bin' | 'foam' | 'tray';
+  /** The single page's views: the library, a tool, the trace workbench, the bin. */
+  type Step = 'home' | 'tool' | 'trace' | 'bin' | 'foam' | 'tray';
 
   let tools = $state<Tool[]>([]);
   /** The tools waiting in the trash: hidden from the library, restorable until emptied. */
@@ -78,6 +79,11 @@
   let session = $state<TraceSession | null>(null);
   let photoUrl = $state<string | null>(null);
   let shots = $state.raw<ToolShots>({ files: {} });
+  /** The tool whose details are open. */
+  let viewingId = $state<number | null>(null);
+  const viewing = $derived(tools.find((t) => t.id === viewingId) ?? null);
+  /** The name offered to the trace in play, when it updates a tool. */
+  let versionName = $state<string | null>(null);
   let correctedRev = $state(0);
   let maskRev = $state(0);
   let traced = $state<Traced | null>(null);
@@ -188,11 +194,23 @@
     if (step === 'home') void refresh();
   });
 
+  /** A tool opens on its own details; a bin is opened from the bins. */
   function openTool(id: number) {
-    binSession += 1;
-    binStart = { kind: 'tool', toolId: id };
-    selectedId = id;
-    navigate('bin');
+    viewingId = id;
+    navigate('tool');
+  }
+
+  /** Trace a tool's kept photo again, as a new session: the tool itself stays as it is. */
+  async function retrace(tool: Tool) {
+    try {
+      const res = await fetch(`/api/traces/${tool.trace_id}/photo`);
+      if (!res.ok) throw new Error('the photo of this tool is gone; upload it again');
+      const blob = await res.blob();
+      await onfile(new File([blob], tool.name, { type: blob.type }));
+      versionName = nextVersionName(tool.name);
+    } catch (e) {
+      libraryError = e instanceof Error ? e.message : String(e);
+    }
   }
 
   function openBin(bin: SavedBin) {
@@ -282,6 +300,7 @@
       const res = await uploadTrace(file);
       uploaded = res;
       shots = { files: {} };
+      versionName = null;
       session = res.trace;
       photoUrl = URL.createObjectURL(file);
       correctedRev += 1;
@@ -445,7 +464,10 @@
     try {
       // The traced outline is already the smoothed ring the user calibrated: the pocket must
       // cut it as drawn, so the tool keeps its vertices.
-      const tool = await createTool(name || nextToolName(tools), thicknessMm, outline.points, false);
+      const called = name || versionName || nextToolName(tools);
+      const tool = await createTool(called, thicknessMm, outline.points, false, {
+        trace_id: session?.id,
+      });
       upsert(tool);
       selectedId = tool.id;
       await saveShots(tool, outline.points);
@@ -534,7 +556,9 @@
 
   <main class={step === 'bin' ? 'with-drawer' : ''}>
     <div class="stack">
-      {#if step === 'foam'}
+      {#if step === 'tool' && viewing}
+        <ToolStep tool={viewing} {busy} onretrace={retrace} />
+      {:else if step === 'foam'}
         <FoamStep {tools} {busy} {chosen} />
       {:else if step === 'tray'}
         <TrayStep {tools} {busy} {chosen} />
@@ -564,6 +588,7 @@
           onsymmetry={onsymmetry}
           {onoutline}
           {shots}
+          suggestedName={versionName}
           onshots={(change) => (shots = change(shots))}
           oncontinue={generateFromTrace}
         />

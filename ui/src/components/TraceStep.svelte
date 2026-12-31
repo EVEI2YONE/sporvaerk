@@ -90,6 +90,7 @@
     onoutline,
     shots,
     onshots,
+    suggestedName = null,
     oncontinue,
   }: {
     uploaded: Uploaded | null;
@@ -119,6 +120,8 @@
     /** Save a hand-edited ring (the frame TracedOutline.points uses); true on success. */
     onoutline: (points: Point[]) => Promise<boolean>;
     shots: ToolShots;
+    /** The name the tool gets when none is typed. */
+    suggestedName?: string | null;
     onshots: (change: (s: ToolShots) => ToolShots) => void;
     /** Hand the picked outline on to the bin view, with the name and thickness typed. */
     oncontinue: (name: string, thicknessMm: number | null) => void | Promise<void>;
@@ -1410,7 +1413,7 @@
         {#if pickedOutline && row}
           <div class="save-as">
             <label for="tool-name">Name</label>
-            <input id="tool-name" bind:value={toolName} placeholder="tool 1, 2, …" data-testid="tool-name" />
+            <input id="tool-name" bind:value={toolName} placeholder={suggestedName ?? 'tool 1, 2, …'} data-testid="tool-name" />
             <label for="tool-thickness">Thickness (mm)</label>
             <input
               id="tool-thickness"

@@ -38,6 +38,8 @@ export interface Tool {
   smoothed: boolean;
   smooth_level: number;
   finger_holes: Cut[];
+  /** The trace it was made from, when it was made from one. */
+  trace_id?: number | null;
 }
 
 export interface ProfileResponse {
@@ -248,7 +250,7 @@ export function createTool(
   thicknessMm: number | null,
   outline: Point[] = [],
   smoothed = true,
-  extra: { smooth_level?: number; finger_holes?: Cut[] } = {},
+  extra: { smooth_level?: number; finger_holes?: Cut[]; trace_id?: number } = {},
 ): Promise<Tool> {
   return request<Tool>('/api/tools', {
     method: 'POST',

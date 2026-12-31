@@ -137,6 +137,9 @@ pub struct CreateTool {
     /// The tool's finger holes (its own frame, mm).
     #[serde(default)]
     finger_holes: Vec<sporvaerk_core::Cut>,
+    /// The trace the outline came from.
+    #[serde(default)]
+    trace_id: Option<i64>,
 }
 
 fn default_smoothed() -> bool {
@@ -169,6 +172,10 @@ async fn create_tool(
         store.set_smoothing(tool.id, body.smoothed, body.smooth_level)?;
         tool.smoothed = body.smoothed;
         tool.smooth_level = body.smooth_level;
+    }
+    if let Some(trace_id) = body.trace_id {
+        store.set_trace_id(tool.id, trace_id)?;
+        tool.trace_id = Some(trace_id);
     }
     Ok((StatusCode::CREATED, Json(tool)))
 }
@@ -1785,6 +1792,7 @@ pub fn api_router(state: AppState) -> Router {
         )
         .route("/api/traces/{id}/trace", post(trace_api::trace))
         .route("/api/traces/{id}/mask", get(trace_api::mask_preview))
+        .route("/api/traces/{id}/photo", get(trace_api::photo))
         .route("/api/traces/{id}/outline", post(trace_api::set_outline))
         .route("/api/traces/{id}/smooth", post(trace_api::smooth))
         .route("/api/traces/{id}/to-tool", post(trace_api::to_tool))

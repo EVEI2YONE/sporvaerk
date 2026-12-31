@@ -34,6 +34,9 @@ pub struct Tool {
     /// The tool's finger holes (its own frame, mm): the scoops that lift it out of a pocket.
     #[serde(default)]
     pub finger_holes: Vec<Cut>,
+    /// The trace it was made from, when it was made from one.
+    #[serde(default)]
+    pub trace_id: Option<i64>,
 }
 
 fn default_smoothed() -> bool {
@@ -329,6 +332,10 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE bins ADD COLUMN collide INTEGER NOT NULL DEFAULT 1;
     ",
+    // 19 -> 20: the trace a tool was made from, so its photo can be shown and traced again.
+    "
+    ALTER TABLE tools ADD COLUMN trace_id INTEGER;
+    ",
 ];
 
 /// The outer margin a row stored before the column reads, mm: the core default.
@@ -341,7 +348,7 @@ fn default_collide() -> bool {
 }
 
 /// The column list every tool read shares.
-const TOOL_COLUMNS: &str = "id, name, thickness_mm, outline, profile_axis_deg, profile_step_mm, smoothed, smooth_level, finger_holes";
+const TOOL_COLUMNS: &str = "id, name, thickness_mm, outline, profile_axis_deg, profile_step_mm, smoothed, smooth_level, finger_holes, trace_id";
 
 /// Map one `tools` row (in `TOOL_COLUMNS` order) to a `Tool` without its stations.
 fn tool_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Tool> {
@@ -363,6 +370,7 @@ fn tool_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Tool> {
             .get::<_, Option<String>>(8)?
             .and_then(|j| serde_json::from_str(&j).ok())
             .unwrap_or_default(),
+        trace_id: row.get(9)?,
     })
 }
 
@@ -435,6 +443,7 @@ impl Store {
             smoothed: true,
             smooth_level: 0.5,
             finger_holes: finger_holes.to_vec(),
+            trace_id: None,
         })
     }
 
@@ -499,6 +508,15 @@ impl Store {
     }
 
     /// Store whether the outline is smoothed and at what level.
+    /// Keep the trace a tool was made from.
+    pub fn set_trace_id(&mut self, tool_id: i64, trace_id: i64) -> Result<(), StoreError> {
+        self.conn.execute(
+            "UPDATE tools SET trace_id = ?1 WHERE id = ?2",
+            [trace_id, tool_id],
+        )?;
+        Ok(())
+    }
+
     pub fn set_smoothing(
         &mut self,
         tool_id: i64,
@@ -1349,7 +1367,8 @@ mod tests {
                 .conn
                 .execute_batch(
                     "DROP TABLE tool_photos; DROP TABLE bins; ALTER TABLE tools DROP COLUMN deleted_at; \
-                     ALTER TABLE traces DROP COLUMN aligned_deg; PRAGMA user_version = 8;",
+                     ALTER TABLE traces DROP COLUMN aligned_deg; \
+                     ALTER TABLE tools DROP COLUMN trace_id; PRAGMA user_version = 8;",
                 )
                 .unwrap();
         }
@@ -1453,7 +1472,8 @@ mod tests {
                      ALTER TABLE bins DROP COLUMN margin_mm; \
                      ALTER TABLE bins DROP COLUMN labels; \
                      ALTER TABLE bins DROP COLUMN fixed_size; \
-                     ALTER TABLE bins DROP COLUMN collide; PRAGMA user_version = 9;",
+                     ALTER TABLE bins DROP COLUMN collide; \
+                     ALTER TABLE tools DROP COLUMN trace_id; PRAGMA user_version = 9;",
                 )
                 .unwrap();
         }

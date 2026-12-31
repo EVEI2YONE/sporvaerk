@@ -96,3 +96,10 @@ export function binLabel(
     bin.placements.map((p) => tools.find((t) => t.id === p.tool_id)?.name ?? 'a trashed tool').join(', ')
   );
 }
+
+/** The name an updated version of a tool is offered: "knife" → "knife v2" → "knife v3". */
+export function nextVersionName(name: string): string {
+  const m = / v(\d+)$/.exec(name);
+  return m ? `${name.slice(0, m.index)} v${Number(m[1]) + 1}` : `${name} v2`;
+}
+

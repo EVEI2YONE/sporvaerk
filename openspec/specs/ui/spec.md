@@ -1997,3 +1997,15 @@ saved bin MUST show a preview drawn from its stored layout.
 - **WHEN** the home page is shown
 - **THEN** the Bins tab is selected and each bin card shows its pockets from above
 
+### Requirement: A tool opens on its own page, not on a bin
+
+Opening a tool from the library MUST show its outline and, when it was made from a kept trace,
+the traced photo, and MUST NOT open or create a bin. **Make an updated version** MUST trace the
+same photo again in the trace step, offering the next name (`knife` → `knife v2`); generating its
+bin creates the new tool and leaves the old one as it was.
+
+#### Scenario: A tool is opened from the library
+
+- **WHEN** the user clicks a tool card
+- **THEN** the tool page is shown and no bin request is made
+

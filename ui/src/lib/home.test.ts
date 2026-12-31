@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Traced, TracedOutline } from './api';
-import { filterTools, nextToolName, sizeLabel, toolCardMeta, traceSummary, whenLabel, trashLabel, cleanName, shouldRename } from './home';
+import { filterTools, nextToolName, sizeLabel, toolCardMeta, traceSummary, whenLabel, trashLabel, cleanName, shouldRename, nextVersionName } from './home';
 
 const ring = (w: number, h: number, pts: number): TracedOutline => ({
   points: Array.from({ length: pts }, (_, i) => ({ x: (i % 2) * w, y: (i % 2) * h })),
@@ -110,3 +110,9 @@ describe('shouldRename', () => {
     expect(shouldRename('tool 1', '')).toBe(false);
   });
 });
+
+it('an updated version is offered the next name', () => {
+  expect(nextVersionName('knife')).toBe('knife v2');
+  expect(nextVersionName('knife v2')).toBe('knife v3');
+});
+
