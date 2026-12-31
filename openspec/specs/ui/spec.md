@@ -786,8 +786,8 @@ interior keep-out MUST be drawn. A stale answer MUST NOT replace a newer board.
 
 ### Requirement: Each placed tool carries its own handles
 
-Every placed tool MUST have a turn handle and a remove handle anchored to that tool's own
-bounding box, so two tools on one board never share a handle. Dragging the turn handle MUST
+A selected tool MUST have a turn handle above it and a remove handle beside it, anchored to its
+own bounding box, so two tools on one board never share a handle. Dragging the turn handle MUST
 turn the tool to any angle, snapping to the nearest quarter turn (0, 90, 180, 270 degrees)
 within 2 degrees of it unless Shift or Ctrl is held, and MUST show the angle in degrees while the drag
 runs. A click on the handle MUST turn it a quarter turn.

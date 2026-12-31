@@ -1047,8 +1047,8 @@
     return true;
   }
 
-  /** The handles hug the tool's own bounding box, both on its right edge, a quarter and
-   *  three quarters down. A tall outline's circumradius sits far outside it, so the handles
+  /** The handles hug the tool's own bounding box: turn above its top centre, reset and remove
+   *  on its right edge. A tall outline's circumradius sits far outside it, so the handles
    *  would drift onto a neighbouring tool. */
   function anchors(pts: Point[]): { c: Point; rot: Point; reset: Point; rem: Point } {
     const c = outlineCentre(pts);
@@ -1059,7 +1059,7 @@
     const h = maxY - minY;
     return {
       c,
-      rot: { x: maxX + 5, y: minY + h * 0.25 },
+      rot: { x: c.x, y: minY },
       reset: { x: maxX + 5, y: minY + h * 0.5 },
       rem: { x: maxX + 5, y: minY + h * 0.75 },
     };
@@ -1159,10 +1159,10 @@
         {/if}
         <!-- the grip: the whole pocket is the handle, this marks its centre -->
         <circle cx={it.c.x} cy={it.c.y} r={1.6 / zoom.scale} class="grip" pointer-events="none" />
-        {#if selected.size < 2 || !selected.has(`t${it.p.tool_id}`)}
-        <!-- the turn handle: drag to any angle (it snaps near a quarter turn), click for 90° -->
+        {#if selected.size === 1 && selected.has(`t${it.p.tool_id}`)}
+        <!-- the turn handle, above the tool: drag to any angle (it snaps near a quarter turn) -->
         <g
-          transform={`translate(${it.rot.x} ${it.rot.y}) scale(${1 / zoom.scale})`}
+          transform={`translate(${it.rot.x} ${it.rot.y - 3 * knob}) scale(${knob})`}
           class="rotate-handle"
           role="button"
           tabindex="0"
@@ -1181,7 +1181,7 @@
         {#if rotating && rotating.toolId === it.p.tool_id}
           <text
             class="rot-readout"
-            transform={`translate(${it.rot.x} ${it.rot.y}) scale(${1 / zoom.scale})`}
+            transform={`translate(${it.rot.x} ${it.rot.y - 3 * knob}) scale(${knob})`}
             y={-5}
             text-anchor="middle"
             data-testid={`turn-readout-${it.p.tool_id}`}
@@ -1189,7 +1189,7 @@
             {Math.round(it.p.rotation_deg)}°
           </text>
         {/if}
-        {#if lastTools[it.p.tool_id]}
+        {#if selected.has(`t${it.p.tool_id}`) && lastTools[it.p.tool_id]}
           <!-- the reset handle: back to where the tool was before its last move -->
           <g
             transform={`translate(${it.reset.x} ${it.reset.y}) scale(${1 / zoom.scale})`}
@@ -1209,7 +1209,8 @@
             <path d="M 1.4 1.5 V 0.6 A 1.2 1.2 0 0 0 0.2 -0.6 H -1.6 M -0.4 -1.8 L -1.6 -0.6 L -0.4 0.6" class="reset-arrow" />
           </g>
         {/if}
-        <!-- the remove handle, below the turn handle on the same edge -->
+        {#if selected.has(`t${it.p.tool_id}`)}
+        <!-- the remove handle, on the right edge -->
         <g
           transform={`translate(${it.rem.x} ${it.rem.y}) scale(${1 / zoom.scale})`}
           class="remove-handle"
@@ -1228,6 +1229,7 @@
           <circle r="2.8" class="rem-bg" />
           <path d="M -1.2 -1.2 L 1.2 1.2 M 1.2 -1.2 L -1.2 1.2" class="rem-x" />
         </g>
+        {/if}
       </g>
     {/each}
 
@@ -1266,10 +1268,11 @@
           />
         {/if}
       </g>
-      <!-- the turn handle: drag to any angle (it snaps near a quarter turn), click for 90° -->
-      {#if ring.length >= 3 || (dragChannel && holeKey(dragChannel.target) === key)}
+      {@const picked = selected.has(onBin ? `c${target.index}` : `t${target.toolId}`)}
+      <!-- the turn handle, above the hole: drag to any angle (it snaps near a quarter turn) -->
+      {#if picked && !(onBin && selected.size > 1) && (ring.length >= 3 || (dragChannel && holeKey(dragChannel.target) === key))}
         <g
-          transform={`translate(${ch.x + half.x + 5} ${ch.y - 9}) scale(${1 / zoom.scale})`}
+          transform={`translate(${ch.x} ${ch.y - half.y - 3 * knob}) scale(${knob})`}
           class="rotate-handle"
           role="button"
           tabindex="0"
@@ -1285,6 +1288,7 @@
           <path d="M -0.9 1.9 A 2.1 2.1 0 1 1 1.9 -0.9" class="rot-arrow" />
         </g>
       {/if}
+      {#if picked}
       <g
         transform={`translate(${ch.x + half.x + 5} ${ch.y + 9}) scale(${1 / zoom.scale})`}
         class="remove-handle"
@@ -1303,7 +1307,8 @@
         <circle r="2.8" class="rem-bg" />
         <path d="M -1.2 -1.2 L 1.2 1.2 M 1.2 -1.2 L -1.2 1.2" class="rem-x" />
       </g>
-      {#if onBin && lastChannels[target.index]}
+      {/if}
+      {#if picked && onBin && lastChannels[target.index]}
         <!-- the reset handle: back to where the channel was before its last move -->
         <g
           transform={`translate(${ch.x + half.x + 5} ${ch.y}) scale(${1 / zoom.scale})`}
@@ -1349,6 +1354,7 @@
           font-family={cur.family === 'serif' ? 'Georgia, serif' : 'Arial, sans-serif'}
           class="bin-label-text"
         >{cur.text}</text>
+        {#if selected.size === 1 && selected.has(`l${i}`)}
         <g
           class="rotate-handle label-rotate"
           role="button"
@@ -1364,6 +1370,7 @@
           <circle r="2.8" class="rot-bg" />
           <path d="M -0.9 1.9 A 2.1 2.1 0 1 1 1.9 -0.9" class="rot-arrow" />
         </g>
+        {/if}
       </g>
     {/each}
 
@@ -1376,8 +1383,9 @@
         height={selBox.maxY - selBox.minY}
         data-testid="selection-box"
       />
+      {#if selected.size > 1}
       <g
-        transform={`translate(${selBox.minX} ${selBox.minY}) scale(${knob})`}
+        transform={`translate(${(selBox.minX + selBox.maxX) / 2} ${selBox.minY - 3 * knob}) scale(${knob})`}
         class="rotate-handle"
         role="button"
         tabindex="-1"
@@ -1389,6 +1397,7 @@
         <circle r="2.8" class="rot-bg" />
         <path d="M -0.9 1.9 A 2.1 2.1 0 1 1 1.9 -0.9" class="rot-arrow" />
       </g>
+      {/if}
       <g
         transform={`translate(${selBox.maxX} ${selBox.maxY}) scale(${knob})`}
         class="size-handle"
