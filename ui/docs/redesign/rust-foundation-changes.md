@@ -62,9 +62,8 @@ Listed in `rust-foundation-changes-r101-r105.csv`, then merged up to `4b535a3` (
 In the redesign the labels are a drawer section, typed changes wait like other settings, and only
 the primary mouse button drags or turns a label.
 
-Open, left unfixed on request (all read from code, not run; `rust-foundation` has the same code):
-- Saved labels are not loaded when a bin is reopened, so the next save would erase them.
-- A label inside the walls may be buried in the solid.
-- Dragging a label would pan the view instead: the plane's pan handler also takes the press.
+The three problems found while merging are fixed here (`bin-label-fixes`); `rust-foundation` still
+has them: saved labels load with the bin, dragging a label no longer pans, and a label inside the
+walls stands on what is under its anchor.
 
 Not compiled, built or run. Helper unit tests passed (337); `viewer.test.ts` could not load.
