@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { Cut } from './api';
 import { cutInToolFrame, cutOnPlane, placedPoints, placementFrame } from './layout';
-import { regroup, toggleKey, transformItems, withGroups, type PlaneItems } from './selection';
+import {
+  limitScale,
+  regroup,
+  shiftInside,
+  toggleKey,
+  transformItems,
+  withGroups,
+  type PlaneItems,
+} from './selection';
 
 const hole: Cut = { x: 30, y: 20, radius: 5, shape: 'circle', rotation: 0 };
 const items: PlaneItems = {
@@ -50,5 +58,36 @@ describe('a resized placement', () => {
     const on = cutOnPlane({ ...hole, x: 5, y: 2 }, frame);
     expect([on.x, on.y, on.radius]).toEqual([50, 50, 10]);
     expect(cutInToolFrame(on, frame).radius).toBe(5);
+  });
+});
+
+describe('limits', () => {
+  const inner = { minX: 0, minY: 0, maxX: 100, maxY: 50 };
+
+  it('brings a box back inside, and says when it cannot fit', () => {
+    expect(shiftInside({ minX: -5, minY: 40, maxX: 10, maxY: 60 }, inner)).toEqual({ dx: 5, dy: -10, fits: true });
+    expect(shiftInside({ minX: 0, minY: 0, maxX: 10, maxY: 60 }, inner).fits).toBe(false);
+  });
+
+  it('holds a resize within what the API takes', () => {
+    const big = { ...items, placements: [{ ...items.placements[0], scale: 4 }] };
+    expect(limitScale(big, new Set(['t1']), 9)).toBe(2.5);
+    expect(limitScale(items, new Set(['t1']), 0.01)).toBe(0.1);
+  });
+});
+
+describe('a tool in a turned selection', () => {
+  it('lands exactly where a rigid turn puts every point, lopsided outline or not', () => {
+    const outline = [
+      { x: 0, y: 0 },
+      { x: 30, y: 0 },
+      { x: 0, y: 10 },
+    ];
+    const lone = { ...items, channels: [] };
+    const out = transformItems(lone, new Set(['t1']), { x: 0, y: 0 }, { deg: 45 }, new Map([[1, outline]]));
+    const before = placedPoints(outline, lone.placements[0])[1];
+    const after = placedPoints(outline, out.placements[0])[1];
+    expect(after.x).toBeCloseTo((before.x - before.y) * Math.SQRT1_2, 6);
+    expect(after.y).toBeCloseTo((before.x + before.y) * Math.SQRT1_2, 6);
   });
 });

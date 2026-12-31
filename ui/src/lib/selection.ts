@@ -2,7 +2,7 @@
 // and how a move, turn or resize of the pick changes them. No DOM here, so vitest settles it.
 
 import type { Cut, Label, Placement, Point } from './api';
-import { normaliseDegrees, scaleCut } from './layout';
+import { normaliseDegrees, placementFrame, scaleCut, type Interior } from './layout';
 
 /** Everything on the plane that can be selected. */
 export interface PlaneItems {
@@ -75,13 +75,43 @@ export function regroup(items: PlaneItems, keys: Set<string>, join: boolean): Pl
   return mapItems(items, (k) => keys.has(k), { tool: set, channel: set, label: set });
 }
 
-/** Move, turn and resize the picked items about `centre`. A channel pinned to a picked tool
+export function bounds(points: Point[]): Interior {
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  return {
+    minX: Math.min(...xs),
+    minY: Math.min(...ys),
+    maxX: Math.max(...xs),
+    maxY: Math.max(...ys),
+  };
+}
+
+/** The shift that brings `box` inside `inner`; `fits` is false when it is too big on an axis. */
+export function shiftInside(box: Interior, inner: Interior) {
+  const axis = (lo: number, hi: number, min: number, max: number) =>
+    hi - lo > max - min ? 0 : Math.max(min - lo, 0) + Math.min(max - hi, 0);
+  return {
+    dx: axis(box.minX, box.maxX, inner.minX, inner.maxX),
+    dy: axis(box.minY, box.maxY, inner.minY, inner.maxY),
+    fits: box.maxX - box.minX <= inner.maxX - inner.minX && box.maxY - box.minY <= inner.maxY - inner.minY,
+  };
+}
+
+/** A resize factor held so that no picked tool leaves the API's 0.1 to 10 times. */
+export function limitScale(items: PlaneItems, keys: Set<string>, factor: number): number {
+  const at = items.placements.filter((p) => keys.has(`t${p.tool_id}`)).map((p) => p.scale ?? 1);
+  return Math.min(Math.max(factor, 0.1, ...at.map((s) => 0.1 / s)), 10, ...at.map((s) => 10 / s));
+}
+
+/** Move, turn and resize the picked items about `centre`, as one rigid piece: each tool keeps
+ *  its place among the others, so `outlines` are needed. A channel pinned to a picked tool
  *  goes with it. */
 export function transformItems(
   items: PlaneItems,
   keys: Set<string>,
   centre: Point,
   { dx = 0, dy = 0, deg = 0, scale = 1 }: Transform,
+  outlines: Map<number, Point[]> = new Map(),
 ): PlaneItems {
   const cos = Math.cos((deg * Math.PI) / 180);
   const sin = Math.sin((deg * Math.PI) / 180);
@@ -97,12 +127,19 @@ export function transformItems(
     items.channels.flatMap((c, i) => (c.pinned_to && keys.has(`t${c.pinned_to}`) ? [`c${i}`] : [])),
   );
   return mapItems(items, (k) => keys.has(k) || riding.has(k), {
-    tool: (p) => ({
-      ...p,
-      ...moved(p.x_mm, p.y_mm),
-      rotation_deg: normaliseDegrees(p.rotation_deg + deg),
-      ...(scale === 1 ? {} : { scale: (p.scale ?? 1) * scale }),
-    }),
+    tool: (p) => {
+      const outline = outlines.get(p.tool_id) ?? [];
+      const next = {
+        ...p,
+        rotation_deg: normaliseDegrees(p.rotation_deg + deg),
+        ...(scale === 1 ? {} : { scale: (p.scale ?? 1) * scale }),
+      };
+      // move the tool's own origin, then find the centre that puts it there
+      const { origin } = placementFrame(outline, p);
+      const to = at(origin.x, origin.y);
+      const from = placementFrame(outline, { ...next, x_mm: 0, y_mm: 0 }).origin;
+      return { ...next, x_mm: to.x - from.x, y_mm: to.y - from.y };
+    },
     channel: (c) => ({
       ...scaleCut(c, scale),
       ...at(c.x, c.y),
