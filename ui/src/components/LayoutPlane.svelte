@@ -74,7 +74,7 @@
 
   /**
    * The 2D layout plane: the bin's grid drawn to scale, every placed tool as its own pocket
-   * outline, with a drag grip, and a turn handle on the picked one.
+   * outline, dragged by its pocket, with a turn handle on the picked one.
    * Dragging or turning emits the new placement; the parent posts it and the 3D pane follows.
    * No size, inset or clearance rule is computed here — the grid and the inset come from the
    * API's headers and the pocket is the tool's traced outline drawn where the placement says.
@@ -1336,8 +1336,6 @@
             onkeydown={(e) => nudgeKey(e, it.p)}
           />
         {/if}
-        <!-- the grip: the whole pocket is the handle, this marks its centre -->
-        <circle cx={it.c.x} cy={it.c.y} r={1.6 / zoom.scale} class="grip" pointer-events="none" />
         {#if selected.size === 1 && selected.has(`t${it.p.tool_id}`)}
         <!-- the turn handle, above the tool: drag to any angle (it snaps near a quarter turn) -->
         <g
