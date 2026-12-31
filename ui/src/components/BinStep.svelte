@@ -536,6 +536,7 @@
       magnets,
       stacking_lip: lip,
       channels,
+      labels,
     };
   }
 

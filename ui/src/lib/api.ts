@@ -81,6 +81,8 @@ export interface BinOptions {
   margin_mm?: number;
   /** Bin-level finger channels (bin-layout millimetres): each centre is clamped by the API. */
   channels?: Cut[];
+  /** Text labels on the bin's top face, raised or engraved. */
+  labels?: Label[];
 }
 
 /** A tracing session: the upload, the scale chosen for it and the outline it produced. */
