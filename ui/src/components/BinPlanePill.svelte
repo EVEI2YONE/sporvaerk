@@ -16,6 +16,8 @@
     ontogglecollide,
     align = true,
     ontogglealign,
+    bounded = false,
+    ontogglebounded,
     canRecenter = true,
     addOpen = false,
     onadd,
@@ -30,6 +32,8 @@
     ontogglecollide: () => void;
     align?: boolean;
     ontogglealign: () => void;
+    bounded?: boolean;
+    ontogglebounded: () => void;
     canRecenter?: boolean;
     addOpen?: boolean;
     onadd: () => void;
@@ -77,6 +81,14 @@
     testid="pill-align"
     title={align ? 'Drags snap to alignment guides (Alt skips one). Press to turn off.' : 'Alignment guides are off. Press to turn on.'}
     onclick={ontogglealign}
+  />
+  <PillButton
+    label={bounded ? 'Grid: inside' : 'Grid: total'}
+    icon="grid"
+    pressed={bounded}
+    testid="pill-grid"
+    title={bounded ? 'The grid measures the area inside the margin. Press for the whole bin.' : 'The grid measures the whole bin. Press for the area inside the margin.'}
+    onclick={ontogglebounded}
   />
   <PillButton
     label="Recenter"

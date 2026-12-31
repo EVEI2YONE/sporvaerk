@@ -99,6 +99,7 @@
     onitems,
     onaddmenu,
     align = true,
+    bounded = false,
     activeId,
     onpick,
     holes = new Map(),
@@ -134,6 +135,8 @@
     onaddmenu: (point: Point, event: MouseEvent, picked: Picked) => void;
     /** Whether drags and resizes show alignment guides and snap to them; Alt skips one drag. */
     align?: boolean;
+    /** Measure the usable area inside the margin instead of the whole bin. */
+    bounded?: boolean;
     /** Each tool's finger holes, in its own outline's frame. */
     holes?: Map<number, Cut[]>;
     /** The next hole list for a tool. */
@@ -166,8 +169,14 @@
     zoom = { ...IDENTITY };
   });
 
-  const vLines = $derived(Array.from({ length: Math.floor(grid.x) + 1 }, (_, i) => i * GRID_PITCH_MM));
-  const hLines = $derived(Array.from({ length: Math.floor(grid.y) + 1 }, (_, i) => i * GRID_PITCH_MM));
+  /** Grid lines every cell from `from`, ending on `to`: the whole bin, or the area inside the
+   *  margin. A line's number is its distance from the first. */
+  function gridLines(from: number, to: number): number[] {
+    const count = Math.max(Math.ceil((to - from) / GRID_PITCH_MM - 1e-6), 0);
+    return [...Array.from({ length: count }, (_, i) => from + i * GRID_PITCH_MM), to];
+  }
+  const vLines = $derived(bounded ? gridLines(inner.minX, inner.maxX) : gridLines(0, width));
+  const hLines = $derived(bounded ? gridLines(inner.minY, inner.maxY) : gridLines(0, height));
 
   let svg: SVGSVGElement | null = null;
   /** A pointer position in the plane's millimetres (the viewBox frame). */
@@ -1327,28 +1336,30 @@
     <rect x="0" y="0" width={width} height={height} class="floor" />
     <!-- the grid at its pitch -->
     {#each vLines as x (x)}
-      <line x1={x} y1="0" x2={x} y2={height} class="grid-line" />
+      <line x1={x} y1={hLines[0]} x2={x} y2={hLines.at(-1)} class="grid-line" />
     {/each}
     {#each hLines as y (y)}
-      <line x1="0" y1={y} x2={width} y2={y} class="grid-line" />
+      <line x1={vLines[0]} y1={y} x2={vLines.at(-1)} y2={y} class="grid-line" />
     {/each}
     <!-- the running total in millimetres at each grid line, outside the bin -->
     <g class="ruler" font-size={2.8 * Math.min(knob, 1)} data-testid="grid-mm">
-      {#each new Set([...vLines, width]) as x (x)}
-        <text x={x} y={height + 3.5} text-anchor="middle" dominant-baseline="central">{x}</text>
+      {#each vLines as x (x)}
+        <text x={x} y={height + 3.5} text-anchor="middle" dominant-baseline="central">{+(x - vLines[0]).toFixed(1)}</text>
       {/each}
-      {#each new Set([...hLines, height]) as y (y)}
-        <text x={-1.2} y={y} text-anchor="end" dominant-baseline="central">{y}</text>
+      {#each hLines as y (y)}
+        <text x={-1.2} y={y} text-anchor="end" dominant-baseline="central">{+(y - hLines[0]).toFixed(1)}</text>
       {/each}
-      <!-- the margin is kept inside the edge: it takes from the size, it adds nothing to it -->
-      <path class="margin-span" d={`M 0 -1.8 H ${inner.minX} M 0 -3 v 2.4 M ${inner.minX} -3 v 2.4`} />
-      <g data-testid="margin-mm" dominant-baseline="central">
-        <!-- two short lines, so a one-cell bin still has room for them -->
-        <text x={inner.minX + 1.5} y={-5}>margin {+inner.minX.toFixed(1)} mm per side</text>
-        <text x={inner.minX + 1.5} y={-1.8}>
-          usable {+(inner.maxX - inner.minX).toFixed(1)} × {+(inner.maxY - inner.minY).toFixed(1)} mm
-        </text>
-      </g>
+      {#if bounded}
+        <!-- the margin is kept inside the edge: it takes from the size, it adds nothing to it -->
+        <path class="margin-span" d={`M 0 -1.8 H ${inner.minX} M 0 -3 v 2.4 M ${inner.minX} -3 v 2.4`} />
+        <g data-testid="margin-mm" dominant-baseline="central">
+          <!-- two short lines, so a one-cell bin still has room for them -->
+          <text x={inner.minX + 1.5} y={-5}>margin {+inner.minX.toFixed(1)} mm per side</text>
+          <text x={inner.minX + 1.5} y={-1.8}>
+            usable {+(inner.maxX - inner.minX).toFixed(1)} × {+(inner.maxY - inner.minY).toFixed(1)} mm
+          </text>
+        </g>
+      {/if}
     </g>
     <!-- the interior keep-out the API's inset leaves: a pocket must stay inside it -->
     <rect

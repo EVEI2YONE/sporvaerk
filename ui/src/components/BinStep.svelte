@@ -177,6 +177,12 @@
     align = !align;
     localStorage.setItem('sporvaerk-align', align ? 'on' : 'off');
   }
+  /** Which the plane's grid measures, the whole bin or inside the margin: also a preference. */
+  let bounded = $state(localStorage.getItem('sporvaerk-grid') === 'inside');
+  function toggleBounded() {
+    bounded = !bounded;
+    localStorage.setItem('sporvaerk-grid', bounded ? 'inside' : 'total');
+  }
   /** Whether the plane's ? key list is open. */
   let pillHelp = $state(false);
   let loaded = $state(false);
@@ -2035,6 +2041,7 @@
                   {interior}
                   {collide}
                   {align}
+                  {bounded}
                   {pocketRings}
                   {snapStep}
                   busy={planeBusy}
@@ -2090,6 +2097,8 @@
               ontogglecollide={() => ((collide = !collide), void request('keep'))}
               {align}
               ontogglealign={toggleAlign}
+              {bounded}
+              ontogglebounded={toggleBounded}
               canAdd={!!plane}
               canRecenter={placements.length > 0}
               addOpen={addMenu !== null && !addMenu.screen}
