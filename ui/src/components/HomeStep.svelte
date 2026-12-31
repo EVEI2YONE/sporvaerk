@@ -2,7 +2,15 @@
   import { tick } from 'svelte';
   import type { SavedBin, Tool } from '../lib/api';
   import { hasOutline, startFromSavedBin } from '../lib/binTools';
-  import { binLabel, cleanName, filterTools, shouldRename, toolCardMeta, trashLabel } from '../lib/home';
+  import {
+    binLabel,
+    cleanName,
+    filterTools,
+    latestVersions,
+    shouldRename,
+    toolCardMeta,
+    trashLabel,
+  } from '../lib/home';
   import BinThumb from './BinThumb.svelte';
   import Icon from './Icon.svelte';
   import ToolThumb from './ToolThumb.svelte';
@@ -64,7 +72,10 @@
   // The library's three lists. Permanent actions ask first.
   let tab = $state<'bins' | 'tools' | 'trash'>('bins');
   let picked = $state<number[]>([]);
-  const chosen = $derived(picked.filter((id) => tools.some((t) => t.id === id)));
+  // each tool is listed once, at its newest version; the bins still draw from every version
+  const listed = $derived(latestVersions(tools));
+  const binned = $derived(latestVersions(trashed));
+  const chosen = $derived(picked.filter((id) => listed.some((t) => t.id === id)));
   /** The tool just trashed, while its Undo is offered. */
   let undo = $state<Tool | null>(null);
   let confirmingEmpty = $state(false);
@@ -75,7 +86,7 @@
 
   const visible = $derived.by(() => {
     // the API lists oldest first
-    const list = [...filterTools(tools, query)];
+    const list = [...filterTools(listed, query)];
     if (sort === 'name') return list.sort((a, b) => a.name.localeCompare(b.name));
     return sort === 'new' ? list.reverse() : list;
   });
@@ -242,19 +253,19 @@
           role="tab"
           aria-selected={tab === 'tools'}
           onclick={() => (tab = 'tools')}
-          data-testid="close-trash">Tools ({tools.length})</button
+          data-testid="close-trash">Tools ({listed.length})</button
         >
         <button
           type="button"
           role="tab"
           aria-selected={tab === 'trash'}
           onclick={() => (tab = 'trash')}
-          data-testid="open-trash">{trashLabel(trashed.length)}</button
+          data-testid="open-trash">{trashLabel(binned.length)}</button
         >
         <span class="grow"></span>
         {#if tab === 'trash' && trashed.length > 0 && onemptied}
           {#if confirmingEmpty}
-            <span class="confirm-q">Delete all {trashed.length} forever?</span>
+            <span class="confirm-q">Delete all {binned.length} forever?</span>
             <button
               type="button"
               class="danger"
@@ -324,7 +335,7 @@
           </div>
         {:else}
           <ul class="cards">
-            {#each trashed as tool (tool.id)}
+            {#each binned as tool (tool.id)}
               <li class="card">
                 <div class="card-body trashed">
                   <span class="thumb"><ToolThumb points={tool.outline} /></span>

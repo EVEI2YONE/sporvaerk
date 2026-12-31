@@ -40,6 +40,11 @@ export interface Tool {
   finger_holes: Cut[];
   /** The trace it was made from, when it was made from one. */
   trace_id?: number | null;
+  /** Shared by all versions of one tool; `version` counts up within it. */
+  family?: number;
+  version?: number;
+  /** Degrees the outline has been turned from the trace. */
+  frame_deg?: number;
 }
 
 export interface ProfileResponse {
@@ -250,7 +255,7 @@ export function createTool(
   thicknessMm: number | null,
   outline: Point[] = [],
   smoothed = true,
-  extra: { smooth_level?: number; finger_holes?: Cut[]; trace_id?: number } = {},
+  extra: { smooth_level?: number; finger_holes?: Cut[]; trace_id?: number; version_of?: number } = {},
 ): Promise<Tool> {
   return request<Tool>('/api/tools', {
     method: 'POST',
@@ -266,6 +271,11 @@ export function setOutline(id: number, outline: Point[]): Promise<Tool> {
 }
 
 /** Turn a tool's outline about its centre: `deg` clockwise on screen. */
+/** Copy a tool as its newest version: how an old one comes back. */
+export function newVersion(id: number): Promise<Tool> {
+  return request<Tool>(`/api/tools/${id}/versions`, { method: 'POST' });
+}
+
 export function turnTool(id: number, deg: number): Promise<Tool> {
   return request<Tool>(`/api/tools/${id}/turn`, {
     method: 'POST',

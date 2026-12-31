@@ -1616,14 +1616,20 @@ ring.
 - **WHEN** a turn handle has keyboard focus
 - **THEN** its ring stroke is 2.5 px and no browser box is drawn
 
-### Requirement: A stored tool's outline can be turned or straightened
+### Requirement: A tool's box can be redefined, and each change is a version
 
-The Tool group MUST offer Turn (-45 to 45°, step 0.1) and Straighten via the tool's turn and straighten API routes. The API MUST turn the outline and its holes about the centre and recenter on the bounding box. Straighten MUST report the angle to one decimal or that the long axis is already plumb. An outline rotation MUST rebuild the bin and start fresh undo history.
+The Tool group MUST show the tool inside its box and offer Turn in box (-180 to 180°, step 0.1),
+As it lies, Save box and Straighten, and a right click on a placed tool MUST offer a way there.
+Saving or straightening MUST turn the outline and its holes into a new version of the tool, keeping
+the old one, and MUST leave the tool where it lies on the plane. Straighten MUST report the angle to
+one decimal or that the long axis is already plumb. A bin MUST stay on the version it uses until
+the user picks another under Version in this bin; lists and imports MUST show each tool once, at
+its newest version.
 
-#### Scenario: A turn rotates the outline and rebuilds the bin
+#### Scenario: A box saved from how the tool lies
 
-- **WHEN** the user sets Turn to 90 and presses Turn
-- **THEN** the outline is turned 90° clockwise about its centre, the field returns to 0 and the bin rebuilds
+- **WHEN** a placed tool is turned on the plane, As it lies is pressed and then Save box
+- **THEN** a new version is used in this bin, its box is upright and the tool has not moved
 
 #### Scenario: Straighten turns the long axis plumb
 

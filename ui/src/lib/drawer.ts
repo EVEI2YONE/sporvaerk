@@ -19,7 +19,7 @@ export const PARAM_HINTS = {
     'Space kept clear between the bin edge and anything cut into it. Pockets, channels and holes stop at this line.',
   lip: 'The rim that lets a bin stack on another.',
   magnets: 'Magnet pockets in the base, one per grid cell.',
-  turn: 'Turns the tool outline about its centre. Positive turns clockwise on screen.',
+  turn: 'Turns the tool inside its box. It stays where it lies on the plane.',
 } as const;
 
 /** Height units slider: whole Gridfinity units, 2 (the lowest with a pocket) to the tray generator's 20-unit ceiling. */
@@ -39,7 +39,7 @@ export const PADDING_RANGE = { min: 0, max: 10, step: 0.5 } as const;
 export const MARGIN_RANGE = { min: 1, max: 20, step: 0.5 } as const;
 
 /** Turn slider: the outline's turn about its centre, -45 to 45 degrees in 0.1 degree steps. */
-export const TURN_RANGE = { min: -45, max: 45, step: 0.1 } as const;
+export const TURN_RANGE = { min: -180, max: 180, step: 0.1 } as const;
 
 /** The pocket depth ceiling the API reported (x-sporvaerk-max-depth-mm), mm, or null. */
 export function parseMaxDepth(raw: string | null | undefined): number | null {

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
+  import { latestVersions, versionsOf } from '../lib/home';
   import type { Label } from '../lib/api';
   import {
     createBin,
@@ -50,6 +51,8 @@
     type HoleShape,
   } from '../lib/holeShape';
   import {
+    placedPoints,
+    normaliseDegrees,
     GRID_PITCH_MM,
     clampChannelCentre,
     clampPlacement,
@@ -188,15 +191,17 @@
     screen?: Point;
     picked?: Picked;
     editText?: () => void;
+    box?: () => void;
   } | null>(null);
   /** The layout actions of a right click; one that does not apply is shown, greyed. */
   const menuRows = $derived.by(() => {
     const s = addMenu?.picked;
     if (!addMenu || !s) return [];
-    const { at, editText } = addMenu;
+    const { at, editText, box } = addMenu;
     const act = (action: SelectAction) => () => plane?.select(action);
     return [
       ...(editText ? [{ label: 'Edit text', run: editText }] : []),
+      ...(box ? [{ label: 'Reposition in its box…', run: box }] : []),
       { label: 'Group', keys: 'Ctrl G', off: s.count < 2, run: act('group') },
       { label: 'Ungroup', keys: 'Ctrl Shift G', off: !s.grouped, run: act('ungroup') },
       { label: 'Original size', off: !s.resized, run: act('size') },
@@ -248,7 +253,9 @@
   function openAddMenu(at: Point, event: MouseEvent, picked: Picked) {
     const key = labelAt(event);
     const editText = key ? () => editLabel(event) : undefined;
-    addMenu = { at, screen: { x: event.clientX, y: event.clientY }, picked, editText };
+    const under = (event.target as Element).closest('[data-key^="t"]')?.getAttribute('data-key');
+    const box = under ? () => void openBox(realId(Number(under.slice(1)))) : undefined;
+    addMenu = { at, screen: { x: event.clientX, y: event.clientY }, picked, editText, box };
   }
 
   function dismissAddMenu(event: PointerEvent) {
@@ -363,8 +370,55 @@
     if (ids.some((id) => !have.has(id))) kept = new Set([...have, ...ids]);
   });
   const allRows = $derived(buildToolRows(tools, placements, tool?.id ?? null));
-  const toolRows = $derived(allRows.filter((r) => r.count > 0 || r.active || kept.has(r.tool.id)));
-  const library = $derived(allRows.filter((r) => !toolRows.includes(r)).map((r) => r.tool));
+  const toolRows = $derived.by(() => {
+    // another version of a placed tool is not a row of its own
+    const placed = new Set(allRows.filter((r) => r.count > 0).map((r) => r.tool.family));
+    return allRows.filter(
+      (r) => r.count > 0 || ((r.active || kept.has(r.tool.id)) && !placed.has(r.tool.family)),
+    );
+  });
+  const library = $derived.by(() => {
+    const here = new Set(toolRows.map((r) => r.tool.family ?? r.tool.id));
+    return latestVersions(tools).filter((t) => !here.has(t.family ?? t.id));
+  });
+  /** The drawer tool's versions, and how it lies on the plane, in degrees from -180 to 180. */
+  const versions = $derived(tool ? versionsOf(tools, tool) : []);
+  const lie = $derived.by(() => {
+    const deg = placements.find((p) => p.tool_id === tool?.id)?.rotation_deg ?? 0;
+    return Math.round((deg > 180 ? deg - 360 : deg) * 10) / 10;
+  });
+
+  /** Point this bin's copies of a tool at another of its versions. Versions of one trace differ
+   *  by a turn of their frame, undone here so the shape stays where it lies. */
+  async function useVersion(from: Tool, to: Tool) {
+    if (from.id === to.id) return;
+    const turn = from.trace_id === to.trace_id ? (from.frame_deg ?? 0) - (to.frame_deg ?? 0) : 0;
+    const on = (id: number) => (realId(id) === from.id ? to.id + (id - from.id) : id);
+    const placed = isToolInBin(placements, from.id);
+    const next = placements.map((p) =>
+      realId(p.tool_id) === from.id
+        ? { ...p, tool_id: on(p.tool_id), rotation_deg: normaliseDegrees(p.rotation_deg + turn) }
+        : p,
+    );
+    const rides = channels.map((c) => (c.pinned_to === from.id ? { ...c, pinned_to: to.id } : c));
+    kept = new Set([...kept].map(on));
+    switchActiveTool(to.id);
+    if (placed) await setItems({ placements: next, channels: rides, labels }, false);
+  }
+
+  /** The right click's way to the drawer's Box controls, set to how the tool lies. */
+  async function openBox(toolId: number) {
+    switchActiveTool(toolId);
+    drawerOpen = true;
+    await tick();
+    turnDeg = String(lie);
+    const section = document.querySelector<HTMLDetailsElement>('[data-testid="sec-tool"]');
+    if (section) section.open = true;
+    const slider = section?.querySelector<HTMLInputElement>('#turn');
+    slider?.scrollIntoView?.({ block: 'center' });
+    slider?.focus();
+  }
+
   /** The interior the plane draws and the clamps use: the API's last answered inset, or the
    *  margin the slider now names when that is larger (the wall/lip rule is the API's floor). */
   const insetMm = $derived(Math.max(parseInset(binResult?.inset) ?? 0, Number(margin) || 0));
@@ -964,17 +1018,14 @@
     }
     turnBusy = true;
     try {
+      const from = tool;
       const updated = await turnTool(targetId, deg);
       onupdated(updated);
-      // Earlier snapshots hold tool holes in the previous outline frame.
-      resetHistory();
       if (destroyed || !myCtx.live) return;
-      if (tool?.id === targetId) {
-        turnDeg = '0';
-        turnNote = null;
-        turnError = null;
-      }
-      if (isToolInBin(placements, targetId)) await request('keep');
+      turnDeg = '0';
+      turnNote = null;
+      turnError = null;
+      await useVersion(from, updated);
     } catch (e) {
       if (!destroyed && myCtx.live) {
         turnError = e instanceof Error ? e.message : String(e);
@@ -991,15 +1042,13 @@
     const myCtx = ctx;
     turnBusy = true;
     try {
+      const from = tool;
       const res = await straightenTool(targetId);
       onupdated(res.tool);
-      if (res.turned_deg !== 0) resetHistory();
       if (destroyed || !myCtx.live) return;
-      if (tool?.id === targetId) {
-        turnNote = alignedNote(res.turned_deg);
-        turnError = null;
-      }
-      if (isToolInBin(placements, targetId)) await request('keep');
+      await useVersion(from, res.tool);
+      turnNote = alignedNote(res.turned_deg);
+      turnError = null;
     } catch (e) {
       if (!destroyed && myCtx.live) {
         turnError = e instanceof Error ? e.message : String(e);
@@ -1840,11 +1889,40 @@
                   <h5>Finger holes on the tool</h5>
                   {@render holeRows(holes, 'hole')}
 
-                  <h5 title="Turn or straighten the tool's outline">Outline</h5>
+                  {#if versions.length > 1}
+                    <label for="tool-version">Version in this bin</label>
+                    <select
+                      id="tool-version"
+                      data-testid="tool-version"
+                      value={tool.id}
+                      disabled={planeBusy}
+                      onchange={(e) => {
+                        const to = versions.find((v) => v.id === Number(e.currentTarget.value));
+                        if (tool && to) void useVersion(tool, to);
+                      }}
+                    >
+                      {#each versions as v (v.id)}
+                        <option value={v.id}>v{v.version}{v === versions.at(-1) ? ' (latest)' : ''}</option>
+                      {/each}
+                    </select>
+                  {/if}
+
+                  <h5 title="How the tool sits inside its box">Box</h5>
+                  <div class="box-preview">
+                    <ToolThumb
+                      boxed
+                      points={placedPoints(tool.outline, {
+                        tool_id: 0,
+                        x_mm: 0,
+                        y_mm: 0,
+                        rotation_deg: Number(turnDeg) || 0,
+                      })}
+                    />
+                  </div>
                   <div class="fields">
                     <SliderField
                       id="turn"
-                      label="Turn"
+                      label="Turn in box"
                       help={PARAM_HINTS.turn}
                       unit="°"
                       value={turnDeg}
@@ -1853,21 +1931,24 @@
                       oninput={(v) => (turnDeg = v)}
                     />
                   </div>
+                  <button type="button" data-testid="box-lie" onclick={() => (turnDeg = String(lie))}>
+                    As it lies
+                  </button>
                   <button
                     type="button"
                     onclick={turnOutline}
                     disabled={planeBusy}
                     data-testid="apply-turn"
-                    title="Turn the tool's outline by the degrees above"
+                    title="Save the box above as a new version; the tool stays where it lies"
                   >
-                    {turnBusy ? 'Turning…' : 'Turn'}
+                    {turnBusy ? 'Saving…' : 'Save box'}
                   </button>
                   <button
                     type="button"
                     onclick={straightenOutline}
                     disabled={planeBusy}
                     data-testid="straighten"
-                    title="Turn the outline so its long axis is straight"
+                    title="Square the box to the tool's long axis"
                   >
                     Straighten
                   </button>
@@ -2501,6 +2582,9 @@
     }
   }
 
+  .box-preview {
+    height: 9rem;
+  }
   .label-edit {
     position: fixed;
     z-index: 6;

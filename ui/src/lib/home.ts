@@ -2,7 +2,7 @@
 // the relative time, the name filter and the inline-rename rule. The uploader itself has no
 // stage machine any more: a drop uploads the photo, and the trace starts only after the
 // scale is confirmed.
-import type { Traced } from './api';
+import type { Tool, Traced } from './api';
 
 /** The one-line summary of what a finished trace found, for the toast and the card. */
 export function traceSummary(traced: Traced): { count: number; widthMm: number; heightMm: number; points: number } {
@@ -97,9 +97,17 @@ export function binLabel(
   );
 }
 
-/** The name an updated version of a tool is offered: "knife" → "knife v2" → "knife v3". */
-export function nextVersionName(name: string): string {
-  const m = / v(\d+)$/.exec(name);
-  return m ? `${name.slice(0, m.index)} v${Number(m[1]) + 1}` : `${name} v2`;
+const familyOf = (t: Tool) => t.family ?? t.id;
+
+/** A tool's versions, oldest first. */
+export function versionsOf(tools: Tool[], tool: Tool): Tool[] {
+  return tools
+    .filter((t) => familyOf(t) === familyOf(tool))
+    .sort((a, b) => (a.version ?? 1) - (b.version ?? 1));
+}
+
+/** One entry for each tool: its newest version, in the order given. */
+export function latestVersions(tools: Tool[]): Tool[] {
+  return tools.filter((t) => versionsOf(tools, t).at(-1) === t);
 }
 

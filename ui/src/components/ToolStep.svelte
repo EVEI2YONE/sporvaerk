@@ -7,9 +7,20 @@
    *  updated version starts from the trace step. */
   let {
     tool,
+    versions,
     busy,
     onretrace,
-  }: { tool: Tool; busy: boolean; onretrace: (tool: Tool) => void } = $props();
+    onview,
+    onrestore,
+  }: {
+    tool: Tool;
+    /** Every version of this tool, oldest first. */
+    versions: Tool[];
+    busy: boolean;
+    onretrace: (tool: Tool) => void;
+    onview: (id: number) => void;
+    onrestore: (tool: Tool) => void;
+  } = $props();
 
   const size = $derived(outlineBox(tool.outline));
   /** The trace's pictures failed to load: the session is gone. */
@@ -25,6 +36,18 @@
     {#if tool.stations.length > 0}· thickness profile{/if}
     {#if tool.finger_holes.length > 0}· {tool.finger_holes.length} finger hole(s){/if}
   </p>
+  {#if versions.length > 1}
+    <div class="versions" data-testid="tool-versions">
+      {#each versions as v (v.id)}
+        <button type="button" class={{ primary: v.id === tool.id }} aria-pressed={v.id === tool.id} onclick={() => onview(v.id)}>
+          v{v.version}{v === versions.at(-1) ? ' (latest)' : ''}
+        </button>
+      {/each}
+      {#if tool.id !== versions.at(-1)?.id}
+        <button type="button" data-testid="version-restore" onclick={() => onrestore(tool)}>Restore this version</button>
+      {/if}
+    </div>
+  {/if}
   <div class="panes">
     {#if traced}
       <figure>
@@ -44,7 +67,7 @@
     <button type="button" class="primary" disabled={busy} onclick={() => onretrace(tool)} data-testid="tool-retrace">
       {busy ? 'Working…' : 'Make an updated version'}
     </button>
-    <p class="meta">Traces the same photo again and keeps this version as it is.</p>
+    <p class="meta">Traces the same photo again and saves it as a new version.</p>
   {:else}
     <p class="meta">No photo is kept for this tool. Upload its photo again to trace a new version.</p>
   {/if}
@@ -61,6 +84,12 @@
   .meta {
     color: var(--muted);
     font-size: var(--text-sm);
+  }
+  .versions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-bottom: 0.75rem;
   }
   .panes {
     display: flex;

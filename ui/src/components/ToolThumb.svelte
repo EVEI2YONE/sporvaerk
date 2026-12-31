@@ -12,18 +12,22 @@
     fill = 'var(--accent-muted)',
     empty = 'no outline',
     strokePx,
+    boxed = false,
   }: {
     points: Point[];
     stroke?: string;
     fill?: string;
     empty?: string;
     strokePx?: number;
+    /** Draw the shape's upright bounding box round it. */
+    boxed?: boolean;
   } = $props();
 
   // The viewBox the shape is drawn in: its bounding box plus a 10 % pad, so the stroke
   // never clips at the card's edge.
   const box = $derived(outlineViewBox(points));
   const d = $derived(box ? ringPath(points) : '');
+  const tight = $derived(boxed ? outlineViewBox(points, 0) : null);
 </script>
 
 {#if box}
@@ -36,6 +40,18 @@
       stroke-linejoin="round"
       vector-effect={strokePx === undefined ? undefined : 'non-scaling-stroke'}
     />
+    {#if tight}
+      <rect
+        x={tight.x}
+        y={tight.y}
+        width={tight.w}
+        height={tight.h}
+        fill="none"
+        stroke="var(--muted)"
+        stroke-dasharray="4 3"
+        vector-effect="non-scaling-stroke"
+      />
+    {/if}
   </svg>
 {:else}
   <span class="empty">{empty}</span>

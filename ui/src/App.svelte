@@ -10,6 +10,7 @@
     setThicknessProfile,
     listTools,
     listTrashed,
+    newVersion,
     maskPreviewUrl,
     purgeTool,
     renameTool,
@@ -36,7 +37,7 @@
   } from './lib/binTools';
   import { largestOutline } from './lib/trace';
   import { outlineBox } from './lib/outline';
-  import { nextToolName, nextVersionName } from './lib/home';
+  import { latestVersions, nextToolName, versionsOf } from './lib/home';
   import { profileFromSide, type ToolShots } from './lib/sideProfile';
   import HomeStep from './components/HomeStep.svelte';
   import ToolStep from './components/ToolStep.svelte';
@@ -82,8 +83,8 @@
   /** The tool whose details are open. */
   let viewingId = $state<number | null>(null);
   const viewing = $derived(tools.find((t) => t.id === viewingId) ?? null);
-  /** The name offered to the trace in play, when it updates a tool. */
-  let versionName = $state<string | null>(null);
+  /** The version being retraced: what is made next is its newer version. */
+  let versionOf = $state<Tool | null>(null);
   let correctedRev = $state(0);
   let maskRev = $state(0);
   let traced = $state<Traced | null>(null);
@@ -161,8 +162,9 @@
   /** Rename a tool; the answer is the whole tool, so the library and the aside follow. */
   async function onrename(id: number, name: string) {
     try {
-      const tool = await renameTool(id, name);
-      upsert(tool);
+      await renameTool(id, name);
+      // every version took the name
+      await refresh();
     } catch (e) {
       libraryError = e instanceof Error ? e.message : String(e);
     }
@@ -202,6 +204,17 @@
     navigate('tool');
   }
 
+  /** An old version comes back as a copy, the newest: the ones bins use stay as they are. */
+  async function restoreVersion(tool: Tool) {
+    try {
+      const copy = await newVersion(tool.id);
+      upsert(copy);
+      viewingId = copy.id;
+    } catch (e) {
+      libraryError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
   /** Trace a tool's kept photo again, as a new session: the tool itself stays as it is. */
   async function retrace(tool: Tool) {
     try {
@@ -211,7 +224,7 @@
       await onfile(new File([blob], tool.name, { type: blob.type }));
       // the upload's own error shows on the home page only
       if (photoError) throw new Error(photoError);
-      versionName = nextVersionName(tool.name);
+      versionOf = tool;
     } catch (e) {
       libraryError = e instanceof Error ? e.message : String(e);
     }
@@ -304,7 +317,7 @@
       const res = await uploadTrace(file);
       uploaded = res;
       shots = { files: {} };
-      versionName = null;
+      versionOf = null;
       session = res.trace;
       photoUrl = URL.createObjectURL(file);
       correctedRev += 1;
@@ -467,9 +480,10 @@
     try {
       // The traced outline is already the smoothed ring the user calibrated: the pocket must
       // cut it as drawn, so the tool keeps its vertices.
-      const called = name || versionName || nextToolName(tools);
+      const called = name || versionOf?.name || nextToolName(tools);
       const tool = await createTool(called, thicknessMm, outline.points, false, {
         trace_id: session?.id,
+        version_of: versionOf?.id,
       });
       upsert(tool);
       selectedId = tool.id;
@@ -560,11 +574,20 @@
   <main class={step === 'bin' ? 'with-drawer' : ''}>
     <div class="stack">
       {#if step === 'tool' && viewing}
-        <ToolStep tool={viewing} {busy} onretrace={retrace} />
+        {#key viewing.id}
+          <ToolStep
+            tool={viewing}
+            versions={versionsOf(tools, viewing)}
+            {busy}
+            onretrace={retrace}
+            onview={(id) => (viewingId = id)}
+            onrestore={restoreVersion}
+          />
+        {/key}
       {:else if step === 'foam'}
-        <FoamStep {tools} {busy} {chosen} />
+        <FoamStep tools={latestVersions(tools)} {busy} {chosen} />
       {:else if step === 'tray'}
-        <TrayStep {tools} {busy} {chosen} />
+        <TrayStep tools={latestVersions(tools)} {busy} {chosen} />
       {:else if step === 'trace'}
         <TraceStep
           {uploaded}
@@ -593,7 +616,7 @@
           onsymmetry={onsymmetry}
           {onoutline}
           {shots}
-          suggestedName={versionName}
+          suggestedName={versionOf?.name}
           onshots={(change) => (shots = change(shots))}
           oncontinue={generateFromTrace}
         />
