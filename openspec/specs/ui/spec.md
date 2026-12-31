@@ -2089,3 +2089,14 @@ the end photo (across) MUST show behind the sections, lined up, with a slider to
 
 - **WHEN** a point is added to the section along the tool, set to 12 mm and saved
 - **THEN** the tool keeps the section and a bin built from it has a floor 12 mm higher there
+
+### Requirement: A saved bin keeps a tool that has left the library
+
+A tool moved to the trash, or deleted for good while a saved bin holds it, MUST stay usable in
+that bin: drawn, selectable, moved and built, named as in the trash or deleted, and never offered
+for import. It leaves the bin only when removed there, and Undo MUST bring it back.
+
+#### Scenario: A trashed tool is removed and undone
+
+- **WHEN** a bin holding a trashed tool is opened, the tool is removed and Undo is pressed
+- **THEN** the tool is on the board again and the bin saves with it

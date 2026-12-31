@@ -39,6 +39,10 @@ export interface ProfileShape {
 
 export interface Tool {
   id: number;
+  /** Deleted for good, and only still here for the saved bins that hold it. */
+  purged?: boolean;
+  /** Set by the app on a tool that is out of the library: see `App.svelte`. */
+  trashed?: boolean;
   name: string;
   thickness_mm: number | null;
   stations: Station[];

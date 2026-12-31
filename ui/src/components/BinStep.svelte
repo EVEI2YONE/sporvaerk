@@ -387,7 +387,7 @@
   });
   const library = $derived.by(() => {
     const here = new Set(toolRows.map((r) => r.tool.family ?? r.tool.id));
-    return latestVersions(tools).filter((t) => !here.has(t.family ?? t.id));
+    return latestVersions(tools.filter((t) => !t.trashed)).filter((t) => !here.has(t.family ?? t.id));
   });
   /** The drawer tool's versions, and how it lies on the plane, in degrees from -180 to 180. */
   const versions = $derived(tool ? versionsOf(tools, tool) : []);
@@ -1546,7 +1546,11 @@
                           <ToolThumb points={row.tool.outline} strokePx={1.1} />
                         </span>
                         <span class="tool-name">{row.tool.name}</span>
-                        {#if row.tool.thickness_mm !== null}
+                        {#if row.tool.trashed}
+                          <span class="tool-meta" title="It stays in this bin until you remove it">
+                            {row.tool.purged ? 'deleted' : 'in trash'}
+                          </span>
+                        {:else if row.tool.thickness_mm !== null}
                           <span class="tool-meta">{row.tool.thickness_mm} mm</span>
                         {/if}
                       </button>

@@ -1988,6 +1988,7 @@ mod tests {
             smoothed: true,
             smooth_level: 0.5,
             finger_holes: Vec::new(),
+            purged: false,
             trace_id: None,
             family: 1,
             version: 1,

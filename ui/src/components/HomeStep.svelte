@@ -74,7 +74,14 @@
   let picked = $state<number[]>([]);
   // each tool is listed once, at its newest version; the bins still draw from every version
   const listed = $derived(latestVersions(tools));
-  const binned = $derived(latestVersions(trashed));
+  /** What can still be restored: a tool deleted for good is only kept for its bins. */
+  const waiting = $derived(trashed.filter((t) => !t.purged));
+  const binned = $derived(latestVersions(waiting));
+  /** Every tool a saved bin may hold, those out of the library named as such. */
+  const onBins = $derived([
+    ...tools,
+    ...trashed.map((t) => ({ ...t, name: `${t.name} (${t.purged ? 'deleted' : 'in trash'})` })),
+  ]);
   const chosen = $derived(picked.filter((id) => listed.some((t) => t.id === id)));
   /** The tool just trashed, while its Undo is offered. */
   let undo = $state<Tool | null>(null);
@@ -266,7 +273,7 @@
           data-testid="open-trash">{trashLabel(binned.length)}</button
         >
         <span class="grow"></span>
-        {#if tab === 'trash' && trashed.length > 0 && onemptied}
+        {#if tab === 'trash' && waiting.length > 0 && onemptied}
           {#if confirmingEmpty}
             <span class="confirm-q">Delete all {binned.length} forever?</span>
             <button
@@ -332,7 +339,7 @@
       {/if}
 
       {#if tab === 'trash'}
-        {#if trashed.length === 0}
+        {#if waiting.length === 0}
           <div class="empty">
             <p>The trash is empty.</p>
           </div>
@@ -373,15 +380,15 @@
           <ul class="cards">
             {#each [...bins].reverse() as bin (bin.id)}
               <li class="bin">
-                <button type="button" class="card-body bin-open" disabled={!startFromSavedBin(bin, tools)} onclick={() => onopenbin?.(bin)} data-testid="bin-{bin.id}">
-                  <span class="preview"><BinThumb {bin} tools={[...tools, ...trashed]} /></span>
-                  <span class="title">{binLabel(bin, tools)}</span>
+                <button type="button" class="card-body bin-open" disabled={!startFromSavedBin(bin, onBins)} onclick={() => onopenbin?.(bin)} data-testid="bin-{bin.id}">
+                  <span class="preview"><BinThumb {bin} tools={onBins} /></span>
+                  <span class="title">{binLabel(bin, onBins)}</span>
                   <span class="meta">{bin.grid_x}×{bin.grid_y} grid · {bin.height_units} units</span>
                 </button>
                 <button
                   type="button"
                   class="danger-quiet"
-                  onclick={() => confirm(`Delete the bin with ${binLabel(bin, tools)}?`) && ondeletebin?.(bin.id)}
+                  onclick={() => confirm(`Delete the bin with ${binLabel(bin, onBins)}?`) && ondeletebin?.(bin.id)}
                   data-testid="delete-bin-{bin.id}">Delete</button
                 >
               </li>

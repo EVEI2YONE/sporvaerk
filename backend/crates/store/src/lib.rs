@@ -49,6 +49,9 @@ pub struct Tool {
     /// its copy back by the difference, so the shape stays where it lies.
     #[serde(default)]
     pub frame_deg: f64,
+    /// Deleted for good, and only still here for the saved bins that hold it.
+    #[serde(default)]
+    pub purged: bool,
 }
 
 fn default_smoothed() -> bool {
@@ -389,6 +392,10 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE tools ADD COLUMN profile_shape TEXT;
     ",
+    // 22 -> 23: a tool deleted for good while a saved bin still holds it is kept for that bin.
+    "
+    ALTER TABLE tools ADD COLUMN purged INTEGER NOT NULL DEFAULT 0;
+    ",
 ];
 
 /// Every id in the family of the tool `?1`.
@@ -406,7 +413,7 @@ fn default_collide() -> bool {
 
 /// The column list every tool read shares.
 const TOOL_COLUMNS: &str = "id, name, thickness_mm, outline, profile_axis_deg, profile_step_mm, smoothed, smooth_level, finger_holes, trace_id, \
-    COALESCE(family, id), version, frame_deg, profile_shape";
+    COALESCE(family, id), version, frame_deg, profile_shape, purged";
 
 /// Map one `tools` row (in `TOOL_COLUMNS` order) to a `Tool` without its stations.
 fn tool_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Tool> {
@@ -432,6 +439,7 @@ fn tool_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Tool> {
         family: row.get(10)?,
         version: row.get(11)?,
         frame_deg: row.get(12)?,
+        purged: row.get::<_, i64>(14)? != 0,
         profile_shape: row
             .get::<_, Option<String>>(13)?
             .and_then(|j| serde_json::from_str(&j).ok()),
@@ -505,6 +513,7 @@ impl Store {
             profile_axis_deg: None,
             profile_step_mm: None,
             profile_shape: None,
+            purged: false,
             smoothed: true,
             smooth_level: 0.5,
             finger_holes: finger_holes.to_vec(),
@@ -598,9 +607,11 @@ impl Store {
         let tx = self.conn.transaction()?;
         let n = tx.execute(
             "INSERT INTO tools (name, thickness_mm, outline, profile_axis_deg, profile_step_mm, \
-             smoothed, smooth_level, finger_holes, trace_id, frame_deg, family, profile_shape) \
+             smoothed, smooth_level, finger_holes, trace_id, frame_deg, family, profile_shape, \
+             deleted_at, purged) \
              SELECT name, thickness_mm, outline, profile_axis_deg, profile_step_mm, smoothed, \
-             smooth_level, finger_holes, trace_id, frame_deg, COALESCE(family, id), profile_shape \
+             smooth_level, finger_holes, trace_id, frame_deg, COALESCE(family, id), profile_shape, \
+             deleted_at, purged \
              FROM tools WHERE id = ?1",
             [from],
         )?;
@@ -835,32 +846,33 @@ impl Store {
     /// Bring a trashed tool back. False when the id does not exist.
     pub fn restore_tool(&mut self, id: i64) -> Result<bool, StoreError> {
         let n = self.conn.execute(
-            &format!("UPDATE tools SET deleted_at = NULL WHERE {FAMILY}"),
+            &format!("UPDATE tools SET deleted_at = NULL, purged = 0 WHERE {FAMILY}"),
             [id],
         )?;
         Ok(n > 0)
     }
 
-    /// Purge every trashed tool: the row is removed and its stored bins are pruned, exactly as
-    /// `delete_tool` does. Returns how many tools were purged.
+    /// Purge every trashed tool, exactly as `delete_tool` does. Returns how many left the trash.
     pub fn empty_trash(&mut self) -> Result<usize, StoreError> {
-        let ids: Vec<i64> = {
+        let ids: Vec<(i64, bool)> = {
             let mut stmt = self
                 .conn
-                .prepare("SELECT id FROM tools WHERE deleted_at IS NOT NULL ORDER BY id")?;
-            let rows = stmt.query_map([], |row| row.get(0))?;
+                .prepare("SELECT id, purged FROM tools WHERE deleted_at IS NOT NULL ORDER BY id")?;
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
             rows.collect::<Result<Vec<_>, _>>()?
         };
         let mut purged = 0;
-        for id in ids {
-            if self.delete_tool(id)? {
+        for (id, gone) in ids {
+            if self.delete_tool(id)? && !gone {
                 purged += 1;
             }
         }
         Ok(purged)
     }
 
-    /// Delete a tool, every version of it. Returns whether a row was removed.
+    /// Delete a tool for good, every version of it. A version a saved bin holds is kept for that
+    /// bin, out of the library and the trash, until a later purge finds no bin holding it.
+    /// Returns whether the tool was there.
     pub fn delete_tool(&mut self, id: i64) -> Result<bool, StoreError> {
         let ids: Vec<i64> = {
             let mut stmt = self
@@ -869,41 +881,20 @@ impl Store {
             let rows = stmt.query_map([id], |row| row.get(0))?;
             rows.collect::<Result<Vec<_>, _>>()?
         };
+        let bins = self.list_bins(None)?;
         for version in &ids {
-            self.delete_version(*version)?;
+            let held = bins
+                .iter()
+                .any(|b| b.placements.iter().any(|p| p.tool_id == *version));
+            let sql = if held {
+                "UPDATE tools SET deleted_at = COALESCE(deleted_at, datetime('now')), purged = 1 \
+                 WHERE id = ?1"
+            } else {
+                "DELETE FROM tools WHERE id = ?1"
+            };
+            self.conn.execute(sql, [version])?;
         }
         Ok(!ids.is_empty())
-    }
-
-    /// Delete one version's row and stations, and take it off the stored bins.
-    fn delete_version(&mut self, id: i64) -> Result<bool, StoreError> {
-        let n = self.conn.execute("DELETE FROM tools WHERE id = ?1", [id])?;
-        if n > 0 {
-            // a stored bin's placements are its own: drop the deleted tool's placement and
-            // delete the bin when nothing is left on its board
-            let bins = self.list_bins(None)?;
-            for b in bins {
-                if !b.placements.iter().any(|p| p.tool_id == id) {
-                    continue;
-                }
-                let left: Vec<StoredPlacement> = b
-                    .placements
-                    .into_iter()
-                    .filter(|p| p.tool_id != id)
-                    .collect();
-                if left.is_empty() {
-                    self.conn
-                        .execute("DELETE FROM bins WHERE id = ?1", [b.id])?;
-                } else {
-                    let json = serde_json::to_string(&left).unwrap_or_else(|_| "[]".to_string());
-                    self.conn.execute(
-                        "UPDATE bins SET placements = ?1 WHERE id = ?2",
-                        rusqlite::params![json, b.id],
-                    )?;
-                }
-            }
-        }
-        Ok(n > 0)
     }
 
     /// Store an uploaded photo as a new trace session. No scale yet.
@@ -1537,6 +1528,7 @@ mod tests {
                      ALTER TABLE tools DROP COLUMN trace_id; ALTER TABLE tools DROP COLUMN family; \
                      ALTER TABLE tools DROP COLUMN version; ALTER TABLE tools DROP COLUMN frame_deg; \
                      ALTER TABLE tools DROP COLUMN profile_shape; \
+                     ALTER TABLE tools DROP COLUMN purged; \
                      PRAGMA user_version = 8;",
                 )
                 .unwrap();
@@ -1589,12 +1581,10 @@ mod tests {
         // restored: the board still holds the tool
         assert!(store.restore_tool(a).unwrap());
         assert_eq!(store.get_bin(bin.id).unwrap().placements.len(), 1);
-        // purged: the bin that held only this tool goes with it (the r42 cascade)
+        // purged: the bin still holds it
         assert!(store.delete_tool(a).unwrap());
-        assert!(matches!(
-            store.get_bin(bin.id),
-            Err(StoreError::NotFound(_))
-        ));
+        assert_eq!(store.get_bin(bin.id).unwrap().placements.len(), 1);
+        assert!(store.get_tool(a).unwrap().purged);
     }
 
     #[test]
@@ -1609,15 +1599,16 @@ mod tests {
         assert!(store.trash_tool(a).unwrap());
         assert!(store.trash_tool(b).unwrap());
         assert_eq!(store.empty_trash().unwrap(), 2);
-        assert!(store.list_trashed().unwrap().is_empty());
         assert_eq!(store.list_tools().unwrap().len(), 1);
         assert_eq!(store.list_tools().unwrap()[0].id, c);
-        assert!(matches!(store.get_tool(a), Err(StoreError::NotFound(_))));
-        // the bin that held the purged tool is gone too
-        assert!(matches!(
-            store.get_bin(bin.id),
-            Err(StoreError::NotFound(_))
-        ));
+        assert!(matches!(store.get_tool(b), Err(StoreError::NotFound(_))));
+        // the tool a bin holds is kept for it, marked as gone
+        let held = store.list_trashed().unwrap();
+        assert_eq!(
+            held.iter().map(|t| (t.id, t.purged)).collect::<Vec<_>>(),
+            [(a, true)]
+        );
+        assert_eq!(store.get_bin(bin.id).unwrap().placements.len(), 1);
         // emptying an empty trash is zero, not an error
         assert_eq!(store.empty_trash().unwrap(), 0);
     }
@@ -1645,6 +1636,7 @@ mod tests {
                      ALTER TABLE tools DROP COLUMN trace_id; ALTER TABLE tools DROP COLUMN family; \
                      ALTER TABLE tools DROP COLUMN version; ALTER TABLE tools DROP COLUMN frame_deg; \
                      ALTER TABLE tools DROP COLUMN profile_shape; \
+                     ALTER TABLE tools DROP COLUMN purged; \
                      PRAGMA user_version = 9;",
                 )
                 .unwrap();
@@ -1918,7 +1910,7 @@ mod tests {
     }
 
     #[test]
-    fn deleting_a_tool_drops_its_placement_and_an_empty_bin() {
+    fn a_deleted_tool_stays_for_the_bins_that_hold_it() {
         let mut store = Store::open_in_memory().unwrap();
         let a = store.create_tool("a", None, &[], &[]).unwrap().id;
         let b = store.create_tool("b", None, &[], &[]).unwrap().id;
@@ -1932,13 +1924,17 @@ mod tests {
             .create_bin(&draft(vec![place(a, 63.0, 84.0, 0.0)]))
             .unwrap();
         assert!(store.delete_tool(a).unwrap());
-        // the two-tool bin keeps b; the one-tool bin is gone entirely
-        let left = store.get_bin(two.id).unwrap();
-        assert_eq!(left.placements, vec![place(b, 108.0, 84.0, 0.0)]);
-        assert!(matches!(
-            store.get_bin(one.id),
-            Err(StoreError::NotFound(_))
-        ));
+        // both bins keep it, though it has left the library
+        assert_eq!(store.get_bin(two.id).unwrap().placements.len(), 2);
+        assert_eq!(store.get_bin(one.id).unwrap().placements.len(), 1);
+        assert_eq!(store.list_tools().unwrap().len(), 1);
+        assert!(store.get_tool(a).unwrap().purged);
+        // once no bin holds it, the next purge removes it
+        store.delete_bin(two.id).unwrap();
+        store.delete_bin(one.id).unwrap();
+        assert_eq!(store.empty_trash().unwrap(), 0);
+        assert!(matches!(store.get_tool(a), Err(StoreError::NotFound(_))));
+        assert!(store.get_tool(b).is_ok());
     }
 
     #[test]

@@ -107,7 +107,9 @@
   let photoError = $state<string | null>(null);
   let traceError = $state<string | null>(null);
 
-  let selected = $derived(tools.find((t) => t.id === selectedId) ?? null);
+  /** The library and, marked, what has left it: a saved bin goes on using those. */
+  const held = $derived([...tools, ...trashed.map((t) => ({ ...t, trashed: true }))]);
+  let selected = $derived(held.find((t) => t.id === selectedId) ?? null);
   // The header's navigation: where ← Back goes and which Home · Trace · Bin stops exist.
   const stops = $derived(viewStops(step, uploaded !== null, selectedId !== null));
   const backTo = $derived(backTargetFor(step, trail));
@@ -232,7 +234,7 @@
   }
 
   function openBin(bin: SavedBin) {
-    const entry = startFromSavedBin(bin, tools);
+    const entry = startFromSavedBin(bin, held);
     if (!entry) return;
     binSession += 1;
     binStart = entry;
@@ -270,8 +272,12 @@
   }
 
   function upsert(tool: Tool) {
-    const i = tools.findIndex((t) => t.id === tool.id);
-    if (i >= 0) tools[i] = tool;
+    // a new version of a tool in the trash stays in the trash with it
+    const gone = trashed.some((t) => (t.family ?? t.id) === (tool.family ?? tool.id));
+    const list = gone ? trashed : tools;
+    const i = list.findIndex((t) => t.id === tool.id);
+    if (i >= 0) list[i] = tool;
+    else if (gone) trashed = [...trashed, tool];
     else tools = [...tools, tool];
   }
 
@@ -630,7 +636,7 @@
         {#key binSession}
           <BinStep
             tool={selected}
-            {tools}
+            tools={held}
             {busy}
             start={binStart}
             onentry={bindBinEntry(binSession)}
