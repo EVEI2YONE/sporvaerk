@@ -192,6 +192,8 @@
     picked?: Picked;
     editText?: () => void;
     box?: () => void;
+    /** Whether the right click's Add Notch list is dropped down. */
+    notch?: boolean;
   } | null>(null);
   /** The layout actions of a right click; one that does not apply is shown, greyed. */
   const menuRows = $derived.by(() => {
@@ -2118,17 +2120,29 @@
                     {#if row.keys}<kbd>{row.keys}</kbd>{/if}
                   </button>
                 {/each}
-                <!-- a right click keeps the shapes folded away; the pill's button opens on them -->
-                <details class="shapes" open={!addMenu.screen}>
-                  <summary>+ Finger Hole</summary>
-                  {#each HOLE_SHAPES as shape (shape)}
-                    {@const icon = shapeIcon(shape)}
-                    <button type="button" onclick={() => chooseHole(shape)}>
-                      <svg viewBox={icon.box} aria-hidden="true"><path d={icon.d} /></svg>
-                      <span>{shapeLabel(shape)}</span>
+                <!-- a right click drops the shapes down on request; the pill's button opens on them -->
+                <div class="shapes">
+                  {#if addMenu.screen}
+                    <button
+                      type="button"
+                      class="row"
+                      aria-expanded={!!addMenu.notch}
+                      onclick={() => addMenu && (addMenu.notch = !addMenu.notch)}
+                    >
+                      <span>Add Notch</span>
+                      <span aria-hidden="true">{addMenu.notch ? '▴' : '▾'}</span>
                     </button>
-                  {/each}
-                </details>
+                  {/if}
+                  {#if !addMenu.screen || addMenu.notch}
+                    {#each HOLE_SHAPES as shape (shape)}
+                      {@const icon = shapeIcon(shape)}
+                      <button type="button" class="shape" onclick={() => chooseHole(shape)}>
+                        <svg viewBox={icon.box} aria-hidden="true"><path d={icon.d} /></svg>
+                        <span>{shapeLabel(shape)}</span>
+                      </button>
+                    {/each}
+                  {/if}
+                </div>
               </div>
             {/if}
           </div>
@@ -2645,15 +2659,7 @@
   .shapes:first-child {
     border-top: 0;
   }
-  .shapes summary {
-    padding: 0.25rem 0.5rem;
-    cursor: pointer;
-  }
-  .shapes summary:hover,
-  .shapes summary:focus-visible {
-    background: var(--accent-muted);
-  }
-  .shapes button {
+  .shapes .shape {
     display: flex;
     align-items: center;
     gap: 0.5rem;
