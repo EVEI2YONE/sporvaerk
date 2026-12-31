@@ -42,7 +42,7 @@
     undo,
     type History,
   } from '../lib/history';
-  import { bounds, type Transform } from '../lib/selection';
+  import { bounds, transformPoint, type Transform } from '../lib/selection';
   import { alignedNote, outlineSummary, scaleSummary, traceSummaryLine } from '../lib/summary';
   import {
     IDENTITY,
@@ -685,8 +685,17 @@
     return id === 'keys' && helpOpen;
   }
 
-  /** A pointer position in the result view's own units: photo millimetres. */
+  const turned = (p: Point, deg: number) => transformPoint(p, { x: 0, y: 0 }, { deg });
+
+  /** A pointer position where the picked ring's numbers live: the photo turned upright by the
+   *  trace's straightening angle, about the photo's top-left, as the API turned the ring. */
   function toResultMm(event: { clientX: number; clientY: number }): Point | null {
+    const at = toPhotoMm(event);
+    return at && turned(at, pickedOutline?.aligned_deg ?? 0);
+  }
+
+  /** A pointer position in the result view's own units: photo millimetres. */
+  function toPhotoMm(event: { clientX: number; clientY: number }): Point | null {
     const el = wrapEl;
     if (!el) return null;
     const b = contentBox(el);
@@ -875,7 +884,7 @@
       return true;
     }
     if (event.ctrlKey || event.metaKey || event.shiftKey) {
-      boxPoints(event, point, target?.kind === 'vertex' ? target.index : null);
+      boxPoints(event, target?.kind === 'vertex' ? target.index : null);
       return true;
     }
     if (selected.size < 2) return false;
@@ -927,20 +936,24 @@
     window.addEventListener('pointerup', up);
   }
 
-  /** A Ctrl or Shift drag boxes more points into the pick; a click on one adds or drops it. */
-  function boxPoints(event: PointerEvent, from: Point, under: number | null) {
+  /** A Ctrl or Shift drag boxes more points into the pick; a click on one adds or drops it.
+   *  The box stays level on screen. */
+  function boxPoints(event: PointerEvent, under: number | null) {
     event.preventDefault();
+    const from = toPhotoMm(event);
+    if (!from) return;
     const move = (e: PointerEvent) => {
-      const q = toResultMm(e);
-      if (!q || Math.hypot(e.clientX - event.clientX, e.clientY - event.clientY) <= 3) return;
-      marquee = { from, to: { x: q.x - editOrigin.x, y: q.y - editOrigin.y } };
+      const to = toPhotoMm(e);
+      if (!to || Math.hypot(e.clientX - event.clientX, e.clientY - event.clientY) <= 3) return;
+      marquee = { from, to };
     };
     const up = () => {
       if (marquee) {
         const area = bounds([marquee.from, marquee.to]);
-        const inside = shownPoints.flatMap((p, i) =>
-          p.x >= area.minX && p.x <= area.maxX && p.y >= area.minY && p.y <= area.maxY ? [i] : [],
-        );
+        const inside = shownPoints.flatMap((p, i) => {
+          const at = turned({ x: editOrigin.x + p.x, y: editOrigin.y + p.y }, -(pickedOutline?.aligned_deg ?? 0));
+          return at.x >= area.minX && at.x <= area.maxX && at.y >= area.minY && at.y <= area.maxY ? [i] : [];
+        });
         pick([...selected, ...inside]);
       } else if (under !== null) {
         const next = new Set(selected);
@@ -1014,7 +1027,9 @@
       if (step) {
         if (selected.size === 0) return;
         event.preventDefault();
-        applyEdit(transformPicked(shownPoints, selected, { x: 0, y: 0 }, step));
+        // the arrows move the way they point on screen
+        const by = turned({ x: step.dx, y: step.dy }, pickedOutline?.aligned_deg ?? 0);
+        applyEdit(transformPicked(shownPoints, selected, { x: 0, y: 0 }, { dx: by.x, dy: by.y }));
         return;
       }
       const id = matchPointShortcut(event);
@@ -1171,6 +1186,8 @@
                 class="overlay"
               >
                 {#each traced.outlines as o, i (i)}
+                  <!-- the API straightens the ring about the photo's corner: turn it back -->
+                  <g transform="rotate({-(o.aligned_deg ?? 0)})">
                   {#each ringOf(o) as d, k (k)}
                     <path
                       d={picked === i && k === 0 && editedPoints ? shownPath : d}
@@ -1232,19 +1249,17 @@
                         <path d="M -3 6 A 7 7 0 1 1 6 -3" />
                       </g>
                     {/if}
-                    {#if marquee}
-                      <path
-                        class="pick-box"
-                        d={ringPath(
-                          [marquee.from, { x: marquee.to.x, y: marquee.from.y }, marquee.to, { x: marquee.from.x, y: marquee.to.y }],
-                          editOrigin,
-                        )}
-                        stroke-width={editStroke}
-                        data-testid="pick-marquee"
-                      />
-                    {/if}
                   {/if}
+                  </g>
                 {/each}
+                {#if marquee}
+                  <path
+                    class="pick-box"
+                    d={ringPath([marquee.from, { x: marquee.to.x, y: marquee.from.y }, marquee.to, { x: marquee.from.x, y: marquee.to.y }])}
+                    stroke-width={editStroke}
+                    data-testid="pick-marquee"
+                  />
+                {/if}
               </svg>
             </div>
             </div>

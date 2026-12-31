@@ -350,6 +350,54 @@ mod tests {
         })
     }
 
+    /// A straightened ring lies where the mask does once turned back about the photo's corner:
+    /// the contract the trace view draws by.
+    #[test]
+    fn a_straightened_ring_turns_back_onto_the_mask() {
+        // a 40 x 160 px bar leaning 10 degrees, well away from the corner
+        let (s, c) = 10f64.to_radians().sin_cos();
+        let mask = GrayImage::from_fn(400, 400, |px, py| {
+            let (dx, dy) = (px as f64 - 260.0, py as f64 - 200.0);
+            let (u, v) = (dx * c + dy * s, dy * c - dx * s);
+            image::Luma([if u.abs() <= 20.0 && v.abs() <= 80.0 {
+                255
+            } else {
+                0
+            }])
+        });
+        let out = trace_mask(&mask, 0.5, 100.0, 0.5, false).unwrap();
+        let o = &out[0];
+        assert!(
+            (o.aligned_deg + 10.0).abs() < 1.0,
+            "straightened by {}",
+            o.aligned_deg
+        );
+        let back: Vec<Point> = o
+            .points
+            .iter()
+            .map(|p| {
+                let at = Point {
+                    x: p.x + o.origin_mm[0],
+                    y: p.y + o.origin_mm[1],
+                };
+                sporvaerk_core::plumb::rotate_point(at, -o.aligned_deg)
+            })
+            .collect();
+        let (min_x, max_x) = span_points(&back, 0);
+        let (min_y, max_y) = span_points(&back, 1);
+        // centred on the bar in the photo: (260, 200) px at 0.5 mm a pixel
+        assert!(
+            ((min_x + max_x) / 2.0 - 130.0).abs() < 1.0,
+            "x {min_x} {max_x}"
+        );
+        assert!(
+            ((min_y + max_y) / 2.0 - 100.0).abs() < 1.0,
+            "y {min_y} {max_y}"
+        );
+        // unturned, the same numbers sit well off the bar
+        assert!((o.origin_mm[0] - 130.0).abs() > 10.0, "{:?}", o.origin_mm);
+    }
+
     fn trace_handle(mask: &GrayImage, level: f64) -> Outline {
         let mut out = trace_mask(mask, HANDLE_MM_PER_PX, 100.0, level, false).unwrap();
         assert_eq!(out.len(), 1, "one region");
