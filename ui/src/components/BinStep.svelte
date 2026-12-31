@@ -103,6 +103,7 @@
   import HelpTip from './HelpTip.svelte';
   import LayoutPlane from './LayoutPlane.svelte';
   import ProfileEditor from './ProfileEditor.svelte';
+  import ToolPhotos from './ToolPhotos.svelte';
   import ToolThumb from './ToolThumb.svelte';
   import SliderField from './SliderField.svelte';
 
@@ -1782,6 +1783,21 @@
                       />
                     {/key}
                   {/if}
+                </div>
+              </details>
+
+              <details class="sec" open data-testid="sec-photos">
+                <summary><span class="sec-name">Photos</span></summary>
+                <div class="sec-body">
+                  {#key tool.id}
+                    <ToolPhotos
+                      {tool}
+                      onsaved={(t) => {
+                        onupdated(t);
+                        rebuild();
+                      }}
+                    />
+                  {/key}
                 </div>
               </details>
             </fieldset>
