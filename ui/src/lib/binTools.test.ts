@@ -8,7 +8,6 @@ import {
   hasOutline,
   isToolInBin,
   queueBinWrite,
-  removeToolFromBoard,
   seedNewBinPlacements,
   startFromNewBin,
   startFromSavedBin,
@@ -84,21 +83,6 @@ describe('Tools section rows', () => {
 });
 
 describe('Removal and undo active selection', () => {
-  it.each([
-    ['remove active shifts to remaining', [p(1, 40, 84), p(2, 95, 84), p(3, 140, 84)], 2, 2, 'fit', [1, 3], 1],
-    ['remove non-active keeps active', [p(1, 40, 84), p(2, 95, 84)], 1, 2, 'fit', [2], 2],
-    ['remove last discards board', [p(2, 42, 42)], 2, 2, 'discard', [], 2],
-    ['remove unplaced is noop', [p(1, 40, 84)], 3, 1, 'noop', [1], 1],
-  ] as const)(
-    'removeToolFromBoard: %s',
-    (_label, current, toolId, activeId, kind, expectedIds, expectedActive) => {
-      const res = removeToolFromBoard([...current], toolId, activeId);
-      expect(res.kind).toBe(kind);
-      expect(res.placements.map((q) => q.tool_id)).toEqual(expectedIds);
-      expect(res.activeId).toBe(expectedActive);
-      if (kind === 'fit') expect(isToolInBin(res.placements, res.activeId!)).toBe(true);
-    },
-  );
 
   it.each([
     [[p(1), p(2)], 2, 2],

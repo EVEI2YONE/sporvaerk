@@ -786,17 +786,15 @@ interior keep-out MUST be drawn. A stale answer MUST NOT replace a newer board.
 
 ### Requirement: Each placed tool carries its own handles
 
-A selected tool MUST have a turn handle above it and a remove handle beside it, anchored to its
-own bounding box, so two tools on one board never share a handle. Dragging the turn handle MUST
+A lone selected tool MUST have a turn handle above it, anchored to its own bounding box. Dragging the turn handle MUST
 turn the tool to any angle, snapping to the nearest quarter turn (0, 90, 180, 270 degrees)
 within 2 degrees of it unless Shift or Ctrl is held, and MUST show the angle in degrees while the drag
 runs. A click on the handle MUST NOT turn it.
 
-#### Scenario: Two tools carry two handle pairs
+#### Scenario: Only the selected tool carries a handle
 
-- **WHEN** two tools are placed side by side
-- **THEN** the document has one `rotate-<id>` and one `remove-<id>` per tool, each beside its
-  own pocket
+- **WHEN** two tools are placed side by side and one is selected
+- **THEN** the document has one `rotate-<id>`, on that tool
 
 #### Scenario: A turn handle drags to any angle
 
@@ -1323,16 +1321,15 @@ Redo of the discard MUST empty it again.
 ### Requirement: The layout plane's cursor names the action under the pointer
 
 While the bin is not generating, the layout plane MUST show the grabbing hand (`grab`) over a
-placed tool's pocket and `pointer` over its quarter-turn and remove handles, `default`
+placed tool's pocket and `pointer` over its turn handle, `default`
 elsewhere on the plane, and `grabbing` while a tool is dragged. While the bin generates the
 cursor MUST be `default` (a press is ignored then). The cursor MUST come from the element the
 pointer is over — the same markup a press hits — and leaving the plane MUST clear it.
 
 #### Scenario: The cursor follows the element under the pointer
 
-- **WHEN** the pointer moves over a pocket, its quarter-turn handle, its remove handle and open
-  plane
-- **THEN** the cursor reads `grab`, `pointer`, `pointer`, `default` in turn
+- **WHEN** the pointer moves over a pocket, its turn handle and open plane
+- **THEN** the cursor reads `grab`, `pointer`, `default` in turn
 
 #### Scenario: The cursor closes while dragging
 
@@ -1378,12 +1375,13 @@ The plane MUST draw every finger hole's footprint with a centre grip and rotatio
 
 #### Scenario: A channel is removed from the plane
 
-- **WHEN** the user presses the red remove handle beside a channel
+- **WHEN** the user selects a channel and presses Delete, or picks Remove from its menu
 - **THEN** that channel is taken off the board and the bin is rebuilt without it
 
 #### Scenario: A tool-owned finger hole is rotated and removed on the plane
 
-- **WHEN** the user rotates a tool-owned hole using its turn handle and then removes it using its remove handle
+- **WHEN** the user rotates a tool-owned hole using its turn handle and then picks Remove finger
+  hole from its right-click menu
 - **THEN** the new angle and subsequent removal are saved to the tool, rebuilding the bin after each edit
 
 ### Requirement: The drawer's parameters are sliders and switches that fill its width
@@ -1489,31 +1487,27 @@ its footprint and centre grip, and a tool outside every channel MUST still drag 
 
 ### Requirement: A moved element can be reset to where it was
 
-The plane MUST remember where every placed tool and channel was before its last move — a
-drag, a turn or a burst of arrow nudges — and show a reset handle only while one is
-remembered: `data-testid` `reset-<tool_id>` on a tool and `channel-reset-<i>` on a channel,
-with an `aria-label` naming the reset. Pressing it MUST put the element back there, post the
-board, and remove the handle.
+The plane MUST remember where every placed tool, channel and label was before its last move — a
+drag, a turn, a resize or a burst of arrow nudges. R, or Reset position in the right-click menu,
+MUST put the selected items back there and post the board; the menu item MUST be disabled when
+nothing selected has moved. Delete or Backspace, or Remove in the menu, MUST take the selected
+items off the board. No key acts while a text field has focus. The canvas MUST NOT draw reset or
+remove handles.
 
-#### Scenario: A drag is undone by its reset
+#### Scenario: A drag is undone by a reset
 
-- **WHEN** the user drags a placed tool away and presses its reset handle
-- **THEN** the tool returns to where it was before the drag, the board is posted, and the handle is gone
-
-#### Scenario: A turn is undone by the reset
-
-- **WHEN** the user turns a placed tool a quarter and presses its reset handle
-- **THEN** the pocket returns to its old centre and turn
-
-#### Scenario: An unmoved element has no reset
-
-- **WHEN** the board loads and nothing has been moved
-- **THEN** no reset handle is drawn
+- **WHEN** the user drags a placed tool away, selects it and presses R
+- **THEN** the tool returns to where it was before the drag and the board is posted
 
 #### Scenario: A nudge burst is one move
 
-- **WHEN** the user nudges a channel three times with the arrow keys and presses its reset handle
+- **WHEN** the user nudges a channel three times with the arrow keys and presses R
 - **THEN** the channel returns to where it was before the first nudge
+
+#### Scenario: Delete removes the selection
+
+- **WHEN** two tools are selected and the user presses Delete
+- **THEN** both leave the board
 
 ### Requirement: A pill at the top of the 2D plane holds its tools
 
@@ -1602,7 +1596,7 @@ ring.
 
 #### Scenario: A focused handle brightens its ring
 
-- **WHEN** a turn, reset or remove handle has keyboard focus
+- **WHEN** a turn handle has keyboard focus
 - **THEN** its ring stroke is 2.5 px and no browser box is drawn
 
 ### Requirement: A stored tool's outline can be turned or straightened
@@ -1661,28 +1655,6 @@ return to the fit view.
 
 - **WHEN** the bin's grid changes
 - **THEN** the zoom returns to 100%
-
-### Requirement: A hovered remove handle highlights what it would remove
-
-Hovering a remove handle on the 2D plane MUST highlight the element the press would take off
-the board — the pocket or the channel — in the handle's danger colour (a danger fill tint, a
-solid danger outline), along with the handle itself, and MUST clear both when the pointer
-leaves.
-
-#### Scenario: Hovering a tool's remove handle lights the pocket
-
-- **WHEN** the pointer is over a placed tool's remove handle
-- **THEN** the pocket takes a danger fill tint and a solid danger outline, and the handle fills with the danger colour
-
-#### Scenario: Hovering a channel's remove handle lights that channel
-
-- **WHEN** the pointer is over a channel's remove handle
-- **THEN** that channel takes the danger tint and outline and the other channels do not
-
-#### Scenario: Leaving the handle clears the highlight
-
-- **WHEN** the pointer leaves the remove handle
-- **THEN** the element and the handle return to their dotted outlines
 
 ### Requirement: A bin's outer margin is a slider that bounds the plane
 
@@ -1758,7 +1730,7 @@ its placements, or any pending debounced save.
 #### Scenario: Unticking the active tool moves active to a remaining tool
 
 - **WHEN** a bin holds two tools with the first tool active and the user unticks the first
-  tool (or presses its remove handle on the plane)
+  tool (or removes it on the plane)
 - **THEN** the first tool leaves the board, the second tool becomes the active tool, and the
   bin auto-fits and updates the same stored bin row
 

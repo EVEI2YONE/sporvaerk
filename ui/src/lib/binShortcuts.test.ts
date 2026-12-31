@@ -8,6 +8,8 @@ describe('bin shortcuts', () => {
       'selectAll',
       'group',
       'ungroup',
+      'reset',
+      'remove',
       'channel',
       'snap',
       'shortcuts',

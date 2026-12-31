@@ -11,13 +11,17 @@ import {
   type Interior,
 } from './layout';
 
-export type SelectAction = 'all' | 'none' | 'group' | 'ungroup' | 'size' | 'remove';
+export type SelectAction = 'all' | 'none' | 'group' | 'ungroup' | 'size' | 'reset' | 'remove';
 
 /** What a menu needs to know about the pick. */
 export interface Picked {
   count: number;
   grouped: boolean;
   resized: boolean;
+  /** Whether something picked has a place to go back to. */
+  moved?: boolean;
+  /** Removes the tool's finger hole under the pointer, when there is one. */
+  dropHole?: () => void;
 }
 
 /** Everything on the plane that can be selected. */

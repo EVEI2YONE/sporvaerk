@@ -4,7 +4,7 @@
 
 import { INSTANCE, realId, type BinResult, type Placement, type Point, type SavedBin } from './api';
 import type { Grid } from './layout';
-import { addPlacement, removePlacement } from './layoutState';
+import { addPlacement } from './layoutState';
 
 /** A tool can be cut into a bin once its outline has at least three vertices. */
 export function hasOutline(tool: { outline: Point[] }): boolean {
@@ -88,34 +88,6 @@ export function addToolToBoard(
     placements: addPlacement(placements, toolId, outline, outlines, grid, insetMm),
     activeId:
       activate || activeId === null || !isToolInBin(placements, activeId) ? toolId : activeId,
-  };
-}
-
-/**
- * Remove a tool from the board (shared by checkbox untick and the 2D plane's remove handle).
- * Removing the active tool moves active to a remaining placed tool; removing the last tool
- * discards the board while keeping an active tool id so the view stays open.
- */
-export function removeToolFromBoard(
-  placements: Placement[],
-  toolId: number,
-  activeId: number | null,
-) {
-  if (!isToolInBin(placements, toolId)) {
-    return { kind: 'noop' as const, placements, activeId };
-  }
-  const rest = withInstances(removePlacement(placements, toolId));
-  if (rest.length === 0) {
-    return {
-      kind: 'discard' as const,
-      placements: [] as Placement[],
-      activeId: activeId ?? realId(toolId),
-    };
-  }
-  return {
-    kind: 'fit' as const,
-    placements: rest,
-    activeId: activeId !== null && isToolInBin(rest, activeId) ? activeId : realId(rest[0].tool_id),
   };
 }
 

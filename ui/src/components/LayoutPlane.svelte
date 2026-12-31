@@ -74,7 +74,7 @@
 
   /**
    * The 2D layout plane: the bin's grid drawn to scale, every placed tool as its own pocket
-   * outline, with a drag grip, and turn and remove handles on the picked ones.
+   * outline, with a drag grip, and a turn handle on the picked one.
    * Dragging or turning emits the new placement; the parent posts it and the 3D pane follows.
    * No size, inset or clearance rule is computed here — the grid and the inset come from the
    * API's headers and the pocket is the tool's traced outline drawn where the placement says.
@@ -90,7 +90,6 @@
     busy = false,
     onplace,
     onnudge,
-    onremove,
     channels = [],
     labels = [],
     onchannel,
@@ -124,7 +123,6 @@
     onplace: (placement: Placement, grid?: Grid | null) => void;
     /** An arrow-key nudge: the parent coalesces a burst into one request. */
     onnudge?: (placement: Placement) => void;
-    onremove?: (toolId: number) => void;
     /** A channel moved (drag or arrow key): the next channel list. */
     onchannel?: (channels: Cut[]) => void;
     /** Open the right-click menu at a point on the plane. */
@@ -206,12 +204,10 @@
   let channelPreview = $state<Cut | null>(null);
   /** The element the pointer is over, read from the same markup a press hits. */
   let hover = $state<PlaneTarget>(null);
-  /** What a hovered remove handle would take off the board: that element is highlighted so the
-   *  press's target is unmistakable. */
-  let doomed = $state<{ toolId: number } | { hole: string } | null>(null);
   /** Where each element was before its last move, so a reset can put it back. */
   let lastTools = $state<Prev<{ p: Placement; grid: Grid }>>({});
   let lastChannels = $state<Prev<Cut>>({});
+  let lastLabels = $state<Prev<Label>>({});
   let previousChannelCount = 0;
   /** When each element was last nudged, so a burst of nudges remembers one start position. */
   const nudgedAt: Record<string, number> = {};
@@ -293,8 +289,8 @@
       const pts = r && r.ring.length >= 3 ? ringAt(r.ring, r.at, p) : placedPoints(outline, p);
       // the tool's margin band: the ring the API keeps clear around it, moved with the preview
       const margin = r && r.margin.length >= 3 ? ringAt(r.margin, r.at, p) : [];
-      const a = anchors(pts);
-      return { p, pts, margin, frame: placementFrame(outline, p), clip: clipToInterior(pts, inner), c: a.c, rot: a.rot, reset: a.reset, rem: a.rem };
+      const rot = { x: outlineCentre(pts).x, y: pts.length ? bounds(pts).minY : 0 };
+      return { p, pts, margin, frame: placementFrame(outline, p), clip: clipToInterior(pts, inner), c: outlineCentre(pts), rot };
     }),
   );
 
@@ -541,6 +537,7 @@
     const l = labels[r.index];
     if (!l) return;
     if (preview.rotation_deg === l.rotation_deg) return;
+    lastLabels = rememberMove(lastLabels, r.index, l);
     onlabel?.(labels.map((x, i) => (i === r.index ? preview : x)));
   }
 
@@ -598,6 +595,7 @@
     labelPreview = null;
     alignGuides = [];
     if (released && (released.x_mm !== d.startLabel.x_mm || released.y_mm !== d.startLabel.y_mm)) {
+      lastLabels = rememberMove(lastLabels, d.index, d.startLabel);
       onlabel?.(labels.map((l, i) => (i === d.index ? released : l)));
     }
   }
@@ -690,7 +688,14 @@
       // a right click on an unpicked item picks it first
       const key = (e.target as Element).closest('[data-key]')?.getAttribute('data-key');
       if (key && !selected.has(key)) selected = withGroups(board, [key]);
-      onaddmenu(at, e, describe(board, selected));
+      // a tool's own finger hole is not a selectable item: offer its removal by name
+      const id = (e.target as Element).getAttribute('data-hole');
+      const hole = shownHoles.find((h) => !h.onBin && h.key === id);
+      onaddmenu(at, e, {
+        ...describe(board, selected),
+        moved: [...selected].some(resettable),
+        dropHole: hole && (() => changeHole(hole.target)),
+      });
     }
   }
 
@@ -733,7 +738,6 @@
   ]);
 
   function changeHole({ toolId, index }: HoleTarget, next?: Cut) {
-    if (!next) doomed = null;
     if (toolId === null) {
       onchannel?.(next
         ? channels.map((c, i) => (i === index ? next : c))
@@ -859,7 +863,8 @@
     const prev = lastTools[toolId];
     if (!prev) return;
     lastTools = forget(lastTools, toolId);
-    onplace(prev.p, prev.grid);
+    const group = placements.find((p) => p.tool_id === toolId)?.group;
+    onplace({ ...prev.p, group }, prev.grid);
   }
 
   /** Put a channel back where it was before its last move. */
@@ -877,6 +882,70 @@
     untrack(() => (lastTools = ids.length < previousToolCount ? {} : prune(lastTools, ids)));
     previousToolCount = ids.length;
   });
+
+  let previousLabelCount = 0;
+  $effect.pre(() => {
+    const count = labels.length;
+    if (count < previousLabelCount) lastLabels = {};
+    previousLabelCount = count;
+  });
+
+  /** Note where the items a change is about to move were. */
+  function remember(next: PlaneItems) {
+    next.placements.forEach((p, i) => {
+      const was = placements[i];
+      if (p !== was) lastTools = rememberMove(lastTools, was.tool_id, { p: was, grid });
+    });
+    next.channels.forEach((c, i) => {
+      if (c !== channels[i]) lastChannels = rememberMove(lastChannels, i, channels[i]);
+    });
+    next.labels.forEach((l, i) => {
+      if (l !== labels[i]) lastLabels = rememberMove(lastLabels, i, labels[i]);
+    });
+  }
+
+  function resettable(key: string): boolean {
+    const i = Number(key.slice(1));
+    const memory = key[0] === 't' ? lastTools : key[0] === 'c' ? lastChannels : lastLabels;
+    return memory[i] !== undefined;
+  }
+
+  /** Put the picked items back where they were before their last move. Groups and pins stay. */
+  function resetPicked() {
+    const only = selected.size === 1 ? [...selected][0] : '';
+    if (only[0] === 't') return resetTool(Number(only.slice(1)));
+    const next = {
+      placements: placements.map((p) => {
+        const was = selected.has(`t${p.tool_id}`) && lastTools[p.tool_id]?.p;
+        if (!was) return p;
+        lastTools = forget(lastTools, p.tool_id);
+        return { ...was, group: p.group };
+      }),
+      channels: channels.map((c, i) => {
+        // a channel pinned to a picked tool goes back with it
+        const picked = selected.has(`c${i}`) || selected.has(`t${c.pinned_to}`);
+        const was = picked && lastChannels[i];
+        if (!was) return c;
+        lastChannels = forget(lastChannels, i);
+        return { ...was, group: c.group, pinned_to: c.pinned_to };
+      }),
+      labels: labels.map((l, i) => {
+        const was = selected.has(`l${i}`) && lastLabels[i];
+        if (!was) return l;
+        lastLabels = forget(lastLabels, i);
+        return { ...was, group: l.group };
+      }),
+    };
+    const same = <T,>(a: T[], b: T[]) => a.every((x, i) => x === b[i]);
+    if (
+      same(next.placements, placements) &&
+      same(next.channels, channels) &&
+      same(next.labels, labels)
+    ) {
+      return;
+    }
+    onitems?.(next, false);
+  }
 
   // Removing a channel shifts the indices of the ones that follow it.
   $effect.pre(() => {
@@ -921,7 +990,12 @@
     if (action === 'all') selected = allKeys(board);
     else if (action === 'none') selected = new Set();
     else if (busy || selected.size < (action === 'group' ? 2 : 1)) return;
-    else if (action === 'size') onitems?.(originalSize(board, selected), false);
+    else if (action === 'reset') resetPicked();
+    else if (action === 'size') {
+      const next = originalSize(board, selected);
+      remember(next);
+      onitems?.(next, false);
+    }
     else if (action === 'remove') {
       const next = removeItems(board, selected);
       onitems?.(next, next.placements.length < placements.length);
@@ -934,7 +1008,11 @@
     const walls = [...selected].flatMap(wallsOf);
     const wall = shiftInside(bounds(walls.map((p) => transformPoint(p, centre, change))), inner);
     const kept = { ...change, dx: (change.dx ?? 0) + wall.dx, dy: (change.dy ?? 0) + wall.dy };
-    onitems?.(transformItems(board, selected, centre, kept, tools), !wall.fits);
+    const next = transformItems(board, selected, centre, kept, tools);
+    // one memory for a burst of nudges
+    const since = sinceNudge('pick');
+    if (since === null || since > 800) remember(next);
+    onitems?.(next, !wall.fits);
   }
 
   function startGesture(e: PointerEvent, kind: 'move' | 'turn' | 'size') {
@@ -951,7 +1029,7 @@
   function pressPlane(e: PointerEvent) {
     if (e.button !== 0) return;
     const el = e.target as Element;
-    const handle = el.closest('.rotate-handle, .remove-handle, .reset-handle, .size-handle');
+    const handle = el.closest('.rotate-handle, .size-handle');
     const key = handle ? null : (el.closest('[data-key]')?.getAttribute('data-key') ?? null);
     const floor = !el.closest('[data-plane-role]');
     const picked = key !== null && selected.has(key);
@@ -1078,7 +1156,10 @@
       const next = view;
       const fits = inside(gesture, change).fits;
       gesture = null;
-      if (changed && e.type !== 'pointercancel') onitems?.(next, !fits);
+      if (changed && e.type !== 'pointercancel') {
+        remember(next);
+        onitems?.(next, !fits);
+      }
     }
     alignGuides = [];
     if (marquee && !clicked) {
@@ -1107,24 +1188,6 @@
     const step = e.shiftKey ? 2 : 0.5;
     apply({ dx: dir[0] * step, dy: dir[1] * step });
     return true;
-  }
-
-  /** The handles hug the tool's own bounding box: turn above its top centre, reset and remove
-   *  on its right edge. A tall outline's circumradius sits far outside it, so the handles
-   *  would drift onto a neighbouring tool. */
-  function anchors(pts: Point[]): { c: Point; rot: Point; reset: Point; rem: Point } {
-    const c = outlineCentre(pts);
-    if (pts.length === 0) return { c, rot: c, reset: c, rem: c };
-    const minY = Math.min(...pts.map((q) => q.y));
-    const maxY = Math.max(...pts.map((q) => q.y));
-    const maxX = Math.max(...pts.map((q) => q.x));
-    const h = maxY - minY;
-    return {
-      c,
-      rot: { x: c.x, y: minY },
-      reset: { x: maxX + 5, y: minY + h * 0.5 },
-      rem: { x: maxX + 5, y: minY + h * 0.75 },
-    };
   }
 </script>
 
@@ -1203,8 +1266,6 @@
             data-key={`t${it.p.tool_id}`}
             class={`pocket${selected.has(`t${it.p.tool_id}`) ? ' selected' : ''}${
               dragging?.toolId === it.p.tool_id ? ' dragging' : ''
-            }${
-              doomed && 'toolId' in doomed && doomed.toolId === it.p.tool_id ? ' doomed' : ''
             }`}
             role="button"
             tabindex="0"
@@ -1251,47 +1312,6 @@
             {Math.round(it.p.rotation_deg)}°
           </text>
         {/if}
-        {#if selected.has(`t${it.p.tool_id}`) && lastTools[it.p.tool_id]}
-          <!-- the reset handle: back to where the tool was before its last move -->
-          <g
-            transform={`translate(${it.reset.x} ${it.reset.y}) scale(${1 / zoom.scale})`}
-            class="reset-handle"
-            role="button"
-            tabindex="0"
-            aria-label="Reset the placed tool to where it was before the last move"
-            data-plane-role="reset"
-            data-testid={`reset-${it.p.tool_id}`}
-            onpointerdown={(e) => {
-              e.preventDefault();
-              if (!busy && e.button === 0) resetTool(it.p.tool_id);
-            }}
-          >
-            <circle r="2.8" class="reset-bg" />
-            <title>Move back to where it was</title>
-            <path d="M 1.4 1.5 V 0.6 A 1.2 1.2 0 0 0 0.2 -0.6 H -1.6 M -0.4 -1.8 L -1.6 -0.6 L -0.4 0.6" class="reset-arrow" />
-          </g>
-        {/if}
-        {#if selected.has(`t${it.p.tool_id}`)}
-        <!-- the remove handle, on the right edge -->
-        <g
-          transform={`translate(${it.rem.x} ${it.rem.y}) scale(${1 / zoom.scale})`}
-          class="remove-handle"
-          role="button"
-          tabindex="0"
-          aria-label="Remove the placed tool"
-          data-plane-role="remove"
-          data-testid={`remove-${it.p.tool_id}`}
-          onpointerenter={() => (doomed = { toolId: it.p.tool_id })}
-          onpointerleave={() => (doomed = null)}
-          onpointerdown={(e) => {
-            e.preventDefault();
-            if (!busy && e.button === 0) onremove?.(it.p.tool_id);
-          }}
-        >
-          <circle r="2.8" class="rem-bg" />
-          <path d="M -1.2 -1.2 L 1.2 1.2 M 1.2 -1.2 L -1.2 1.2" class="rem-x" />
-        </g>
-        {/if}
       </g>
     {/each}
 
@@ -1304,7 +1324,6 @@
             'channel-rect': true,
             selected: onBin && selected.has(`c${target.index}`),
             dragging: dragChannel !== null && holeKey(dragChannel.target) === key,
-            doomed: doomed !== null && 'hole' in doomed && doomed.hole === key,
           }}
           role="button"
           tabindex={ring.length >= 3 ? 0 : -1}
@@ -1313,6 +1332,7 @@
           data-plane-role="channel"
           data-key={onBin ? `c${target.index}` : undefined}
           data-testid={onBin ? undefined : 'hole-' + key}
+          data-hole={onBin ? undefined : key}
           onpointerdown={(e) => startHoleDrag(e, target, ch)}
           onpointermove={moveHoleDrag}
           onpointerup={endHoleDrag}
@@ -1348,46 +1368,6 @@
         >
           <circle r="2.8" class="rot-bg" />
           <path d="M -0.9 1.9 A 2.1 2.1 0 1 1 1.9 -0.9" class="rot-arrow" />
-        </g>
-      {/if}
-      {#if picked}
-      <g
-        transform={`translate(${ch.x + half.x + 5} ${ch.y + 9}) scale(${1 / zoom.scale})`}
-        class="remove-handle"
-        role="button"
-        tabindex="0"
-        aria-label="Remove the finger hole"
-        data-plane-role="remove"
-        data-testid={`${onBin ? 'channel' : 'hole'}-remove-${key}`}
-        onpointerenter={() => (doomed = { hole: key })}
-        onpointerleave={() => (doomed = null)}
-        onpointerdown={(e) => {
-          e.preventDefault();
-          if (!busy && e.button === 0) changeHole(target);
-        }}
-      >
-        <circle r="2.8" class="rem-bg" />
-        <path d="M -1.2 -1.2 L 1.2 1.2 M 1.2 -1.2 L -1.2 1.2" class="rem-x" />
-      </g>
-      {/if}
-      {#if picked && onBin && lastChannels[target.index]}
-        <!-- the reset handle: back to where the channel was before its last move -->
-        <g
-          transform={`translate(${ch.x + half.x + 5} ${ch.y}) scale(${1 / zoom.scale})`}
-          class="reset-handle"
-          role="button"
-          tabindex="0"
-          aria-label="Reset the finger hole to where it was before the last move"
-          data-plane-role="reset"
-          data-testid={`channel-reset-${key}`}
-          onpointerdown={(e) => {
-            e.preventDefault();
-            if (!busy && e.button === 0) resetChannel(target.index);
-          }}
-        >
-          <circle r="2.8" class="reset-bg" />
-          <title>Move back to where it was</title>
-          <path d="M 1.4 1.5 V 0.6 A 1.2 1.2 0 0 0 0.2 -0.6 H -1.6 M -0.4 -1.8 L -1.6 -0.6 L -0.4 0.6" class="reset-arrow" />
         </g>
       {/if}
     {/each}
@@ -1629,12 +1609,6 @@
   }
   /* The element a hovered remove handle would take off the board: the same danger colour the
      handle turns, so the press's target is unmistakable. */
-  .pocket.doomed,
-  .channel-rect.doomed {
-    fill: rgba(255, 138, 128, 0.24);
-    stroke: var(--danger);
-    stroke-dasharray: none;
-  }
   .pocket.selected,
   .channel-rect.selected {
     stroke: var(--accent);
@@ -1660,9 +1634,7 @@
   .pocket:focus,
   .channel-rect:focus,
   .rotate-handle:focus,
-  .size-handle:focus,
-  .reset-handle:focus,
-  .remove-handle:focus {
+  .size-handle:focus {
     outline: none;
   }
   .pocket:focus-visible {
@@ -1671,9 +1643,7 @@
   .channel-rect:focus-visible {
     stroke: rgb(245, 158, 11);
   }
-  .rotate-handle:focus-visible .rot-bg,
-  .reset-handle:focus-visible .reset-bg,
-  .remove-handle:focus-visible .rem-bg {
+  .rotate-handle:focus-visible .rot-bg {
     stroke-width: 2.5;
   }
   .rot-readout {
@@ -1700,43 +1670,5 @@
   }
   .rotate-handle:hover .rot-bg {
     fill: var(--accent);
-  }
-  .rem-bg {
-    fill: var(--panel);
-    stroke: var(--danger);
-    stroke-width: 1.5;
-    vector-effect: non-scaling-stroke;
-  }
-  .rem-x {
-    fill: none;
-    stroke: var(--danger);
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    vector-effect: non-scaling-stroke;
-  }
-  .remove-handle:hover .rem-bg {
-    fill: var(--danger);
-  }
-  .remove-handle:hover .rem-x {
-    stroke: var(--panel);
-  }
-  .reset-bg {
-    fill: var(--panel);
-    stroke: var(--muted);
-    stroke-width: 1.5;
-    vector-effect: non-scaling-stroke;
-  }
-  .reset-arrow {
-    fill: none;
-    stroke: var(--muted);
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    vector-effect: non-scaling-stroke;
-  }
-  .reset-handle:hover .reset-bg {
-    fill: var(--muted);
-  }
-  .reset-handle:hover .reset-arrow {
-    stroke: var(--panel);
   }
 </style>

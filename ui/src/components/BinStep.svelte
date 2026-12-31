@@ -27,7 +27,6 @@
     flushBinWrites,
     isToolInBin,
     queueBinWrite,
-    removeToolFromBoard,
     seedNewBinPlacements,
     type BinStart,
     withCount,
@@ -189,7 +188,9 @@
       { label: 'Group', keys: 'Ctrl G', off: s.count < 2, run: act('group') },
       { label: 'Ungroup', keys: 'Ctrl Shift G', off: !s.grouped, run: act('ungroup') },
       { label: 'Original size', off: !s.resized, run: act('size') },
-      { label: 'Remove', off: s.count === 0, run: act('remove') },
+      { label: 'Reset position', keys: 'R', off: !s.moved, run: act('reset') },
+      { label: 'Remove', keys: 'Del', off: s.count === 0, run: act('remove') },
+      ...(s.dropHole ? [{ label: 'Remove finger hole', run: s.dropHole }] : []),
       { label: 'Select all', keys: 'Ctrl A', line: true, run: act('all') },
       { label: 'Add label here', run: () => addLabel(at) },
       { label: 'Recenter', run: () => void fit() },
@@ -822,7 +823,7 @@
     return () => window.removeEventListener('keydown', onkey);
   });
 
-  // The plane's keys: V (select), C (finger hole), G (snap) and ? (the key list). A text field
+  // The plane's keys: V (select), C (finger hole), G (snap), R, Del and ? (the key list). A text field
   // keeps its letters; Ctrl+Z and friends are the board history's.
   $effect(() => {
     const onkey = (event: KeyboardEvent) => {
@@ -845,7 +846,7 @@
         pillHelp = !pillHelp;
       } else if (hit === 'selectAll') {
         plane?.select('all');
-      } else if (hit === 'group' || hit === 'ungroup') {
+      } else if (hit === 'group' || hit === 'ungroup' || hit === 'reset' || hit === 'remove') {
         plane?.select(hit);
       }
       // 'select' is the plane's only mode: V keeps it.
@@ -1082,28 +1083,6 @@
     for (const id of ids) next = withCount(next, id, 1, toolMap, grid, insetMm);
     switchActiveTool(ids[ids.length - 1]);
     await setItems({ placements: next, channels, labels }, true);
-  }
-
-  /** Remove a tool (shared by checkbox untick and the 2D plane); removing the last discards. */
-  async function removePlaced(toolId: number) {
-    if (!loaded || generating) return;
-    const change = removeToolFromBoard(placements, toolId, tool?.id ?? null);
-    if (change.kind === 'noop') return;
-    clearRebuildTimers();
-    switchActiveTool(change.activeId);
-    // a channel pinned to the tool that leaves is freed, not deleted
-    channels = channels.map((c) => (c.pinned_to === toolId ? { ...c, pinned_to: null } : c));
-    if (change.kind === 'discard') {
-      if (boardHistory !== null) {
-        boardHistory = recordDiscard(boardHistory);
-      }
-      await discardBoard(change.activeId);
-      return;
-    }
-    ctx.dirty = true;
-    placements = change.placements;
-    syncEntry(ctx, change.activeId);
-    await request('fit');
   }
 
   /** Empty the board and delete its stored row by id (also what a redo of a discard does). */
@@ -1907,7 +1886,6 @@
                   onitems={(next, refit) => void setItems(next, refit)}
                   onplace={place}
                   onnudge={nudge}
-                  onremove={removePlaced}
                   onchannel={moveChannel}
                   onaddmenu={openAddMenu}
                   holes={holeMap}

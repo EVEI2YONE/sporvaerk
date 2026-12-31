@@ -7,6 +7,8 @@ export type BinShortcutId =
   | 'selectAll'
   | 'group'
   | 'ungroup'
+  | 'reset'
+  | 'remove'
   | 'channel'
   | 'snap'
   | 'shortcuts';
@@ -43,6 +45,18 @@ export const BIN_SHORTCUTS: BinShortcutRow[] = [
     chords: [['Ctrl', 'Shift', 'G']],
     label: 'Ungroup',
     description: 'Split the picked groups',
+  },
+  {
+    id: 'reset',
+    chords: [['R']],
+    label: 'Reset position',
+    description: 'Put the picked items back where they were before their last move',
+  },
+  {
+    id: 'remove',
+    chords: [['Delete']],
+    label: 'Remove',
+    description: 'Take the picked items off the bin (Backspace too)',
   },
   {
     id: 'channel',
@@ -82,6 +96,8 @@ export function matchBinShortcut(e: BinKeyEvent): BinShortcutId | null {
     return null;
   }
   if (e.key === '?') return 'shortcuts';
+  if (k === 'delete' || k === 'backspace') return 'remove';
+  if (k === 'r') return 'reset';
   if (k === 'v') return 'select';
   if (k === 'c') return 'channel';
   if (k === 'g') return 'snap';
