@@ -145,37 +145,30 @@ function across(uv: { u: number; v: number }[], a: number, b: number): [number, 
 const SLICES = Array.from({ length: SIDE_STATIONS }, (_, k) => k);
 const tenth = (v: number) => Math.round(v * 10) / 10;
 
-/** Even out the noise of a traced edge without ever asking for a shallower floor: take the
- *  deepest (or least raised) of each value and its neighbours, then average those. */
-function even(values: number[], pick: (...n: number[]) => number) {
-  const near = (v: number[], i: number) => v.slice(Math.max(0, i - 1), i + 2);
-  const first = values.map((_, i) => pick(...near(values, i)));
-  return first.map((_, i) => near(first, i).reduce((a, b) => a + b) / near(first, i).length);
-}
+/** Take the noise out of a traced edge without flattening a waist or a base: each value becomes
+ *  the middle one of it and its two neighbours. */
+const even = (values: number[]) =>
+  values.map((v, i) => (i > 0 && i < values.length - 1 ? [values[i - 1], v, values[i + 1]].sort((a, b) => a - b)[1] : v));
 
-/** A side outline in slices from its top: the tool's thickness in each, and how far its back
- *  face is off the ground the tool rests on, front face up. */
+/** A side outline seen from its top: across it at `f` of the way down (over `half` either
+ *  side), front face up, and where its own points are. */
 function fromSide(s: ToolShots, view: string, ring: Point[]) {
   const top = s.tops?.[view] ?? defaultTop(ring);
   const along = lengthways(ring, top);
   const front = EDGES[(top + frontOffset(s, view)) % 4];
   const sign = along.deg === 90 ? front.x : front.y;
   const uv = along.uv.map((p) => ({ u: p.u, v: p.v * sign }));
-  const slice = along.span / SIDE_STATIONS;
-  const spans = SLICES.map((k) => {
-    const i = along.back ? SIDE_STATIONS - 1 - k : k;
-    return across(uv, along.lo + i * slice, along.lo + (i + 1) * slice);
-  });
-  const ground = Math.min(...spans.map(([lo]) => lo));
+  const turn = (f: number) => (along.back ? 1 - f : f);
   return {
-    thickness: even(spans.map(([lo, hi]) => hi - lo), Math.max),
-    under: even(spans.map(([lo]) => lo - ground), Math.min),
+    across: (f: number, half: number) =>
+      across(uv, along.lo + (turn(f) - half) * along.span, along.lo + (turn(f) + half) * along.span),
+    points: uv.map((p) => turn((p.u - along.lo) / along.span)),
     length: along.span,
   };
 }
 
-/** An end outline in strips from the front photo's left: how far the back face rises in each,
- *  as a part of the tool's width, and the tool's height. */
+/** An end outline from the front photo's left: how far the back face rises at `f` of the width
+ *  (over `half` either side) as a part of it, where its own points are, and the tool's height. */
 function fromEnd(s: ToolShots, view: string, ring: Point[]) {
   const front = s.tops?.[view] ?? (view === 'top' ? 2 : 0);
   const f = EDGES[front];
@@ -184,15 +177,19 @@ function fromEnd(s: ToolShots, view: string, ring: Point[]) {
   const lo = Math.min(...uv.map((p) => p.u));
   const width = Math.max(...uv.map((p) => p.u)) - lo;
   const low = Math.min(...uv.map((p) => p.v));
-  const strip = width / SIDE_STATIONS;
   return {
-    rise: even(
-      SLICES.map((k) => Math.min(1, Math.max(0, (across(uv, lo + k * strip, lo + (k + 1) * strip)[0] - low) / width))),
-      Math.min,
-    ),
+    rise: (at: number, half: number) =>
+      Math.min(1, Math.max(0, (across(uv, lo + (at - half) * width, lo + (at + half) * width)[0] - low) / width)),
+    points: uv.map((p) => (p.u - lo) / width),
     height: Math.max(...uv.map((p) => p.v)) - low,
   };
 }
+
+/** Where the views' own traced points are, kept off the very tips, which have no width. */
+const ownPoints = (views: { points: number[] }[]) =>
+  [...new Set(views.flatMap((v) => v.points).map((f) => Math.round(Math.min(0.99, Math.max(0.01, f)) * 1000) / 1000))].sort(
+    (a, b) => a - b,
+  );
 
 /** A traced photo's outline; an end photo's is turned back to lie as the photo does. */
 function ringOf(s: ToolShots, view: string): Point[] | null {
@@ -205,10 +202,86 @@ function ringOf(s: ToolShots, view: string): Point[] | null {
   return outline.points.map(({ x, y }) => ({ x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) }));
 }
 
+/** The pocket's strips run along the profile axis turned a quarter; the ends' run left to right. */
+function crossFlipped(frontTop: number, deg: number): boolean {
+  const top = EDGES[frontTop];
+  return deg === 90 ? -top.y > 0 : top.x < 0;
+}
+
+/** A side or end photo placed behind a cross section graph. `place` takes the graph's length in mm
+ *  along the line, its height and how far up the photo's ground sits, to the SVG transform from
+ *  photo mm to graph mm (y down). */
+export interface Backdrop {
+  id: number;
+  width: number;
+  height: number;
+  place: (length: number, tall: number, base: number) => string;
+}
+
+/** The photos that show the two lines' views, and the axis they were read along. */
+export function backdrops(s: ToolShots, outline: Point[]): { deg: number; length?: Backdrop; width?: Backdrop } {
+  const frontTop = s.tops?.front ?? defaultTop(outline);
+  const to = lengthways(outline, frontTop);
+  const shown = (views: string[]) => {
+    const view = views.find((v) => ringOf(s, v));
+    if (!view) return null;
+    const trace = s.traces![view];
+    const o = trace.traced.outlines[largestOutline(trace.traced.outlines)!];
+    return { view, ring: ringOf(s, view)!, o, photo: { id: trace.id, width: trace.traced.photo_mm[0], height: trace.traced.photo_mm[1] } };
+  };
+  const side = shown(['right', 'left']);
+  const end = shown(['top', 'bottom']);
+  const matrix = (...m: number[]) => `matrix(${m.join(' ')})`;
+  return {
+    deg: to.deg,
+    length: side
+      ? {
+          ...side.photo,
+          place(length, tall, base) {
+            const { view, ring, o } = side;
+            const top = s.tops?.[view] ?? defaultTop(ring);
+            const along = lengthways(ring, top);
+            const front = EDGES[(top + frontOffset(s, view)) % 4];
+            const sign = along.deg === 90 ? front.x : front.y;
+            const ground = Math.min(...along.uv.map((p) => p.v * sign));
+            const k = length / along.span;
+            // the side and the front may have their tops at opposite ends of the line
+            const [dir, from] = along.back !== to.back ? [-k, length + k * along.lo] : [k, -k * along.lo];
+            const y = tall - base + ground;
+            const map = along.deg === 90 ? matrix(0, -sign, dir, 0, from, y) : matrix(dir, 0, 0, -sign, from, y);
+            return `${map} translate(${-o.origin_mm[0]} ${-o.origin_mm[1]}) rotate(${o.aligned_deg ?? 0})`;
+          },
+        }
+      : undefined,
+    width: end
+      ? {
+          ...end.photo,
+          place(length, tall, base) {
+            const { view, ring, o } = end;
+            const front = s.tops?.[view] ?? (view === 'top' ? 2 : 0);
+            const f = EDGES[front];
+            const r = EDGES[(front + (view === 'top' ? 3 : 1)) % 4];
+            const us = ring.map((p) => p.x * r.x + p.y * r.y);
+            const lo = Math.min(...us);
+            const k = length / (Math.max(...us) - lo);
+            const low = Math.min(...ring.map((p) => p.x * f.x + p.y * f.y));
+            const flip = crossFlipped(frontTop, to.deg);
+            const [dir, from] = flip ? [-k, length + k * lo] : [k, -k * lo];
+            // an end's ring is turned back by the trace's straightening, so its photo is not turned
+            const a = (-(o.aligned_deg ?? 0) * Math.PI) / 180;
+            const [ox, oy] = o.origin_mm;
+            const map = matrix(dir * r.x, -k * f.x, dir * r.y, -k * f.y, from, tall - base + k * low);
+            return `${map} translate(${-(ox * Math.cos(a) - oy * Math.sin(a))} ${-(ox * Math.sin(a) + oy * Math.cos(a))})`;
+          },
+        }
+      : undefined,
+  };
+}
+
 /** What the traced photos say about the pocket under `outline`, the front's, matched from top
  *  to top by fraction of length. Null when no side or end photo is traced. Where two views
  *  disagree the deeper answer is taken, so the tool still goes in. */
-export function depthFrom(s: ToolShots, outline: Point[]) {
+export function depthFrom(s: ToolShots, outline: Point[], exact = false) {
   const sides = ['left', 'right'].flatMap((view) => {
     const ring = ringOf(s, view);
     return ring ? [fromSide(s, view, ring)] : [];
@@ -218,27 +291,40 @@ export function depthFrom(s: ToolShots, outline: Point[]) {
     return ring ? [fromEnd(s, view, ring)] : [];
   });
   if (!sides.length && !ends.length) return null;
+  // as traced: read at the photos' own points; else in even slices with the noise evened out
+  const middles = SLICES.map((k) => (k + 0.5) / SIDE_STATIONS);
+  const half = exact ? 0 : 0.5 / SIDE_STATIONS;
+  const at = exact && sides.length ? ownPoints(sides) : middles;
+  const read = sides.map((v) => {
+    const spans = at.map((f) => v.across(f, half));
+    const ground = Math.min(...spans.map(([lo]) => lo));
+    const thickness = spans.map(([lo, hi]) => hi - lo);
+    const under = spans.map(([lo]) => lo - ground);
+    return exact ? { thickness, under } : { thickness: even(thickness), under: even(under) };
+  });
   const frontTop = s.tops?.front ?? defaultTop(outline);
   const to = lengthways(outline, frontTop);
-  const slices = SLICES.map((k) => {
-    const f = (k + 0.5) / SIDE_STATIONS;
-    return {
+  const slices = at
+    .map((f, k) => ({
       u: to.lo + (to.back ? 1 - f : f) * to.span,
       // an end photo alone still says how thick the tool is at most
-      thickness_mm: tenth(Math.max(...(sides.length ? sides.map((v) => v.thickness[k]) : ends.map((e) => e.height)))),
-      under: sides.length ? tenth(Math.min(...sides.map((v) => v.under[k]))) : 0,
-    };
-  })
+      thickness_mm: tenth(Math.max(...(read.length ? read.map((v) => v.thickness[k]) : ends.map((e) => e.height)))),
+      under: read.length ? tenth(Math.min(...read.map((v) => v.under[k]))) : 0,
+    }))
     .filter((v) => v.thickness_mm > 0)
     .sort((a, b) => a.u - b.u);
   // the pocket's strips run along the profile axis turned a quarter; the ends' run left to right
-  const top = EDGES[frontTop];
-  const flipped = to.deg === 90 ? -top.y > 0 : top.x < 0;
-  const cross = ends.length ? SLICES.map((k) => Math.round(Math.min(...ends.map((e) => e.rise[k])) * 1000) / 1000) : [];
+  const flipped = crossFlipped(frontTop, to.deg);
+  const crossAt = !ends.length ? [] : exact ? ownPoints(ends) : middles;
+  const rises = ends.map((e) => crossAt.map((f) => e.rise(f, half)));
+  const settled = exact ? rises : rises.map(even);
+  const cross = crossAt.map((_, k) => Math.round(Math.min(...settled.map((r) => r[k])) * 1000) / 1000);
   return {
     stations: slices.map(({ u, thickness_mm }): Station => ({ u, thickness_mm })),
     under: slices.map((v) => v.under),
     cross: flipped ? cross.reverse() : cross,
+    /** Where across the width each of `cross` was read. */
+    crossAt: flipped ? crossAt.map((f) => 1 - f).reverse() : crossAt,
     axisDeg: to.deg,
     sides: sides.length,
     sideLength: sides.length ? Math.max(...sides.map((v) => v.length)) : null,

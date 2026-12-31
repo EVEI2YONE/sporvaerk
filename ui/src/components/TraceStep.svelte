@@ -78,6 +78,7 @@
   import { fromPhotos } from '../lib/section';
   import StatusMark from './StatusMark.svelte';
   import {
+    backdrops,
     defaultTop,
     flippedAcross,
     flippedDown,
@@ -786,6 +787,7 @@
   const shownPath = $derived(ringPath(shownPoints, editOrigin));
   /** The front ring as it stands, whichever side is on screen. */
   const frontPoints = $derived(viewing === 'front' ? shownPoints : (frontOutline?.points ?? []));
+  const sectionGuess = $derived(sectionOpen ? fromPhotos(shots, frontPoints) : { deg: 90, length: [], width: [] });
   /** The names on the viewed photo's edges: the tool's Top on a face; on an end photo, the four
    *  faces as they lie around it. Each sits `0..3` edges clockwise of the first. */
   const endOn = $derived(viewing === 'top' || viewing === 'bottom');
@@ -1953,9 +1955,12 @@
               <div class="sec-body">
                 <SectionEditor
                   outline={frontPoints}
-                  guess={fromPhotos(shots, frontPoints)}
+                  guess={sectionGuess}
+                  smooth={sectionGuess}
+                  traced={Object.keys(shots.traces ?? {}).length ? fromPhotos(shots, frontPoints, true) : undefined}
+                  photos={backdrops(shots, frontPoints)}
                   value={shots.section ?? null}
-                  onchange={(next) => onshots((s) => ({ ...s, section: next ?? undefined }))}
+                  onchange={(next) => onshots((s) => ({ ...s, section: next === sectionGuess ? undefined : (next ?? undefined) }))}
                   photo={correctedUrl
                     ? {
                         url: correctedUrl,

@@ -39,6 +39,7 @@
   import { outlineBox } from './lib/outline';
   import { latestVersions, nextToolName, versionsOf } from './lib/home';
   import { depthFrom, type ToolShots } from './lib/sideProfile';
+  import { fromPhotos } from './lib/section';
   import HomeStep from './components/HomeStep.svelte';
   import ToolStep from './components/ToolStep.svelte';
   import TraceStep from './components/TraceStep.svelte';
@@ -457,7 +458,8 @@
       const p = depthFrom(shots, outline);
       const own = shots.section;
       if (p || own) {
-        const shape = { under: p?.under ?? [], cross: p?.cross ?? [], length: own?.length, width: own?.width };
+        const traced = p ? fromPhotos(shots, outline, true) : undefined;
+        const shape = { under: p?.under ?? [], cross: p?.cross ?? [], length: own?.length, width: own?.width, traced };
         const axis = own?.deg ?? p!.axisDeg;
         const step = tool.profile_step_mm ?? 0.1;
         upsert((await setThicknessProfile(tool.id, p?.stations ?? [], step, axis, shape)).tool);

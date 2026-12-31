@@ -32,10 +32,14 @@
   let note = $state('');
   const stored = $derived(fromTool(tool));
   const tuned = $derived(!!tool.profile_shape?.length?.length);
+  const smooth = $derived(
+    fromTool({ ...tool, profile_shape: tool.profile_shape && { ...tool.profile_shape, length: [], width: [] } }),
+  );
 
   /** Keep the sections on the tool; with none, drop back to what the photos said. */
   async function saveSections(own: Section | null) {
-    const shape = { under: tool.profile_shape?.under ?? [], cross: tool.profile_shape?.cross ?? [] };
+    const { under = [], cross = [], traced } = tool.profile_shape ?? {};
+    const shape = { under, cross, traced };
     try {
       const res = await setThicknessProfile(
         tool.id,
@@ -96,9 +100,16 @@
   <details class="section" data-testid="tool-section" bind:open={sectionOpen}>
     <summary>Cross section (+)</summary>
     {#if sectionOpen}
-      <SectionEditor outline={tool.outline} guess={stored} value={draft} onchange={(next) => ((draft = next), (note = ''))} />
+      <SectionEditor
+        outline={tool.outline}
+        guess={stored}
+        {smooth}
+        traced={tool.profile_shape?.traced ?? undefined}
+        value={draft}
+        onchange={(next) => ((draft = next), (note = ''))}
+      />
       <div class="section-save">
-        <button type="button" class="primary" disabled={!draft} onclick={() => saveSections(draft)} data-testid="tool-section-save">
+        <button type="button" class="primary" disabled={!draft} onclick={() => saveSections(draft === smooth ? null : draft)} data-testid="tool-section-save">
           Save cross section
         </button>
         {#if tuned}

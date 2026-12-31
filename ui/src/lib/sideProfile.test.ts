@@ -37,7 +37,7 @@ describe('depthFrom', () => {
     expect(p.axisDeg).toBe(90);
     expect([p.sideLength, p.toolLength]).toEqual([80, 100]);
     expect(p.stations).toHaveLength(32);
-    expect(p.stations[0]).toEqual({ u: 1.5625, thickness_mm: 4.3 });
+    expect(p.stations[0]).toEqual({ u: 1.5625, thickness_mm: 4.1 });
     expect(p.stations[31]).toEqual({ u: 98.4375, thickness_mm: 8 });
   });
 
@@ -45,7 +45,7 @@ describe('depthFrom', () => {
     // the side's top said to be its right end, then the front's said to be its bottom end
     expect(read({ tops: { left: 1 } }).stations[0]).toEqual({ u: 1.5625, thickness_mm: 8 });
     expect(read({ tops: { front: 2 } }).stations[0]).toEqual({ u: 1.5625, thickness_mm: 8 });
-    expect(read({ tops: { left: 1, front: 2 } }).stations[0]).toEqual({ u: 1.5625, thickness_mm: 4.3 });
+    expect(read({ tops: { left: 1, front: 2 } }).stations[0]).toEqual({ u: 1.5625, thickness_mm: 4.1 });
   });
 
   it('follows the underside of the face marked as not the front', () => {

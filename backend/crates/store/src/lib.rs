@@ -76,6 +76,17 @@ pub struct ProfileShape {
     pub length: Vec<Knot>,
     #[serde(default)]
     pub width: Vec<Knot>,
+    /// The photos' own traced points as sections, kept so they can be chosen later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub traced: Option<Sections>,
+}
+
+/// Cross sections as the client draws them: along the line at `deg`, and across it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sections {
+    pub deg: f64,
+    pub length: Vec<Knot>,
+    pub width: Vec<Knot>,
 }
 
 /// One stored thickness station, in millimetres along the profile axis.

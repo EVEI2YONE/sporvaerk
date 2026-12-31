@@ -1,23 +1,33 @@
 <script lang="ts">
-  import type { Point } from '../lib/api';
+  import { correctedPreviewUrl, type Point } from '../lib/api';
   import { bounds } from '../lib/selection';
-  import { curve, frame, placeAcross, reread, type Knot, type Mark, type Section } from '../lib/section';
+  import { curve, frame, isStraight, placeAcross, reread, type Mark, type Section } from '../lib/section';
+  import type { backdrops } from '../lib/sideProfile';
+  import SectionGraph from './SectionGraph.svelte';
 
   /** A crosshair on the tool's outline and the floor's cross section along each of its lines,
-   *  as points to drag. `guess` is what the photos give; `value` is the user's own, when tuned. */
+   *  as points to drag. `guess` is what shows until `value`, the user's own. `smooth` and
+   *  `traced` are what the photos give, evened out or through their own points. */
   let {
     outline,
     guess,
     value,
     onchange,
+    smooth,
+    traced = undefined,
     photo = undefined,
+    photos = undefined,
   }: {
     outline: Point[];
     guess: Section;
     value: Section | null;
     onchange: (next: Section | null) => void;
+    smooth: Section;
+    traced?: Section;
     /** The traced photo behind the outline, placed in the outline's frame. */
     photo?: { url: string; width: number; height: number; transform: string };
+    /** The side and end photos to show behind the two graphs. */
+    photos?: ReturnType<typeof backdrops>;
   } = $props();
 
   type Key = 'length' | 'width';
@@ -46,8 +56,8 @@
   const knob = $derived(pad / 3);
   const handle = $derived(lines.point(-knob / (Math.hypot(ends.B.x - ends.A.x, ends.B.y - ends.A.y) || 1) / 0.5, here.v));
 
-  /** Each graph: its points, what the other line adds under one of them and the mm one unit of
-   *  rise stands for. */
+  /** Each graph: its points, what the other line adds under one of them, the mm one unit of rise
+   *  stands for and the line's length. */
   const graphs = $derived.by(() => {
     const beside = (t: number) => {
       const at = placeAcross(lines, t, here.v);
@@ -55,26 +65,26 @@
     };
     const wide = cross[1] - cross[0];
     const under = curve(model.length, f);
+    const long = Math.hypot(ends.B.x - ends.A.x, ends.B.y - ends.A.y);
     return [
-      { key: 'length' as Key, title: 'A to B', knots: model.length, off: beside, mm: 1 },
-      { key: 'width' as Key, title: 'C to D', knots: model.width, off: () => under, mm: wide },
+      { key: 'length' as Key, title: 'A to B', knots: model.length, off: beside, unit: 1, cap: 500, length: long },
+      { key: 'width' as Key, title: 'C to D', knots: model.width, off: () => under, unit: wide, cap: 1, length: wide },
     ];
   });
-  type Graph = (typeof graphs)[number];
-  const SAMPLES = Array.from({ length: 101 }, (_, i) => i / 100);
-  const level = (g: Graph, t: number) => g.off(t) + curve(g.knots, t) * g.mm;
+  /** The photos show the lines as they were read; turned, they no longer line up. */
+  const behind = (key: Key) => {
+    const shot = photos && Math.abs((model.deg - photos.deg) % 360) < 0.5 ? photos[key] : undefined;
+    return shot && { ...shot, url: correctedPreviewUrl(shot.id, 0) };
+  };
+  let fade = $state(35);
 
-  /** The graphs' height in mm; kept still while a point is dragged. */
-  let held = $state<number | null>(null);
-  const top = $derived(
-    held ?? Math.max(20, Math.ceil(Math.max(...graphs.flatMap((g) => SAMPLES.map((t) => level(g, t)))) / 8) * 10),
-  );
-  const X = (t: number) => 8 + t * 284;
-  const Y = (mm: number) => 92 - (mm / top) * 84;
-  const path = (g: Graph) => SAMPLES.map((t, i) => `${i ? 'L' : 'M'} ${X(t)} ${Y(level(g, t))}`).join(' ');
+  const exact = $derived(isStraight(model));
+  function choose(next: Section) {
+    turned = null;
+    onchange(next);
+  }
 
-  let picked = $state<{ key: Key; i: number } | null>(null);
-  let dragging = $state<'centre' | 'turn' | 'knot' | null>(null);
+  let dragging = $state<'centre' | 'turn' | null>(null);
   let turnFrom: Section | null = null;
 
   function svgPoint(e: MouseEvent): Point {
@@ -85,17 +95,15 @@
     return { x: p.x, y: p.y };
   }
 
-  function grab(e: PointerEvent, what: 'centre' | 'turn' | 'knot') {
+  function grab(e: PointerEvent, what: 'centre' | 'turn') {
     e.preventDefault();
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     dragging = what;
     turnFrom = value;
-    held = top;
   }
 
   function release() {
     dragging = null;
-    held = null;
   }
 
   function dragMark(e: PointerEvent) {
@@ -111,48 +119,34 @@
     }
   }
 
-  function setKnots(key: Key, knots: Knot[]) {
-    onchange({ ...model, [key]: knots });
-  }
-
-  /** Put point `i` at `at` along and `mm` high, between its neighbours; the ends stay ends. */
-  function moveKnot(g: Graph, i: number, at: number, mm: number) {
-    const last = g.knots.length - 1;
-    const x = i === 0 ? 0 : i === last ? 1 : Math.min(g.knots[i + 1].at, Math.max(g.knots[i - 1].at, at));
-    const rise = Math.max(0, (mm - g.off(x)) / g.mm);
-    setKnots(g.key, g.knots.map((k, j) => (j === i ? { ...k, at: x, rise: g.key === 'width' ? Math.min(1, rise) : rise } : k)));
-  }
-
-  function dragKnot(e: PointerEvent, g: Graph) {
-    if (dragging !== 'knot' || picked?.key !== g.key) return;
-    const p = svgPoint(e);
-    moveKnot(g, picked.i, (p.x - 8) / 284, ((92 - p.y) / 84) * top);
-  }
-
-  function addKnot(g: Graph, at: number) {
-    const i = g.knots.findIndex((k) => k.at > at);
-    if (i <= 0) return;
-    const knot = { at, rise: curve(g.knots, at) };
-    setKnots(g.key, [...g.knots.slice(0, i), knot, ...g.knots.slice(i)]);
-    picked = { key: g.key, i };
-  }
-
-  /** The middle of the widest gap between points. */
-  function gap(knots: Knot[]): number {
-    const gaps = knots.slice(1).map((k, i) => [k.at - knots[i].at, (k.at + knots[i].at) / 2]);
-    return gaps.sort((a, b) => b[0] - a[0])[0][1];
-  }
-
-  function nudge(e: KeyboardEvent, g: Graph, i: number) {
-    const [dx, dy] = { ArrowLeft: [-0.01, 0], ArrowRight: [0.01, 0], ArrowUp: [0, 0.5], ArrowDown: [0, -0.5] }[e.key] ?? [0, 0];
-    if (!dx && !dy) return;
-    e.preventDefault();
-    const k = g.knots[i];
-    moveKnot(g, i, k.at + dx, g.off(k.at) + k.rise * g.mm + dy);
-  }
 </script>
 
 <div class="section" data-testid="section-editor">
+  <div class="row" role="group" aria-label="Floor profile">
+    <span>Profile</span>
+    <button type="button" class={['ghost', { on: !exact }]} aria-pressed={!exact} onclick={() => choose(smooth)} data-testid="section-smooth">
+      Smoothed
+    </button>
+    <button
+      type="button"
+      class={['ghost', { on: exact }]}
+      aria-pressed={exact}
+      disabled={!traced}
+      onclick={() => traced && choose(traced)}
+      data-testid="section-exact"
+    >
+      As traced
+    </button>
+  </div>
+  <p class="muted">
+    {#if !traced}
+      As traced needs the side or end photos, traced when the tool is saved.
+    {:else if exact}
+      Straight lines through the points traced on your side and end photos.
+    {:else}
+      A curve with the bumps of the traced edge evened out.
+    {/if}
+  </p>
   <p class="muted">Drag the crosshair's middle to move it, and its circle to turn it.</p>
   <svg
     class="outline"
@@ -196,87 +190,33 @@
     />
   </svg>
 
-  <p class="muted">The pocket floor along each line, seen from the side. A higher point is a shallower spot. Double-click adds a point.</p>
+  <p class="muted">The pocket floor along each line, to scale in mm. A higher point is a shallower spot. Double-click adds a point, the wheel zooms and a drag on the background pans.</p>
+  {#if behind('length') || behind('width')}
+    <label class="fade">
+      Photo behind
+      <input type="range" min="0" max="100" bind:value={fade} data-testid="section-fade" />
+    </label>
+  {/if}
   {#each graphs as g (g.key)}
-    {@render graph(g)}
+    <SectionGraph
+      name={g.key}
+      title={g.title}
+      knots={g.knots}
+      off={g.off}
+      unit={g.unit}
+      cap={g.cap}
+      length={g.length}
+      photo={behind(g.key)}
+      fade={fade / 100}
+      onchange={(knots) => onchange({ ...model, [g.key]: knots })}
+    />
   {/each}
   {#if value}
-    <button type="button" class="ghost" onclick={() => ((picked = null), (turned = null), onchange(null))} data-testid="section-reset">
+    <button type="button" class="ghost" onclick={() => ((turned = null), onchange(null))} data-testid="section-reset">
       Back to the best guess
     </button>
   {/if}
 </div>
-
-{#snippet graph(g: Graph)}
-  <h5>{g.title}</h5>
-  <svg
-    class="graph"
-    viewBox="0 0 300 100"
-    role="application"
-    aria-label="Floor from {g.title}"
-    data-testid="section-{g.key}"
-    onpointermove={(e) => dragKnot(e, g)}
-    onpointerup={release}
-    ondblclick={(e) => addKnot(g, (svgPoint(e).x - 8) / 284)}
-  >
-    <path class="floor" d={`${path(g)} L 292 96 L 8 96 Z`} />
-    <path class="line" d={path(g)} />
-    {#each g.knots as k, i (i)}
-      <circle
-        class={['grip', { picked: picked?.key === g.key && picked.i === i }]}
-        cx={X(k.at)}
-        cy={Y(g.off(k.at) + k.rise * g.mm)}
-        r="4"
-        role="slider"
-        tabindex="0"
-        aria-label="Point {i + 1}"
-        aria-valuenow={Math.round((g.off(k.at) + k.rise * g.mm) * 10) / 10}
-        data-testid="section-{g.key}-{i}"
-        onpointerdown={(e) => ((picked = { key: g.key, i }), grab(e, 'knot'))}
-        onfocus={() => (picked = { key: g.key, i })}
-        onkeydown={(e) => nudge(e, g, i)}
-      />
-    {/each}
-  </svg>
-  <div class="row">
-    <button type="button" class="ghost" onclick={() => addKnot(g, gap(g.knots))} data-testid="section-{g.key}-add">Add point</button>
-    {#if picked?.key === g.key && g.knots[picked.i]}
-      {@render point(g, picked.i)}
-    {/if}
-  </div>
-{/snippet}
-
-{#snippet point(g: Graph, i: number)}
-  <label>
-    Rise (mm)
-    <input
-      type="number"
-      step="0.5"
-      min="0"
-      value={Math.round((g.off(g.knots[i].at) + g.knots[i].rise * g.mm) * 10) / 10}
-      data-testid="section-rise"
-      onchange={(e) => moveKnot(g, i, g.knots[i].at, Number(e.currentTarget.value))}
-    />
-  </label>
-  <button
-    type="button"
-    class="ghost"
-    aria-pressed={!!g.knots[i].sharp}
-    data-testid="section-sharp"
-    onclick={() => setKnots(g.key, g.knots.map((k, j) => (j === i ? { ...k, sharp: !k.sharp } : k)))}
-  >
-    {g.knots[i].sharp ? 'Sharp turn' : 'Smooth turn'}
-  </button>
-  <button
-    type="button"
-    class="ghost"
-    disabled={i === 0 || i === g.knots.length - 1}
-    data-testid="section-remove"
-    onclick={() => (setKnots(g.key, g.knots.filter((_, j) => j !== i)), (picked = null))}
-  >
-    Remove point
-  </button>
-{/snippet}
 
 <style>
   .section {
@@ -284,24 +224,19 @@
     gap: var(--space-2);
     font-size: var(--text-xs);
   }
-  p,
-  h5 {
+  p {
     margin: 0;
   }
-  svg {
+  .outline {
     width: 100%;
+    max-height: 22rem;
     background: var(--bg);
     border: 1px solid var(--line);
     border-radius: 8px;
     touch-action: none;
     user-select: none;
   }
-  .outline {
-    max-height: 22rem;
-  }
   .ring,
-  .floor,
-  .line,
   .cut {
     fill: none;
     vector-effect: non-scaling-stroke;
@@ -312,13 +247,6 @@
   }
   .cut {
     stroke: var(--danger);
-  }
-  .floor {
-    stroke: none;
-    fill: var(--accent-muted);
-  }
-  .line {
-    stroke: var(--accent);
   }
   text {
     fill: var(--danger);
@@ -332,22 +260,21 @@
     vector-effect: non-scaling-stroke;
     cursor: grab;
   }
-  .grip.picked {
-    fill: var(--accent);
-    fill-opacity: 1;
-  }
   .row {
     display: flex;
     flex-wrap: wrap;
-    align-items: end;
+    align-items: center;
     gap: var(--space-2);
   }
-  label {
+  .on {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .fade {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
     margin: 0;
     font-size: var(--text-xs);
-  }
-  input {
-    display: block;
-    width: 5rem;
   }
 </style>

@@ -33,6 +33,8 @@ export interface ProfileShape {
   /** Hand-tuned sections, in place of the two above: see `section.ts`. */
   length?: { at: number; rise: number; sharp?: boolean }[];
   width?: { at: number; rise: number; sharp?: boolean }[];
+  /** The photos' own traced points as sections, kept so they can be chosen later. */
+  traced?: import('./section').Section | null;
 }
 
 export interface Tool {

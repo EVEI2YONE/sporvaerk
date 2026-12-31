@@ -135,17 +135,34 @@ export function reread(outline: Point[], base: Section, mark: Mark): Section {
   });
   const least = Math.min(...along.map((k) => k.rise));
   const length = simplify(along.map((k) => ({ ...k, rise: k.rise - least })), 0.4);
-  return { deg: mark.deg, length: ended(length), width: ended(width) };
+  const read = { deg: mark.deg, length: ended(length), width: ended(width) };
+  return isStraight(base) ? straight(read) : read;
+}
+
+/** Whether every point is run into straight, as points taken as traced are. */
+export const isStraight = (s: Section) => [...s.length, ...s.width].every((k) => k.sharp);
+const straight = (s: Section): Section => ({
+  deg: s.deg,
+  length: s.length.map((k) => ({ ...k, sharp: true })),
+  width: s.width.map((k) => ({ ...k, sharp: true })),
+});
+
+/** At most as many points as the backend takes, staying within `tolerance` where it can. */
+function thinned(knots: Knot[], tolerance: number): Knot[] {
+  const out = simplify(knots, tolerance);
+  return out.length > 64 ? thinned(knots, tolerance * 1.3) : out;
 }
 
 /** The best guess from a profile: stations along `deg`, the underside's height at each and the
- *  rise in strips across. */
+ *  rise across, read at `crossAt` (else in even strips). `near` is how close in mm to keep. */
 function fromProfile(
   outline: Point[],
   deg: number,
   stations: { u: number; thickness_mm: number }[],
   under: number[],
   cross: number[],
+  crossAt: number[] = cross.map((_, i) => (i + 0.5) / cross.length),
+  near = 0.4,
 ): Section {
   const a = (deg * Math.PI) / 180;
   const us = outline.map((p) => p.x * Math.cos(a) + p.y * Math.sin(a));
@@ -156,21 +173,21 @@ function fromProfile(
   const least = Math.min(...rise);
   const length = stations.map((s, i) => ({ at: clamp((s.u - lo) / span), rise: rise[i] - least })).sort((p, q) => p.at - q.at);
   const b = frame(outline, deg).across(0.5);
-  const tolerance = 0.4 / (b[1] - b[0] || 1);
+  const tolerance = near / (b[1] - b[0] || 1);
   return {
     deg,
-    length: length.length ? ended(simplify(length, 0.4)) : flat(0, 1),
-    width: cross.length
-      ? ended(simplify(cross.map((r, i) => ({ at: (i + 0.5) / cross.length, rise: r })), tolerance))
-      : flat(0, 0.5, 1),
+    length: length.length ? ended(thinned(length, near)) : flat(0, 1),
+    width: cross.length ? ended(thinned(cross.map((r, i) => ({ at: crossAt[i], rise: r })), tolerance)) : flat(0, 0.5, 1),
   };
 }
 
-export function fromPhotos(shots: ToolShots, outline: Point[]): Section {
-  const p = depthFrom(shots, outline);
-  return p
-    ? fromProfile(outline, p.axisDeg, p.stations, p.under, p.cross)
-    : fromProfile(outline, lengthDeg(outline), [], [], []);
+/** What the photos give: smoothed, or `exact`, straight through the side and end photos' own
+ *  traced points. */
+export function fromPhotos(shots: ToolShots, outline: Point[], exact = false): Section {
+  const p = depthFrom(shots, outline, exact);
+  if (!p) return fromProfile(outline, lengthDeg(outline), [], [], []);
+  const guess = fromProfile(outline, p.axisDeg, p.stations, p.under, p.cross, p.crossAt, exact ? 0.15 : 0.4);
+  return exact ? straight(guess) : guess;
 }
 
 export function fromTool(tool: Tool): Section {
