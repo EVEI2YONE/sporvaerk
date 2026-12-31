@@ -1366,11 +1366,12 @@
                 {/each}
               </div>
             {/if}
+            <div class="fit">
             <div
               class="wrap {panning ? 'panning' : ''}"
               bind:this={wrapEl}
               data-testid="corrected-wrap"
-              style="aspect-ratio: {ratio(photoMmW, photoMmH)}; cursor: {cursor}"
+              style="--ratio: {ratio(photoMmW, photoMmH)}; cursor: {cursor}"
             >
             <div class="stage" style="transform: {stageTransform(zoom)}">
               <div class="orient" style={orient(photoMmW, photoMmH)}>
@@ -1463,6 +1464,7 @@
             </div>
             {@render topMark()}
             </div>
+            </div>
             {#if editing}
               <p class="muted small edit-hint">
                 {shownPoints.length} points · {editHint}
@@ -1502,11 +1504,12 @@
         {:else if !pane}
           <img class="untraced" src={sideUrls.find((s) => s.view === viewing)?.url} alt="The {viewing} photo" />
         {:else}
+          <div class="fit">
           <div
             class="wrap {panning ? 'panning' : ''}"
             bind:this={wrapEl}
             data-testid="photo-wrap"
-            style="aspect-ratio: {ratio(pane.width, pane.height)}"
+            style="--ratio: {ratio(pane.width, pane.height)}"
           >
             <div class="stage" style="transform: {stageTransform(zoom)}">
               <div class="orient" style={orient(pane.width, pane.height)}>
@@ -1584,6 +1587,7 @@
               </div>
             </div>
             {@render topMark()}
+          </div>
           </div>
         {/if}
         {#if viewing !== 'front' && (sheet || other)}
@@ -2027,6 +2031,7 @@
   }
   .untraced {
     max-width: 100%;
+    max-height: 70dvh;
   }
   .toolbar {
     display: flex;
@@ -2057,7 +2062,11 @@
     font-variant-numeric: tabular-nums;
     font-size: 0.85rem;
   }
+  /* the picture keeps its shape, and on a narrow screen never outgrows it */
   .wrap {
+    aspect-ratio: var(--ratio);
+    width: min(100%, calc(70dvh * var(--ratio)));
+    margin-inline: auto;
     position: relative;
     line-height: 0;
     border: 1px solid var(--line);
@@ -2415,6 +2424,43 @@
   @media (max-width: 900px) {
     .grid {
       grid-template-columns: 1fr;
+    }
+  }
+  /* With room for both columns the step fills the screen below the header: the photo stays put,
+     sized to what is left, and only the settings beside it scroll. */
+  @media (min-width: 901px) and (min-height: 521px) {
+    .grid {
+      height: calc(100dvh - 7.5rem);
+      grid-template-rows: minmax(0, 1fr);
+      align-items: stretch;
+    }
+    .pane,
+    .canvas-area {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .pane {
+      overflow-y: auto;
+    }
+    .canvas-area {
+      flex: 1 0 auto;
+    }
+    .fit {
+      flex: 1 1 0;
+      min-height: 14rem;
+      container-type: size;
+    }
+    .wrap {
+      width: min(100%, calc(100cqh * var(--ratio)));
+    }
+    .strip-column,
+    .controls {
+      overflow-y: auto;
+      min-height: 0;
+    }
+    .controls {
+      padding-right: 0.5rem;
     }
   }
 </style>
