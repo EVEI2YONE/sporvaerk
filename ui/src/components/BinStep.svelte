@@ -34,6 +34,7 @@
     toolFromTemplate,
   } from '../lib/binTools';
   import { matchBinShortcut } from '../lib/binShortcuts';
+  import { bounds, shiftInside } from '../lib/selection';
   import type { Picked, PlaneItems, SelectAction } from '../lib/selection';
   import { formatBinInfo, outlineBox } from '../lib/outline';
   import { alignedNote } from '../lib/summary';
@@ -225,6 +226,8 @@
     addMenu = null;
     run();
   }
+  /** A grid typed by hand is kept, even where a margin band no longer fits it. */
+  let gridByHand = false;
   /** An arrow-key burst coalesces into one request (trailing debounce). */
   let nudgeTimer = $state.raw<ReturnType<typeof setTimeout> | null>(null);
   /** A drag or typing in a setting coalesces into one rebuild (trailing debounce). */
@@ -319,6 +322,13 @@
           URL.revokeObjectURL(res.url);
           return false;
         }
+        // a margin band too big for the grid cannot be moved inside it: grow the bin instead
+        if (mode === 'keep' && save && !gridByHand && answer.pockets.some(tooBig(answer.interior))) {
+          URL.revokeObjectURL(res.url);
+          void request('fit', save);
+          return false;
+        }
+        if (mode === 'fit') gridByHand = false;
         pocketRings = new Map(
           answer.pockets.map((r, i) => [
             r.tool_id,
@@ -362,6 +372,13 @@
     })();
     if (save) inflightBuild = run;
     await run;
+  }
+
+  /** Whether a pocket's margin band is larger than the interior on either axis. */
+  function tooBig([minX, minY, maxX, maxY]: [number, number, number, number]) {
+    const inner = { minX: minX - 0.01, minY: minY - 0.01, maxX: maxX + 0.01, maxY: maxY + 0.01 };
+    return ({ margin = [] }: { margin?: [number, number][] }) =>
+      margin.length > 0 && !shiftInside(bounds(margin.map(([x, y]) => ({ x, y }))), inner).fits;
   }
 
   /** The board as an undoable snapshot, or null when there is nothing on it. */
@@ -1194,6 +1211,7 @@
   async function setGrid(axis: 'x' | 'y', cells: number) {
     if (!grid || !Number.isInteger(cells) || cells < 1) return;
     grid = { ...grid, [axis]: cells };
+    gridByHand = true;
     setMargin(margin);
   }
 
