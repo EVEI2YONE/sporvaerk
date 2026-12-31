@@ -2,7 +2,7 @@
 // first one, and which requests omit the grid (a fit) versus keep it. Pinned by vitest so the
 // fit-vs-keep rule is not buried in a component.
 
-import type { BinSaveBody, Cut, Placement, Point } from './api';
+import type { BinSaveBody, Cut, Placement, Point, Label } from './api';
 import { cutWithShape, type HoleShape } from './holeShape';
 import {
   clampChannelCentre,
@@ -173,6 +173,8 @@ export interface BoardSnapshot {
   channels: Cut[];
   /** The bin's own name in the library; empty names it after its tools. */
   name?: string;
+  /** Text labels on the bin's top face. */
+  labels?: Label[];
 }
 
 /** Two placements lists are the same when every entry matches within 0.01 mm — the API answers
@@ -206,7 +208,8 @@ export function sameBoard(a: BoardSnapshot, b: BoardSnapshot): boolean {
     a.margin_mm === b.margin_mm &&
     (a.name ?? '') === (b.name ?? '') &&
     samePlacements(a.placements, b.placements) &&
-    sameChannels(a.channels, b.channels)
+    sameChannels(a.channels, b.channels) &&
+    JSON.stringify(a.labels ?? []) === JSON.stringify(b.labels ?? [])
   );
 }
 
@@ -245,6 +248,7 @@ export function binBody(s: BoardSnapshot): BinSaveBody {
     placements: s.placements,
     channels: s.channels,
     name: s.name,
+    labels: s.labels ?? [],
   };
 }
 

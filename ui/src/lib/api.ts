@@ -343,7 +343,20 @@ export function layoutRings(
 }
 
 /** The body a stored bin is saved with: numeric grid, options and placements. */
+/** A text label on the bin's top face, raised or engraved. */
+export interface Label {
+  text: string;
+  x_mm: number;
+  y_mm: number;
+  rotation_deg: number;
+  size_mm: number;
+  depth_mm: number;
+  family: 'sans' | 'serif';
+  mode: 'raised' | 'engraved';
+}
+
 export interface BinSaveBody {
+  labels?: Label[];
   grid_x: number;
   grid_y: number;
   height_units: number;

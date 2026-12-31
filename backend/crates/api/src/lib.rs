@@ -745,6 +745,9 @@ pub struct NestRequest {
     /// the wall keep-out (inset + clearance + padding) before it is cut.
     #[serde(default)]
     pub channels: Vec<sporvaerk_core::Cut>,
+    /// Text labels on the bin top face, raised or engraved.
+    #[serde(default)]
+    pub labels: Vec<sporvaerk_geom::spec::Label>,
 }
 
 /// One tool placed by hand: its pocket's bounding-box centre in the bin's layout frame
@@ -1085,6 +1088,7 @@ async fn nest_bin(
         cutout_chamfer: body.cutout_chamfer,
         margin_mm: body.margin_mm,
         channels,
+        labels: body.labels.clone(),
         ..BinSpec::default()
     };
     let bin = build_bin(&spec, &pockets).map_err(|e| ApiError::Internal(e.to_string()))?;
@@ -1498,6 +1502,9 @@ pub struct BinBody {
     /// the wall keep-out before it is cut.
     #[serde(default)]
     pub channels: Vec<sporvaerk_core::Cut>,
+    /// Text labels on the bin's top face, raised or engraved.
+    #[serde(default)]
+    pub labels: Vec<sporvaerk_geom::spec::Label>,
     #[serde(default)]
     pub placements: Vec<Placement>,
 }
@@ -1552,6 +1559,11 @@ fn bin_draft(body: &BinBody) -> Result<BinDraft, ApiError> {
         margin_mm: body.margin_mm,
         placements,
         channels: body.channels.clone(),
+        labels: body
+            .labels
+            .iter()
+            .map(|l| serde_json::to_value(l).unwrap_or_default())
+            .collect(),
     })
 }
 
