@@ -12,7 +12,8 @@ import {
   seedNewBinPlacements,
   startFromNewBin,
   startFromSavedBin,
-  toolFromTemplate,
+  withCount,
+  withInstances,
 } from './binTools';
 
 const rect = (w: number, h: number): Point[] => [
@@ -160,24 +161,28 @@ describe('Home entry and write queue', () => {
   });
 });
 
-describe('toolFromTemplate', () => {
-  const knife = {
-    id: 1,
-    name: 'knife',
-    thickness_mm: 4,
-    stations: [{ u: 10, thickness_mm: 4 }],
-    outline: [{ x: 1, y: 2 }],
-    smoothed: false,
-    smooth_level: 0.5,
-    finger_holes: [{ x: 2, y: 0, radius: 5, shape: 'circle' as const, rotation: 0 }],
-  };
+describe('copies of a tool', () => {
+  const at = (tool_id: number, x_mm = 0) => ({ tool_id, x_mm, y_mm: 0, rotation_deg: 0 });
+  const square = [
+    { x: 0, y: 0 },
+    { x: 10, y: 0 },
+    { x: 10, y: 10 },
+  ];
+  const outlines = new Map([[3, square]]);
 
-  it('resizes the shape, not the thickness, and picks a free name', () => {
-    const small = toolFromTemplate(knife, 0.5, [knife, { name: 'Knife 50%' }]);
-    expect(small.name).toBe('knife 50% 2');
-    expect(small.outline).toEqual([{ x: 0.5, y: 1 }]);
-    expect(small.stations).toEqual([{ u: 5, thickness_mm: 4 }]);
-    expect([small.finger_holes[0].x, small.finger_holes[0].radius, small.thickness_mm]).toEqual([1, 2.5, 4]);
-    expect(toolFromTemplate(knife, 1, [knife]).name).toBe('knife copy');
+  it('adds copies under their own ids, to the right of the rest', () => {
+    const next = withCount([at(3, 20)], 3, 3, outlines, { x: 2, y: 2 }, 5);
+    expect(next.map((p) => p.tool_id)).toEqual([3, 1_000_003, 2_000_003]);
+    expect(next[2].x_mm).toBeGreaterThan(next[1].x_mm);
+  });
+
+  it('removes the newest first and leaves other tools alone', () => {
+    const list = [at(3), at(4), at(1_000_003)];
+    expect(withCount(list, 3, 1, outlines, null, 0)).toEqual([at(3), at(4)]);
+    expect(withCount(list, 3, 0, outlines, null, 0)).toEqual([at(4)]);
+  });
+
+  it('numbers repeated tools from a saved bin', () => {
+    expect(withInstances([at(3), at(3)]).map((p) => p.tool_id)).toEqual([3, 1_000_003]);
   });
 });

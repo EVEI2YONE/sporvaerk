@@ -2,8 +2,8 @@
 // (ticked = placed in this bin, active = shown in the per-tool settings), and one session
 // descriptor so switching the active tool never reloads or replaces the board.
 
-import type { BinResult, Placement, Point, SavedBin, Tool } from './api';
-import { scaleCut, type Grid } from './layout';
+import { INSTANCE, realId, type BinResult, type Placement, type Point, type SavedBin } from './api';
+import type { Grid } from './layout';
 import { addPlacement, removePlacement } from './layoutState';
 
 /** A tool can be cut into a bin once its outline has at least three vertices. */
@@ -11,20 +11,35 @@ export function hasOutline(tool: { outline: Point[] }): boolean {
   return tool.outline.length >= 3;
 }
 
-/** A new tool made from a template: its shape resized by `s` about the tool's origin, named
- *  "knife copy" or "knife 80%". Thickness, so pocket depth, stays as measured. */
-export function toolFromTemplate(tool: Tool, s: number, taken: { name: string }[]): Tool {
-  const names = new Set(taken.map((t) => t.name.trim().toLowerCase()));
-  const base = `${tool.name} ${s === 1 ? 'copy' : `${Math.round(s * 100)}%`}`;
-  let name = base;
-  for (let n = 2; names.has(name.toLowerCase()); n += 1) name = `${base} ${n}`;
-  return {
-    ...tool,
-    name,
-    outline: tool.outline.map((p) => ({ x: p.x * s, y: p.y * s })),
-    stations: tool.stations.map((t) => ({ ...t, u: t.u * s })),
-    finger_holes: tool.finger_holes.map((h) => ({ ...scaleCut(h, s), x: h.x * s, y: h.y * s })),
-  };
+/** Number each copy of a tool after its first into the placement's id (see `realId`). */
+export function withInstances(placements: Placement[]): Placement[] {
+  const seen = new Map<number, number>();
+  return placements.map((p) => {
+    const id = realId(p.tool_id);
+    const n = seen.get(id) ?? 0;
+    seen.set(id, n + 1);
+    const tool_id = id + n * INSTANCE;
+    return tool_id === p.tool_id ? p : { ...p, tool_id };
+  });
+}
+
+/** The board with `count` copies of a tool: new ones are added, the newest leave first. */
+export function withCount(
+  placements: Placement[],
+  toolId: number,
+  count: number,
+  outlines: Map<number, Point[]>,
+  grid: Grid | null,
+  insetMm: number,
+): Placement[] {
+  const mine = placements.filter((p) => realId(p.tool_id) === toolId);
+  let next = placements.filter((p) => !mine.slice(count).includes(p));
+  const outline = outlines.get(toolId) ?? [];
+  for (let n = mine.length; n < count; n += 1) {
+    const id = toolId + n * INSTANCE;
+    next = addPlacement(next, id, outline, new Map(outlines).set(id, outline), grid, insetMm);
+  }
+  return next;
 }
 
 /** Whether a tool is currently placed in this bin (its checkbox is ticked). */
@@ -41,6 +56,7 @@ export function buildToolRows<T extends { id: number; outline: Point[] }>(
   return tools.filter(hasOutline).map((tool) => ({
     tool,
     placed: isToolInBin(placements, tool.id),
+    count: placements.filter((p) => realId(p.tool_id) === tool.id).length,
     active: tool.id === activeId,
   }));
 }
@@ -93,13 +109,13 @@ export function removeToolFromBoard(
     return {
       kind: 'discard' as const,
       placements: [] as Placement[],
-      activeId: activeId ?? toolId,
+      activeId: activeId ?? realId(toolId),
     };
   }
   return {
     kind: 'fit' as const,
     placements: rest,
-    activeId: activeId !== null && isToolInBin(rest, activeId) ? activeId : rest[0].tool_id,
+    activeId: activeId !== null && isToolInBin(rest, activeId) ? activeId : realId(rest[0].tool_id),
   };
 }
 
@@ -110,7 +126,7 @@ export function activeForPlacements(
 ): number | null {
   if (placements.length === 0) return activeId;
   if (activeId !== null && isToolInBin(placements, activeId)) return activeId;
-  return placements[0].tool_id;
+  return realId(placements[0].tool_id);
 }
 
 /** How a keyed bin session opens or resumes across view stops. */

@@ -2,7 +2,7 @@
 // first one, and which requests omit the grid (a fit) versus keep it. Pinned by vitest so the
 // fit-vs-keep rule is not buried in a component.
 
-import type { BinSaveBody, Cut, Placement, Point, Label } from './api';
+import { asSent, type BinSaveBody, type Cut, type Placement, type Point, type Label } from './api';
 import { cutWithShape, type HoleShape } from './holeShape';
 import {
   clampChannelCentre,
@@ -249,7 +249,7 @@ export function binBody(s: BoardSnapshot): BinSaveBody {
     cutout_chamfer: s.cutout_chamfer,
     padding: s.padding,
     margin_mm: s.margin_mm,
-    placements: s.placements,
+    placements: asSent(s.placements),
     channels: s.channels,
     name: s.name,
     labels: s.labels ?? [],

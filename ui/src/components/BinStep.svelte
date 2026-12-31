@@ -3,13 +3,12 @@
   import type { Label } from '../lib/api';
   import {
     createBin,
+    realId,
     deleteBin,
     layoutBin,
     layoutRings,
     listBins,
     setFingerHoles,
-    createTool,
-    setThicknessProfile,
     straightenTool,
     turnTool,
     updateBin,
@@ -31,7 +30,8 @@
     removeToolFromBoard,
     seedNewBinPlacements,
     type BinStart,
-    toolFromTemplate,
+    withCount,
+    withInstances,
   } from '../lib/binTools';
   import { matchBinShortcut } from '../lib/binShortcuts';
   import { bounds, shiftInside } from '../lib/selection';
@@ -255,13 +255,13 @@
 
   function syncEntry(
     target = ctx,
-    activeId: number | null = tool?.id ?? placements[0]?.tool_id ?? null,
+    activeId: number | null = tool?.id ?? activeForPlacements(placements, null),
   ) {
     if (!target.live || activeId === null) return;
     if (target.savedBinId !== null) {
       onentry?.({ kind: 'saved', binId: target.savedBinId, toolId: activeId });
     } else if (target.dirty) {
-      onentry?.({ kind: 'new', toolIds: placements.map((p) => p.tool_id), activeId });
+      onentry?.({ kind: 'new', toolIds: placements.map((p) => realId(p.tool_id)), activeId });
     }
   }
 
@@ -287,8 +287,19 @@
   let holesError = $state<string | null>(null);
   const holes = $derived(tool?.finger_holes ?? []);
 
-  const toolMap = $derived(new Map(tools.map((t) => [t.id, t.outline])));
-  const holeMap = $derived(new Map(tools.map((t) => [t.id, t.finger_holes ?? []])));
+  /** By placement id: every copy of a tool shares what the tool has. */
+  function byPlacement<T>(of: (t: Tool) => T): Map<number, T> {
+    const map = new Map(tools.map((t) => [t.id, of(t)]));
+    for (const p of placements) {
+      const value = map.get(realId(p.tool_id));
+      if (value !== undefined) map.set(p.tool_id, value);
+    }
+    return map;
+  }
+  const toolMap = $derived(byPlacement((t) => t.outline));
+  const holeMap = $derived(byPlacement((t) => t.finger_holes ?? []));
+  /** One placement for each tool in the bin. */
+  const firstOfEach = $derived(placements.filter((p) => p.tool_id === realId(p.tool_id)));
   const toolRows = $derived(buildToolRows(tools, placements, tool?.id ?? null));
   /** The interior the plane draws and the clamps use: the API's last answered inset, or the
    *  margin the slider now names when that is larger (the wall/lip rule is the API's floor). */
@@ -331,11 +342,11 @@
         if (mode === 'fit') gridByHand = false;
         pocketRings = new Map(
           answer.pockets.map((r, i) => [
-            r.tool_id,
+            sent[i].tool_id,
             {
               ring: r.outer.map(([x, y]) => ({ x, y })),
               margin: (r.margin ?? []).map(([x, y]) => ({ x, y })),
-              at: { ...sent[i], ...answer.placements[i] },
+              at: { ...sent[i], ...answer.placements[i], tool_id: sent[i].tool_id },
             },
           ]),
         );
@@ -347,7 +358,7 @@
         const answered = parsePlacements(res.placements);
         // the answer has positions and turns only: scale and group stay as they were
         if (answered && answered.length === placements.length)
-          placements = answered.map((a, i) => ({ ...placements[i], ...a }));
+          placements = answered.map((a, i) => ({ ...placements[i], ...a, tool_id: sent[i].tool_id }));
         if (destroyed) {
           URL.revokeObjectURL(res.url);
           return true;
@@ -358,6 +369,11 @@
         if (save) queueSave();
         return true;
       } catch (e) {
+        // tools turned or resized into each other may not separate in this grid: fit one
+        if (mode === 'keep' && save && !gridByHand && mine === seq && String(e).includes('cannot keep')) {
+          void request('fit', save);
+          return false;
+        }
         if (mine === seq && myCtx.live && !destroyed) {
           error = e instanceof Error ? e.message : String(e);
           retryOp = () => {
@@ -391,7 +407,7 @@
       channels,
       labels,
       name: binName,
-      holes: placements.map((p) => [p.tool_id, holeMap.get(p.tool_id) ?? []]),
+      holes: firstOfEach.map((p) => [p.tool_id, holeMap.get(p.tool_id) ?? []]),
       height_units: opts.height_units ?? 0,
       cutout_depth: opts.cutout_depth ?? 0,
       cutout_chamfer: opts.cutout_chamfer ?? 0,
@@ -564,7 +580,7 @@
       saveTimer = null;
     }
     const myCtx = ctx;
-    const activeId = tool?.id ?? placements[0]?.tool_id ?? null;
+    const activeId = tool?.id ?? activeForPlacements(placements, null);
     return queueBinWrite(async () => {
       if (wait && !(await wait)) return;
       const snap = snapshot();
@@ -618,8 +634,8 @@
     const myCtx = nextCtx(false, row.id);
     binName = row.name;
     grid = { x: row.grid_x, y: row.grid_y };
-    placements = row.placements;
-    const nextActive = activeForPlacements(row.placements, tool?.id ?? null);
+    placements = withInstances(row.placements);
+    const nextActive = activeForPlacements(placements, tool?.id ?? null);
     if (nextActive !== null && nextActive !== (tool?.id ?? null)) {
       switchActiveTool(nextActive);
     }
@@ -1020,38 +1036,18 @@
     }
   }
 
-  let copyPercent = $state<number | null>(100);
-  let copying = $state(false);
-  let copyError = $state<string | null>(null);
-
-  /** Any tool is a template: store a resized copy of the active one and add it to this bin. */
-  async function addCopy() {
-    const source = tool;
-    const percent = copyPercent ?? 0;
-    if (!source || copying) return;
-    if (percent < 10 || percent > 1000) {
-      copyError = 'Enter a size from 10 to 1000%.';
-      return;
-    }
-    copying = true;
-    copyError = null;
-    try {
-      const t = toolFromTemplate(source, percent / 100, tools);
-      let made = await createTool(t.name, t.thickness_mm, t.outline, t.smoothed, {
-        smooth_level: t.smooth_level,
-        finger_holes: t.finger_holes,
-      });
-      if (t.stations.length > 0) {
-        const step = t.profile_step_mm ?? 0.1;
-        made = (await setThicknessProfile(made.id, t.stations, step, t.profile_axis_deg ?? 0)).tool;
-      }
-      onupdated(made);
-      await addPlaced(made.id, true);
-    } catch (e) {
-      copyError = e instanceof Error ? e.message : String(e);
-    } finally {
-      copying = false;
-    }
+  /** The drawer's − number +: how many copies of a tool this bin holds. */
+  async function setCount(toolId: number, count: number) {
+    if (!loaded || generating || !Number.isInteger(count) || count < 0) return;
+    const wanted = Math.min(count, 20);
+    const next = withCount(placements, toolId, wanted, toolMap, grid, insetMm);
+    if (next.length === placements.length) return;
+    // a channel pinned to a tool that leaves the bin is freed, not deleted
+    const freed = channels.map((c) =>
+      c.pinned_to === toolId && wanted === 0 ? { ...c, pinned_to: null } : c,
+    );
+    if (next.length > 0) switchActiveTool(wanted > 0 ? toolId : (activeForPlacements(next, null) as number));
+    await setItems({ placements: next, channels: freed, labels }, true);
   }
 
   /** Remove a tool (shared by checkbox untick and the 2D plane); removing the last discards. */
@@ -1071,7 +1067,7 @@
       return;
     }
     ctx.dirty = true;
-    placements = change.placements;
+    placements = withInstances(change.placements);
     syncEntry(ctx, change.activeId);
     await request('fit');
   }
@@ -1149,14 +1145,15 @@
    *  `refit` grows the grid when the selection no longer fits it. */
   async function setItems(next: PlaneItems, refit: boolean) {
     clearRebuildTimers();
-    const removed = next.placements.length < placements.length;
-    if (removed && next.placements.length === 0) {
+    const resized = next.placements.length !== placements.length;
+    if (resized && next.placements.length === 0) {
       if (boardHistory !== null) boardHistory = recordDiscard(boardHistory);
       await discardBoard();
       return;
     }
     ({ placements, channels, labels } = next);
-    if (removed) {
+    if (resized) {
+      placements = withInstances(placements);
       const active = activeForPlacements(placements, tool?.id ?? null);
       if (active !== null && active !== tool?.id) switchActiveTool(active);
       ctx.dirty = true;
@@ -1315,7 +1312,7 @@
               editHole(i, true, { ...h, pinned_to: Number(e.currentTarget.value) || null })}
           >
             <option value="">nothing</option>
-            {#each placements as p (p.tool_id)}
+            {#each firstOfEach as p (p.tool_id)}
               <option value={p.tool_id}>{tools.find((t) => t.id === p.tool_id)?.name ?? `tool ${p.tool_id}`}</option>
             {/each}
           </select>
@@ -1401,16 +1398,6 @@
                       class="tool-item {row.placed ? 'placed' : ''} {row.active ? 'active' : ''}"
                       data-testid="tool-item-{row.tool.id}"
                     >
-                      <input
-                        type="checkbox"
-                        class="tool-check"
-                        checked={row.placed}
-                        disabled={!loaded || generating}
-                        aria-label="Include {row.tool.name} in this bin"
-                        data-testid="tool-check-{row.tool.id}"
-                        onchange={() =>
-                          void (row.placed ? removePlaced(row.tool.id) : addPlaced(row.tool.id, false))}
-                      />
                       <button
                         type="button"
                         class="tool-select {row.active ? 'active' : ''}"
@@ -1425,24 +1412,34 @@
                         <span class="tool-name">{row.tool.name}</span>
                         <span class="tool-meta">{row.tool.thickness_mm === null ? '—' : `${row.tool.thickness_mm} mm`}</span>
                       </button>
+                      <div class="tool-count" data-testid="tool-count-{row.tool.id}">
+                        <button
+                          type="button"
+                          aria-label="Remove one {row.tool.name}"
+                          disabled={!loaded || generating || row.count === 0}
+                          onclick={() => void setCount(row.tool.id, row.count - 1)}>−</button
+                        >
+                        <input
+                          type="number"
+                          min="0"
+                          max="20"
+                          aria-label="How many {row.tool.name} in this bin"
+                          disabled={!loaded || generating}
+                          value={row.count}
+                          onchange={(e) => void setCount(row.tool.id, Number(e.currentTarget.value))}
+                        />
+                        <button
+                          type="button"
+                          aria-label="Add one {row.tool.name}"
+                          disabled={!loaded || generating || row.count >= 20}
+                          onclick={() => void setCount(row.tool.id, row.count + 1)}>+</button
+                        >
+                      </div>
                     </li>
                   {:else}
                     <li class="muted small">No tools with an outline yet.</li>
                   {/each}
                 </ul>
-                {#if tool.outline.length >= 3}
-                  <div class="tool-copy" data-testid="tool-copy">
-                    <label for="copy-size">Copy <strong>{tool.name}</strong> at</label>
-                    <input id="copy-size" type="number" min="10" max="1000" step="5" bind:value={copyPercent} />
-                    <span>%</span>
-                    <button type="button" disabled={copying || generating} onclick={() => void addCopy()}
-                      >{copying ? 'Adding…' : 'Add copy'}</button
-                    >
-                  </div>
-                  {#if copyError}
-                    <p class="error" role="alert" data-testid="copy-error">{copyError}</p>
-                  {/if}
-                {/if}
               </section>
 
               <details class="sec" open data-testid="sec-dimensions">
@@ -1886,7 +1883,9 @@
                   onchannel={moveChannel}
                   onaddmenu={openAddMenu}
                   holes={holeMap}
-                  onholes={(id, next) => void saveHoles(next, id)}
+                  onholes={(id, next) => void saveHoles(next, realId(id))}
+                  activeId={tool.id}
+                  onpick={(id) => switchActiveTool(realId(id))}
                 />
               {:else}
                 <p class="muted placeholder">
@@ -2036,21 +2035,6 @@
     margin: 0;
     padding: 0;
     min-width: 0;
-  }
-  .tool-copy {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.35rem;
-    margin-top: 0.4rem;
-    color: var(--muted);
-    font-size: var(--text-xs);
-  }
-  .tool-copy input {
-    width: 4.5rem;
-  }
-  .tool-copy button {
-    margin-left: auto;
   }
   .tools-group ul {
     list-style: none;
