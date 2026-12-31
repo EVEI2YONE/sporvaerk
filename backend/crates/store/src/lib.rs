@@ -37,6 +37,15 @@ pub struct Tool {
     /// The trace it was made from, when it was made from one.
     #[serde(default)]
     pub trace_id: Option<i64>,
+    /// The first version's id, shared by all of a tool's versions.
+    #[serde(default)]
+    pub family: i64,
+    #[serde(default)]
+    pub version: i64,
+    /// Degrees the outline has been turned from the trace: a bin that changes version turns
+    /// its copy back by the difference, so the shape stays where it lies.
+    #[serde(default)]
+    pub frame_deg: f64,
 }
 
 fn default_smoothed() -> bool {
@@ -336,7 +345,18 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE tools ADD COLUMN trace_id INTEGER;
     ",
+    // 20 -> 21: versions of a tool share the first one's id as their family, and each keeps
+    // how far its outline has been turned from the traced one.
+    "
+    ALTER TABLE tools ADD COLUMN family INTEGER;
+    ALTER TABLE tools ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE tools ADD COLUMN frame_deg REAL NOT NULL DEFAULT 0;
+    ",
 ];
+
+/// Every id in the family of the tool `?1`.
+const FAMILY: &str =
+    "COALESCE(family, id) = (SELECT COALESCE(family, id) FROM tools WHERE id = ?1)";
 
 /// The outer margin a row stored before the column reads, mm: the core default.
 fn default_margin() -> f64 {
@@ -348,7 +368,8 @@ fn default_collide() -> bool {
 }
 
 /// The column list every tool read shares.
-const TOOL_COLUMNS: &str = "id, name, thickness_mm, outline, profile_axis_deg, profile_step_mm, smoothed, smooth_level, finger_holes, trace_id";
+const TOOL_COLUMNS: &str = "id, name, thickness_mm, outline, profile_axis_deg, profile_step_mm, smoothed, smooth_level, finger_holes, trace_id, \
+    COALESCE(family, id), version, frame_deg";
 
 /// Map one `tools` row (in `TOOL_COLUMNS` order) to a `Tool` without its stations.
 fn tool_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Tool> {
@@ -371,6 +392,9 @@ fn tool_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Tool> {
             .and_then(|j| serde_json::from_str(&j).ok())
             .unwrap_or_default(),
         trace_id: row.get(9)?,
+        family: row.get(10)?,
+        version: row.get(11)?,
+        frame_deg: row.get(12)?,
     })
 }
 
@@ -444,6 +468,9 @@ impl Store {
             smooth_level: 0.5,
             finger_holes: finger_holes.to_vec(),
             trace_id: None,
+            family: id,
+            version: 1,
+            frame_deg: 0.0,
         })
     }
 
@@ -508,6 +535,67 @@ impl Store {
     }
 
     /// Store whether the outline is smoothed and at what level.
+    /// Copy a version, stations and photos with it, as its family's newest one.
+    pub fn new_version(&mut self, from: i64) -> Result<Tool, StoreError> {
+        let tx = self.conn.transaction()?;
+        let n = tx.execute(
+            "INSERT INTO tools (name, thickness_mm, outline, profile_axis_deg, profile_step_mm, \
+             smoothed, smooth_level, finger_holes, trace_id, frame_deg, family) \
+             SELECT name, thickness_mm, outline, profile_axis_deg, profile_step_mm, smoothed, \
+             smooth_level, finger_holes, trace_id, frame_deg, COALESCE(family, id) \
+             FROM tools WHERE id = ?1",
+            [from],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(from));
+        }
+        let id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO thickness_stations (tool_id, ordinal, u, thickness_mm) \
+             SELECT ?2, ordinal, u, thickness_mm FROM thickness_stations WHERE tool_id = ?1",
+            [from, id],
+        )?;
+        tx.commit()?;
+        self.join_family(id, from)?;
+        self.get_tool(id)
+    }
+
+    /// Make `id` the newest version in the family of `of`, keeping the photos it lacks.
+    pub fn join_family(&mut self, id: i64, of: i64) -> Result<(), StoreError> {
+        let (family, newest): (i64, i64) = self.conn.query_row(
+            &format!(
+                "SELECT COALESCE(MAX(COALESCE(family, id)), 0), COALESCE(MAX(version), 0) \
+                 FROM tools WHERE {FAMILY} AND id != ?2"
+            ),
+            [of, id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        if newest == 0 {
+            return Err(StoreError::NotFound(of));
+        }
+        self.conn.execute(
+            "UPDATE tools SET family = ?1, version = ?2 WHERE id = ?3",
+            [family, newest + 1, id],
+        )?;
+        self.conn.execute(
+            "INSERT OR IGNORE INTO tool_photos (tool_id, view, photo) \
+             SELECT ?2, view, photo FROM tool_photos WHERE tool_id = ?1",
+            [of, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_frame(&mut self, tool_id: i64, deg: f64) -> Result<(), StoreError> {
+        let n = self.conn.execute(
+            "UPDATE tools SET frame_deg = ?1 WHERE id = ?2",
+            rusqlite::params![deg, tool_id],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(tool_id));
+        }
+        Ok(())
+    }
+
     /// Keep the trace a tool was made from.
     pub fn set_trace_id(&mut self, tool_id: i64, trace_id: i64) -> Result<(), StoreError> {
         self.conn.execute(
@@ -563,8 +651,10 @@ impl Store {
     /// trashed tool is renamed too, its row is still there.
     pub fn rename_tool(&mut self, id: i64, name: &str) -> Result<Tool, StoreError> {
         let n = self.conn.execute(
-            "UPDATE tools SET name = ?1 WHERE id = ?2",
-            rusqlite::params![name, id],
+            // every version of the tool goes by the name
+            "UPDATE tools SET name = ?2 WHERE COALESCE(family, id) = \
+             (SELECT COALESCE(family, id) FROM tools WHERE id = ?1)",
+            rusqlite::params![id, name],
         )?;
         if n == 0 {
             return Err(StoreError::NotFound(id));
@@ -676,7 +766,9 @@ impl Store {
     /// first timestamp and still answers true. Stored bins are left alone so a restore is whole.
     pub fn trash_tool(&mut self, id: i64) -> Result<bool, StoreError> {
         let n = self.conn.execute(
-            "UPDATE tools SET deleted_at = COALESCE(deleted_at, datetime('now')) WHERE id = ?1",
+            &format!(
+                "UPDATE tools SET deleted_at = COALESCE(deleted_at, datetime('now')) WHERE {FAMILY}"
+            ),
             [id],
         )?;
         Ok(n > 0)
@@ -684,9 +776,10 @@ impl Store {
 
     /// Bring a trashed tool back. False when the id does not exist.
     pub fn restore_tool(&mut self, id: i64) -> Result<bool, StoreError> {
-        let n = self
-            .conn
-            .execute("UPDATE tools SET deleted_at = NULL WHERE id = ?1", [id])?;
+        let n = self.conn.execute(
+            &format!("UPDATE tools SET deleted_at = NULL WHERE {FAMILY}"),
+            [id],
+        )?;
         Ok(n > 0)
     }
 
@@ -709,8 +802,23 @@ impl Store {
         Ok(purged)
     }
 
-    /// Delete a tool and its stations. Returns whether a row was removed.
+    /// Delete a tool, every version of it. Returns whether a row was removed.
     pub fn delete_tool(&mut self, id: i64) -> Result<bool, StoreError> {
+        let ids: Vec<i64> = {
+            let mut stmt = self
+                .conn
+                .prepare(&format!("SELECT id FROM tools WHERE {FAMILY}"))?;
+            let rows = stmt.query_map([id], |row| row.get(0))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        for version in &ids {
+            self.delete_version(*version)?;
+        }
+        Ok(!ids.is_empty())
+    }
+
+    /// Delete one version's row and stations, and take it off the stored bins.
+    fn delete_version(&mut self, id: i64) -> Result<bool, StoreError> {
         let n = self.conn.execute("DELETE FROM tools WHERE id = ?1", [id])?;
         if n > 0 {
             // a stored bin's placements are its own: drop the deleted tool's placement and
@@ -1368,7 +1476,9 @@ mod tests {
                 .execute_batch(
                     "DROP TABLE tool_photos; DROP TABLE bins; ALTER TABLE tools DROP COLUMN deleted_at; \
                      ALTER TABLE traces DROP COLUMN aligned_deg; \
-                     ALTER TABLE tools DROP COLUMN trace_id; PRAGMA user_version = 8;",
+                     ALTER TABLE tools DROP COLUMN trace_id; ALTER TABLE tools DROP COLUMN family; \
+                     ALTER TABLE tools DROP COLUMN version; ALTER TABLE tools DROP COLUMN frame_deg; \
+                     PRAGMA user_version = 8;",
                 )
                 .unwrap();
         }
@@ -1473,7 +1583,9 @@ mod tests {
                      ALTER TABLE bins DROP COLUMN labels; \
                      ALTER TABLE bins DROP COLUMN fixed_size; \
                      ALTER TABLE bins DROP COLUMN collide; \
-                     ALTER TABLE tools DROP COLUMN trace_id; PRAGMA user_version = 9;",
+                     ALTER TABLE tools DROP COLUMN trace_id; ALTER TABLE tools DROP COLUMN family; \
+                     ALTER TABLE tools DROP COLUMN version; ALTER TABLE tools DROP COLUMN frame_deg; \
+                     PRAGMA user_version = 9;",
                 )
                 .unwrap();
         }
@@ -1483,6 +1595,27 @@ mod tests {
         assert!(store.trash_tool(tool.id).unwrap());
         assert_eq!(store.list_trashed().unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn versions_share_a_family_and_go_together() {
+        let mut store = Store::open_in_memory().unwrap();
+        let first = store.create_tool("saw", None, &[], &[]).unwrap();
+        store.set_frame(first.id, 30.0).unwrap();
+        let second = store.new_version(first.id).unwrap();
+        assert_eq!(
+            (second.family, second.version, second.frame_deg),
+            (first.id, 2, 30.0)
+        );
+        let traced = store.create_tool("saw", None, &[], &[]).unwrap();
+        store.join_family(traced.id, first.id).unwrap();
+        assert_eq!(store.get_tool(traced.id).unwrap().version, 3);
+        store.rename_tool(second.id, "tenon saw").unwrap();
+        assert_eq!(store.get_tool(first.id).unwrap().name, "tenon saw");
+        assert!(store.trash_tool(first.id).unwrap());
+        assert_eq!(store.list_trashed().unwrap().len(), 3);
+        assert!(store.delete_tool(second.id).unwrap());
+        assert!(store.list_trashed().unwrap().is_empty());
     }
 
     #[test]

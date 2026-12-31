@@ -140,6 +140,9 @@ pub struct CreateTool {
     /// The trace the outline came from.
     #[serde(default)]
     trace_id: Option<i64>,
+    /// A tool this is a newer version of.
+    #[serde(default)]
+    version_of: Option<i64>,
 }
 
 fn default_smoothed() -> bool {
@@ -177,7 +180,23 @@ async fn create_tool(
         store.set_trace_id(tool.id, trace_id)?;
         tool.trace_id = Some(trace_id);
     }
+    if let Some(of) = body.version_of {
+        store.join_family(tool.id, of)?;
+        // one name for every version: the one just given
+        tool = store.rename_tool(tool.id, &tool.name)?;
+    }
     Ok((StatusCode::CREATED, Json(tool)))
+}
+
+/// Copy a tool as its newest version: before a change, or to bring an old one back.
+async fn new_version(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<(StatusCode, Json<sporvaerk_store::Tool>), ApiError> {
+    Ok((
+        StatusCode::CREATED,
+        Json(state.lock_store()?.new_version(id)?),
+    ))
 }
 
 /// The query of `GET /api/tools`: with `?trash=1` the trashed tools, else the library.
@@ -467,9 +486,11 @@ async fn turn_tool(
             "this tool has no outline to turn".into(),
         ));
     }
+    if body.deg.rem_euclid(360.0) == 0.0 {
+        return Ok(Json(tool));
+    }
     let turn = sporvaerk_core::plumb::frame_turn(&tool.outline, body.deg);
-    apply_turn(&mut store, &tool, &turn)?;
-    Ok(Json(store.get_tool(id)?))
+    Ok(Json(apply_turn(&mut store, &tool, &turn)?))
 }
 
 /// The answer to a straighten: the tool as stored and the angle it was turned by (0.0 when
@@ -502,28 +523,30 @@ async fn straighten_tool(
             turned_deg: 0.0,
         }));
     };
-    apply_turn(&mut store, &tool, &turn)?;
     Ok(Json(Straightened {
-        tool: store.get_tool(id)?,
+        tool: apply_turn(&mut store, &tool, &turn)?,
         turned_deg: turn.deg,
     }))
 }
 
-/// Apply a frame turn to a stored tool: its outline and its finger holes turn together.
+/// Turn a tool's outline and finger holes together, as a new version: bins on the old one
+/// keep their shape until they switch.
 fn apply_turn(
     store: &mut sporvaerk_store::Store,
     tool: &sporvaerk_store::Tool,
     turn: &sporvaerk_core::plumb::FrameTurn,
-) -> Result<(), ApiError> {
+) -> Result<sporvaerk_store::Tool, ApiError> {
     let ring: Vec<sporvaerk_core::Point> = tool.outline.iter().map(|p| turn.apply(*p)).collect();
     let cuts: Vec<sporvaerk_core::Cut> = tool
         .finger_holes
         .iter()
         .map(|c| sporvaerk_core::plumb::turn_cut(c, turn))
         .collect();
-    store.set_outline(tool.id, &ring)?;
-    store.set_finger_holes(tool.id, &cuts)?;
-    Ok(())
+    let id = store.new_version(tool.id)?.id;
+    store.set_outline(id, &ring)?;
+    store.set_finger_holes(id, &cuts)?;
+    store.set_frame(id, (tool.frame_deg + turn.deg).rem_euclid(360.0))?;
+    Ok(store.get_tool(id)?)
 }
 
 /// The body of `POST /api/tools/{id}/name`: the new name, trimmed before storing.
@@ -1743,6 +1766,7 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/tools/trash/empty", post(empty_trash))
         .route("/api/tools/{id}", get(get_tool).delete(delete_tool))
         .route("/api/tools/{id}/trash", post(trash_tool))
+        .route("/api/tools/{id}/versions", post(new_version))
         .route("/api/tools/{id}/restore", post(restore_tool))
         .route("/api/tools/{id}/name", post(rename_tool))
         .route("/api/tools/{id}/thickness-profile", post(set_profile))
@@ -5513,10 +5537,15 @@ mod tests {
         let again = sporvaerk_core::plumb::plumb_rotation(&ring, &[]);
         assert!(again.abs() < 0.05, "plumb after straightening: {again}");
 
+        // the straightened shape is a new version; the tilted one is kept as it was
+        let next = v["tool"]["id"].as_i64().unwrap();
+        assert_ne!(next, id as i64);
+        assert_eq!(v["tool"]["version"], 2);
+
         // straightening a plumb outline does nothing and says so
         let (status, bytes) = post_json(
             &app,
-            &format!("/api/tools/{id}/straighten"),
+            &format!("/api/tools/{next}/straighten"),
             serde_json::json!({}),
         )
         .await;
@@ -5527,7 +5556,7 @@ mod tests {
         // turn by 90 degrees: the 100 x 20 bar becomes 20 x 100, centred on its box
         let (status, bytes) = post_json(
             &app,
-            &format!("/api/tools/{id}/turn"),
+            &format!("/api/tools/{next}/turn"),
             serde_json::json!({ "deg": 90.0 }),
         )
         .await;
