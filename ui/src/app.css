@@ -159,3 +159,8 @@ details > summary.advanced::before {
 details[open] > summary.advanced::before {
   content: '▾';
 }
+
+progress {
+  width: 100%;
+  accent-color: var(--accent);
+}

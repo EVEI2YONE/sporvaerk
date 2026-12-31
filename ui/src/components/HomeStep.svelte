@@ -231,6 +231,9 @@
           >
             {busy ? 'Working…' : 'Upload photo'}
           </button>
+          {#if busy}
+            <progress aria-label="Uploading the photo"></progress>
+          {/if}
         </div>
 
         {#if error}

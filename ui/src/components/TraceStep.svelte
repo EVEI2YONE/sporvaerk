@@ -74,7 +74,7 @@
   import { onDestroy, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import ToolPhotos from './ToolPhotos.svelte';
-  import type { ToolShots } from '../lib/sideProfile';
+  import { shotState, type ToolShots } from '../lib/sideProfile';
 
   let {
     uploaded,
@@ -200,8 +200,22 @@
     if (viewing !== 'front' && !shots.files[viewing]) show('front');
   });
   const showResult = $derived(
-    viewing !== 'front' || (traced !== null && correctedUrl !== null && view === 'result'),
+    viewing !== 'front' ? !!other : traced !== null && correctedUrl !== null && view === 'result',
   );
+  /** The photo pane's picture and sheet points: the front's, or an untraced side's. */
+  const sheet = $derived(viewing === 'front' ? undefined : shots.sheets?.[viewing]);
+  const pane = $derived.by(() => {
+    if (sheet)
+      return { url: sideUrls.find((s) => s.view === viewing)?.url, width: sheet.width, height: sheet.height, corners: sheet.corners, mode: 'sheet' };
+    if (viewing !== 'front' || !uploaded) return null;
+    return { url: photoUrl, width: uploaded.trace.width, height: uploaded.trace.height, corners, mode };
+  });
+
+  /** Change the viewed side's sheet. */
+  function onsheetedit(change: Partial<NonNullable<typeof sheet>>) {
+    const side = viewing;
+    onshots((s) => (s.sheets?.[side] ? { ...s, sheets: { ...s.sheets, [side]: { ...s.sheets[side], ...change } } } : s));
+  }
   const zoom = $derived(showResult ? zoomResult : zoomPhoto);
 
   function setZoom(v: ZoomState) {
@@ -406,7 +420,7 @@
 
   /** Map a pointer event to image pixels through the wrap's content box, inverting the zoom. */
   function toImage(event: { clientX: number; clientY: number }): Point | null {
-    const up = uploaded;
+    const up = pane;
     const el = wrapEl;
     if (!up || !el) return null;
     const b = contentBox(el);
@@ -417,10 +431,10 @@
       event.clientY - b.top,
       b.width,
       b.height,
-      up.trace.width,
-      up.trace.height,
+      up.width,
+      up.height,
     );
-    return clampPoint(p, up.trace.width, up.trace.height);
+    return clampPoint(p, up.width, up.height);
   }
 
   /** Wheel zoom, added non-passively so the page does not scroll under the cursor. */
@@ -533,13 +547,14 @@
     target: { kind: 'corner'; index: number } | { kind: 'ref'; which: 'start' | 'end' },
     p: Point,
   ) {
-    const up = uploaded;
+    const up = pane;
     if (!up) return;
-    const clamped = clampPoint(p, up.trace.width, up.trace.height);
+    const clamped = clampPoint(p, up.width, up.height);
     if (target.kind === 'corner') {
-      const next = corners.slice();
+      const next = up.corners.slice();
       next[target.index] = clamped;
-      corners = next;
+      if (sheet) onsheetedit({ corners: next });
+      else corners = next;
     } else if (target.which === 'start') {
       refStart = clamped;
     } else {
@@ -582,7 +597,7 @@
     event.preventDefault();
     const current =
       target.kind === 'corner'
-        ? corners[target.index]
+        ? pane?.corners[target.index]
         : target.which === 'start'
           ? refStart
           : refEnd;
@@ -612,7 +627,7 @@
     refStart && refEnd ? Math.hypot(refEnd.x - refStart.x, refEnd.y - refStart.y) : null,
   );
 
-  const sheetPolygon = $derived(corners.length === 4 ? polygonPoints(corners) : '');
+  const sheetPolygon = $derived(pane?.corners.length === 4 ? polygonPoints(pane.corners) : '');
   const caliperPath = $derived(
     refStart && refEnd
       ? `M ${refStart.x.toFixed(1)} ${refStart.y.toFixed(1)} L ${refEnd.x.toFixed(1)} ${refEnd.y.toFixed(1)}`
@@ -621,7 +636,7 @@
 
   // Handles and strokes live inside a scaled stage, so their sizes are given in CSS pixels and
   // converted: they stay grabbable whatever the photo's resolution or the zoom.
-  const imgW = $derived(uploaded?.trace.width ?? 0);
+  const imgW = $derived(pane?.width ?? 0);
   const hr = $derived(handleRadius(imgW, wrapWidth, zoom.scale));
   const stroke = $derived(imageLength(3, imgW, wrapWidth, zoom.scale));
   const handleStroke = $derived(imageLength(2, imgW, wrapWidth, zoom.scale));
@@ -821,6 +836,7 @@
     clearEdit();
     viewing = next;
     editHistory = stash[next] ?? null;
+    zoomPhoto = { ...IDENTITY };
     zoomResult = { ...IDENTITY };
   }
 
@@ -1196,9 +1212,16 @@
                 <button type="button" aria-pressed={viewing === item.view} onclick={() => show(item.view)} data-testid="view-{item.view}">
                   <img src={item.url} alt="" />
                   <span>{item.view}</span>
+                  {#if item.view !== 'front'}<small class="muted">{shotState(shots, item.view)}</small>{/if}
                 </button>
               {/each}
             </div>
+          </div>
+        {/if}
+        {#if viewing === 'front' && (busy || tracing)}
+          <div class="working" role="status">
+            {tracing ? 'Tracing the photo…' : 'Working…'}
+            <progress aria-label="Working on the front photo"></progress>
           </div>
         {/if}
         <div class="toolbar">
@@ -1386,33 +1409,30 @@
               <p class="error" role="alert" data-testid="edit-error">{editError}</p>
             {/if}
           </div>
-        {:else if viewing !== 'front'}
+        {:else if !pane}
           <img class="untraced" src={sideUrls.find((s) => s.view === viewing)?.url} alt="The {viewing} photo" />
-          <p class="muted small">
-            {shots.reading ? 'Tracing the photo…' : 'No outline for this photo: it needs all four corners of a sheet in view.'}
-          </p>
         {:else}
           <div
             class="wrap {panning ? 'panning' : ''}"
             bind:this={wrapEl}
             data-testid="photo-wrap"
-            style="aspect-ratio: {uploaded.trace.width} / {uploaded.trace.height}"
+            style="aspect-ratio: {pane.width} / {pane.height}"
           >
             <div class="stage" style="transform: {stageTransform(zoom)}">
-              <img src={photoUrl} alt="" draggable="false" />
+              <img src={pane.url} alt="" draggable="false" />
               <svg
-                viewBox="0 0 {uploaded.trace.width} {uploaded.trace.height}"
+                viewBox="0 0 {pane.width} {pane.height}"
                 preserveAspectRatio="none"
                 class="overlay"
               >
-                {#if mode === 'sheet' && sheetPolygon}
+                {#if pane.mode === 'sheet' && sheetPolygon}
                   <polygon
                     points={sheetPolygon}
                     fill="rgba(122,184,255,0.12)"
                     stroke="#7ab8ff"
                     stroke-width={stroke}
                   />
-                  {#each corners as c, i (i)}
+                  {#each pane.corners as c, i (i)}
                     <circle
                       cx={c.x}
                       cy={c.y}
@@ -1423,7 +1443,7 @@
                       aria-label="sheet corner {i + 1}"
                       aria-valuenow={Math.round(c.x)}
                       aria-valuemin={0}
-                      aria-valuemax={uploaded.trace.width}
+                      aria-valuemax={pane.width}
                       aria-valuetext="{Math.round(c.x)}, {Math.round(c.y)} px"
                       stroke-width={handleStroke}
                       onpointerdown={(e) => startDrag(e, { kind: 'corner', index: i })}
@@ -1432,7 +1452,7 @@
                     />
                   {/each}
                 {/if}
-                {#if mode === 'reference' && refStart && refEnd}
+                {#if pane.mode === 'reference' && refStart && refEnd}
                   <path d={caliperPath} stroke="#ffb74d" stroke-width={stroke * 1.3} fill="none" />
                   <circle
                     cx={refStart.x}
@@ -1444,7 +1464,7 @@
                     aria-label="caliper start"
                     aria-valuenow={Math.round(refStart.x)}
                     aria-valuemin={0}
-                    aria-valuemax={uploaded.trace.width}
+                    aria-valuemax={pane.width}
                     aria-valuetext="{Math.round(refStart.x)}, {Math.round(refStart.y)} px"
                     stroke-width={handleStroke}
                     onpointerdown={(e) => startDrag(e, { kind: 'ref', which: 'start' })}
@@ -1461,7 +1481,7 @@
                     aria-label="caliper end"
                     aria-valuenow={Math.round(refEnd.x)}
                     aria-valuemin={0}
-                    aria-valuemax={uploaded.trace.width}
+                    aria-valuemax={pane.width}
                     aria-valuetext="{Math.round(refEnd.x)}, {Math.round(refEnd.y)} px"
                     stroke-width={handleStroke}
                     onpointerdown={(e) => startDrag(e, { kind: 'ref', which: 'end' })}
@@ -1471,6 +1491,20 @@
                 {/if}
               </svg>
             </div>
+          </div>
+        {/if}
+        {#if sheet && !other}
+          <div class="side-points">
+            <label for="side-paper">Sheet size</label>
+            <select id="side-paper" value={sheet.paper} onchange={(e) => onsheetedit({ paper: e.currentTarget.value })}>
+              {#each PAPERS as p (p.id)}
+                <option value={p.id}>{p.label}</option>
+              {/each}
+            </select>
+            <button type="button" class="primary" onclick={() => onsheetedit({ set: true })} data-testid="set-points">
+              {sheet.set ? 'Points set' : 'Set points'}
+            </button>
+            <span class="muted small">Drag the corners onto the sheet's corners, set them, then trace under Photos.</span>
           </div>
         {/if}
         <p class="muted small note">
@@ -1693,7 +1727,7 @@
         <details class="sec" open data-testid="sec-photos">
           <summary><span class="sec-name">Photos (additional sides)</span></summary>
           <div class="sec-body">
-            <ToolPhotos {shots} outline={frontPoints} {model} {onshots} />
+            <ToolPhotos {shots} outline={frontPoints} {model} {onshots} onshow={show} />
           </div>
         </details>
 
@@ -1819,6 +1853,22 @@
     width: 100%;
     height: 3.5rem;
     object-fit: contain;
+  }
+  .side-points {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .side-points label {
+    margin: 0;
+  }
+  .side-points select {
+    width: auto;
+  }
+  .working {
+    font-size: var(--text-xs);
+    color: var(--muted);
   }
   .untraced {
     max-width: 100%;

@@ -1,22 +1,26 @@
 <script lang="ts">
   import { setTraceSheet, tracePhoto, uploadTrace, type Point } from '../lib/api';
-  import { profileFromSide, type ToolShots } from '../lib/sideProfile';
-  import { largestOutline } from '../lib/trace';
+  import { profileFromSide, shotState, type ToolShots } from '../lib/sideProfile';
+  import { cornersFromPairs, cornersToPairs, insetQuad, largestOutline, orderCorners } from '../lib/trace';
 
-  /** The extra photos of a tool being traced. They are held until the tool is saved and each is
-   *  traced to be checked in the left pane; a side photo's outline sets the depth along the
-   *  length, and the other angles are only kept with the tool. */
+  /** The extra photos of a tool being traced. They are held until the tool is saved. Each is
+   *  uploaded, has its sheet points placed in the left pane, and is traced on request, one at a
+   *  time. A traced side photo's outline sets the depth along the length; the other angles are
+   *  only kept with the tool. */
   let {
     shots,
     outline,
     model,
     onshots,
+    onshow,
   }: {
     shots: ToolShots;
     /** The traced outline, empty until there is one. */
     outline: Point[];
     model: string;
     onshots: (change: (s: ToolShots) => ToolShots) => void;
+    /** Put a view's photo in the left pane. */
+    onshow: (view: string) => void;
   } = $props();
 
   const SIDES = [
@@ -29,7 +33,10 @@
     { view: 'bottom', name: 'Bottom', hint: 'Kept for reference.' },
   ];
 
-  let note = $state('');
+  /** The photos ticked for "Trace selected". */
+  let ticked = $state<string[]>([]);
+  const ready = $derived(Object.keys(shots.files).filter((v) => ['Ready to trace', 'Failed'].includes(shotState(shots, v)) && shots.sheets?.[v]?.set));
+  const chosen = $derived(ready.filter((v) => ticked.includes(v)));
 
   const urls = $derived(
     Object.fromEntries(Object.entries(shots.files).map(([v, f]) => [v, URL.createObjectURL(f)])),
@@ -40,7 +47,8 @@
   });
 
   const depth = $derived.by(() => {
-    if (!shots.side) return '';
+    const unread = (shots.files.left || shots.files.right) && !shots.reading;
+    if (!shots.side) return unread ? 'Trace a side photo to set the depth.' : '';
     if (outline.length < 3) return 'Side photo read. It sets the depth when the bin is made.';
     const p = profileFromSide(shots.side, outline, shots.flip);
     const thick = p.stations.map((s) => s.thickness_mm);
@@ -49,67 +57,94 @@
     return `${text} It measures ${Math.round(p.sideLength)} mm long and the outline ${Math.round(p.toolLength)} mm, so check it.`;
   });
 
+  /** A map without one view, unset once empty. */
+  function omit<T>(map: Record<string, T> | undefined, view: string) {
+    const rest = { ...map };
+    delete rest[view];
+    return Object.keys(rest).length ? rest : undefined;
+  }
+
+  /** Drop what was read from a view's photo, before it is replaced or removed. */
+  const forget = (s: ToolShots, view: string): ToolShots => ({
+    ...s,
+    sheets: omit(s.sheets, view),
+    traces: omit(s.traces, view),
+    reading: omit(s.reading, view),
+    errors: omit(s.errors, view),
+    ...(view === s.sideView ? { side: undefined, sideView: undefined, flip: false } : {}),
+  });
+
   function add(view: string, input: HTMLInputElement) {
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    note = '';
-    const sets = view === 'left' || view === 'right';
-    onshots((s) => ({
-      ...s,
-      files: { ...s.files, [view]: file },
-      traces: without(s.traces, view),
-      ...(sets ? { side: undefined, sideView: view } : {}),
-      reading: true,
-    }));
-    void readSide(view, file);
+    onshots((s) => ({ ...forget(s, view), files: { ...s.files, [view]: file } }));
+    void upload(view, file);
   }
 
   function remove(view: string) {
-    note = '';
-    onshots((s) => {
-      const files = { ...s.files };
-      delete files[view];
-      const traces = without(s.traces, view);
-      return view === s.sideView ? { files, traces } : { ...s, files, traces };
-    });
+    onshots((s) => ({ ...forget(s, view), files: omit(s.files, view) ?? {} }));
   }
 
-  const without = (traces: ToolShots['traces'], view: string) => {
-    const rest = { ...traces };
-    delete rest[view];
-    return rest;
-  };
+  /** Change a view's state, unless its photo was removed or replaced: then stop working on it. */
+  function settle(view: string, file: File, change: (s: ToolShots) => Partial<ToolShots>) {
+    if (shots.files[view] !== file) return false;
+    onshots((s) => ({ ...s, ...change(s) }));
+    return true;
+  }
 
-  /** Trace a photo on its sheet, as the front photo is traced. */
-  async function readSide(view: string, file: File) {
-    let side: Point[] | undefined;
-    let trace: NonNullable<ToolShots['traces']>[string] | undefined;
+  const step = (view: string, file: File, text: string) =>
+    settle(view, file, (s) => ({ reading: { ...s.reading, [view]: text }, errors: omit(s.errors, view) }));
+
+  const fail = (view: string, file: File, e: unknown) =>
+    settle(view, file, (s) => ({
+      reading: omit(s.reading, view),
+      errors: { ...s.errors, [view]: e instanceof Error ? e.message : String(e) },
+    }));
+
+  /** Upload a photo and seed its sheet points; nothing is scaled or traced yet. */
+  async function upload(view: string, file: File) {
+    step(view, file, 'Uploading…');
     try {
       const up = await uploadTrace(file);
-      const corners = up.trace.corners;
-      if (!corners) throw new Error(`No sheet found in the ${view} photo. Show all four corners.`);
-      await setTraceSheet(up.trace.id, corners, up.paper ?? 'a4');
-      const traced = await tracePhoto(up.trace.id, model);
+      const { id, width, height, corners } = up.trace;
+      const sheet = { id, width, height, paper: up.paper ?? 'a4', corners: corners ? cornersFromPairs(corners) : insetQuad(width, height) };
+      settle(view, file, (s) => ({ reading: omit(s.reading, view), sheets: { ...s.sheets, [view]: sheet } }));
+    } catch (e) {
+      fail(view, file, e);
+    }
+  }
+
+  /** Traces run one at a time, in the order asked, while other photos are worked on. */
+  let queue = Promise.resolve();
+  function trace(views: string[]) {
+    for (const view of views) {
+      const file = shots.files[view];
+      if (step(view, file, 'Queued')) queue = queue.then(() => traceShot(view, file));
+    }
+  }
+
+  /** Scale a photo on its sheet points and trace it, as the front photo is. */
+  async function traceShot(view: string, file: File) {
+    if (!step(view, file, 'Scaling…')) return;
+    const sheet = shots.sheets![view];
+    try {
+      await setTraceSheet(sheet.id, cornersToPairs(orderCorners(sheet.corners)), sheet.paper);
+      // the model gives no percentage, so the step is all there is to show
+      if (!step(view, file, 'Tracing…')) return;
+      const traced = await tracePhoto(sheet.id, model);
       const i = largestOutline(traced.outlines);
       if (i === null) throw new Error(`No tool found in the ${view} photo.`);
-      side = traced.outlines[i].points;
-      trace = { id: up.trace.id, traced };
+      const side = view === 'left' || view === 'right' ? traced.outlines[i].points : null;
+      settle(view, file, (s) => ({
+        reading: omit(s.reading, view),
+        traces: { ...s.traces, [view]: { id: sheet.id, traced } },
+        // the side traced last sets the depth
+        ...(side ? { side, sideView: view, flip: false } : {}),
+      }));
     } catch (e) {
-      note = e instanceof Error ? e.message : String(e);
+      fail(view, file, e);
     }
-    // a photo removed or replaced since no longer counts
-    const sets = view === 'left' || view === 'right';
-    onshots((s) =>
-      s.files[view] === file
-        ? {
-            ...s,
-            reading: false,
-            traces: trace ? { ...s.traces, [view]: trace } : s.traces,
-            ...(sets ? { side, flip: false } : {}),
-          }
-        : s,
-    );
   }
 </script>
 
@@ -121,18 +156,36 @@
       {:else}
         <span class="plus" aria-hidden="true">+</span>
       {/if}
+      {#if urls[slot.view]}
+        <span class="state" role="status">
+          {shotState(shots, slot.view)}
+          {#if shots.reading?.[slot.view]}
+            <progress aria-label={`Working on the ${slot.name} photo`}></progress>
+          {/if}
+        </span>
+      {/if}
       <input
         type="file"
         accept="image/*"
         aria-label={`Upload the ${slot.name} photo`}
-        disabled={shots.reading}
         onchange={(e) => add(slot.view, e.currentTarget)}
       />
     </label>
     <figcaption>
       <strong>{slot.name}</strong>
       {#if urls[slot.view]}
-        <button type="button" disabled={shots.reading} onclick={() => remove(slot.view)}>Remove</button>
+        <button type="button" onclick={() => remove(slot.view)}>Remove</button>
+      {/if}
+      {#if shots.sheets?.[slot.view] && !shots.traces?.[slot.view] && !shots.reading?.[slot.view]}
+        <label class="tick">
+          <input type="checkbox" value={slot.view} bind:group={ticked} disabled={!ready.includes(slot.view)} />
+          Select
+        </label>
+        <button type="button" onclick={() => onshow(slot.view)}>Place points</button>
+        <button type="button" disabled={!ready.includes(slot.view)} onclick={() => trace([slot.view])}>Trace</button>
+      {/if}
+      {#if shots.errors?.[slot.view]}
+        <span class="error" role="alert">{shots.errors[slot.view]}</span>
       {/if}
       <span>{slot.hint}</span>
     </figcaption>
@@ -145,10 +198,8 @@
     {@render card(slot)}
   {/each}
 </div>
-{#if shots.reading || note || depth}
-  <p class="note" role="status" data-testid="photo-note">
-    {shots.reading ? 'Tracing the photo…' : note || depth}
-  </p>
+{#if depth}
+  <p class="note" role="status" data-testid="photo-note">{depth}</p>
 {/if}
 {#if shots.side}
   <label class="note">
@@ -172,7 +223,33 @@
   </div>
 </details>
 
+{#if ready.length > 0}
+  <div class="run">
+    <button type="button" onclick={() => trace(ready)} data-testid="trace-all">Trace all ({ready.length})</button>
+    <button type="button" disabled={chosen.length === 0} onclick={() => trace(chosen)} data-testid="trace-selected">
+      Trace selected ({chosen.length})
+    </button>
+  </div>
+{/if}
+
 <style>
+  .run {
+    display: flex;
+    gap: 0.5rem;
+  }
+  .tick {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin: 0;
+  }
+  .tick input {
+    width: auto;
+  }
+  .error {
+    width: 100%;
+    color: var(--error, #e5534b);
+  }
   .cards {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -200,10 +277,22 @@
   .frame:hover {
     border-color: var(--accent);
   }
+  /* Taken out of the grid, so a tall photo cannot grow its row and be cut off. */
   img {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: contain;
+  }
+  .state {
+    position: absolute;
+    inset: auto 0 0;
+    display: grid;
+    gap: 0.2rem;
+    padding: 0.3rem 0.5rem;
+    background: var(--elevated);
+    font-size: var(--text-xs);
   }
   .plus {
     color: var(--muted);

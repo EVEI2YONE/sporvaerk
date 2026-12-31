@@ -1987,10 +1987,14 @@ one being traced: the left and right sides together, and behind "More angles (ad
 top and bottom. They MUST be saved with the tool when its bin is generated, and a side photo MUST
 set its depth along the length. The bin step MUST NOT offer photo uploads.
 
-Each added photo that shows its sheet MUST be traced. A strip beside the photo, never over it, MUST
-switch the left pane between the front and the other photos, where their points are edited as the
-front's are, each with its own undo steps. An edit to the side that sets the depth MUST change the
-depth. The back, top and bottom outlines change nothing in the model.
+An added photo MUST only be uploaded: nothing is scaled or traced until asked. Its sheet corners
+MUST be placed in the left pane, then it MUST be traceable on its own, with the ticked photos, or
+with all that are ready. Traces MUST run one at a time, leaving every other photo usable, and each
+photo MUST show where it stands (uploading, needs points, ready, queued, scaling, tracing, done or
+failed). Removing or replacing a photo MUST work at any point. A strip beside the photo, never over
+it, MUST switch the left pane between the front and the other photos, where traced points are
+edited as the front's are, each with its own undo steps. An edit to the side that sets the depth
+MUST change the depth. The back, top and bottom outlines change nothing in the model.
 
 #### Scenario: A side's points are corrected
 
@@ -1999,14 +2003,15 @@ depth. The back, top and bottom outlines change nothing in the model.
 
 #### Scenario: A side photo sets the depth
 
-- **WHEN** a side photo with a sheet is added and Generate bin is pressed
+- **WHEN** a side photo is added, its points set, it is traced and Generate bin is pressed
 - **THEN** the new tool keeps the photo and its thickness profile comes from the side outline
 
 ### Requirement: The bin resizes to fit or keeps a fixed size
 
 Dimensions MUST offer **Bin size**: **Resizes to fit** (the default), where adding, turning or
-removing tools refits the grid, and **Fixed**, which shows the grid width and length in cells and
-keeps them through every change. Only those fields and Fit grid MUST change a fixed grid. The
+removing tools refits the grid, and **Fixed**, which keeps the grid through every change. The
+grid width and length in cells MUST always be shown, and typing one MUST fix the bin at it. Only
+those fields and Fit grid MUST change a fixed grid. The
 choice MUST be kept with the bin.
 
 #### Scenario: A turn in a fixed bin keeps the grid

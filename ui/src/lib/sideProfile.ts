@@ -8,14 +8,28 @@ export const SIDE_STATIONS = 8;
 /** Extra photos of the tool being traced, by view, held until the tool is saved. */
 export type ToolShots = {
   files: Record<string, File>;
+  /** Each uploaded photo and the sheet corners on it, in its own pixels; `set` once confirmed. */
+  sheets?: Record<string, { id: number; width: number; height: number; paper: string; corners: Point[]; set?: boolean }>;
+  /** Why a photo's upload or trace failed. */
+  errors?: Record<string, string>;
   /** Each photo that could be traced: its session, and the outline as it now stands. */
   traces?: Record<string, { id: number; traced: Traced }>;
   /** The traced outline of the side photo in `sideView`: it sets the depth. */
   side?: Point[];
   sideView?: string;
   flip?: boolean;
-  reading?: boolean;
+  /** The step each photo still being read is on, by view; unset when none is. */
+  reading?: Record<string, string>;
 };
+
+/** Where a photo stands: the step it is on, or what it waits for. Empty without a photo. */
+export function shotState(s: ToolShots, view: string): string {
+  if (!s.files[view]) return '';
+  if (s.reading?.[view]) return s.reading[view];
+  if (s.errors?.[view]) return 'Failed';
+  if (s.traces?.[view]) return 'Done';
+  return s.sheets?.[view]?.set ? 'Ready to trace' : 'Needs points';
+}
 
 /** A ring as (along, across) pairs on its longer side, and its reach along it. */
 function lengthways(ring: Point[]) {
