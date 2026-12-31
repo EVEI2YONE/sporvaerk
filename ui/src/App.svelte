@@ -207,6 +207,8 @@
       if (!res.ok) throw new Error('the photo of this tool is gone; upload it again');
       const blob = await res.blob();
       await onfile(new File([blob], tool.name, { type: blob.type }));
+      // the upload's own error shows on the home page only
+      if (photoError) throw new Error(photoError);
       versionName = nextVersionName(tool.name);
     } catch (e) {
       libraryError = e instanceof Error ? e.message : String(e);
