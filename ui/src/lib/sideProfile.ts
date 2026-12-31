@@ -5,7 +5,8 @@
 import type { Point, Station, Traced } from './api';
 import { largestOutline } from './trace';
 
-export const SIDE_STATIONS = 8;
+/** How many places along the length, and strips across it, the floor is sampled at. */
+export const SIDE_STATIONS = 32;
 
 /** Extra photos of the tool being traced, by view, held until the tool is saved. */
 /** A side photo's scale, by its paper's corners or by a length measured with a caliper, in the
@@ -142,6 +143,14 @@ function across(uv: { u: number; v: number }[], a: number, b: number): [number, 
 const SLICES = Array.from({ length: SIDE_STATIONS }, (_, k) => k);
 const tenth = (v: number) => Math.round(v * 10) / 10;
 
+/** Even out the noise of a traced edge without ever asking for a shallower floor: take the
+ *  deepest (or least raised) of each value and its neighbours, then average those. */
+function even(values: number[], pick: (...n: number[]) => number) {
+  const near = (v: number[], i: number) => v.slice(Math.max(0, i - 1), i + 2);
+  const first = values.map((_, i) => pick(...near(values, i)));
+  return first.map((_, i) => near(first, i).reduce((a, b) => a + b) / near(first, i).length);
+}
+
 /** A side outline in slices from its top: the tool's thickness in each, and how far its back
  *  face is off the ground the tool rests on, front face up. */
 function fromSide(s: ToolShots, view: string, ring: Point[]) {
@@ -156,7 +165,11 @@ function fromSide(s: ToolShots, view: string, ring: Point[]) {
     return across(uv, along.lo + i * slice, along.lo + (i + 1) * slice);
   });
   const ground = Math.min(...spans.map(([lo]) => lo));
-  return { thickness: spans.map(([lo, hi]) => hi - lo), under: spans.map(([lo]) => lo - ground), length: along.span };
+  return {
+    thickness: even(spans.map(([lo, hi]) => hi - lo), Math.max),
+    under: even(spans.map(([lo]) => lo - ground), Math.min),
+    length: along.span,
+  };
 }
 
 /** An end outline in strips from the front photo's left: how far the back face rises in each,
@@ -171,7 +184,10 @@ function fromEnd(s: ToolShots, view: string, ring: Point[]) {
   const low = Math.min(...uv.map((p) => p.v));
   const strip = width / SIDE_STATIONS;
   return {
-    rise: SLICES.map((k) => Math.min(1, Math.max(0, (across(uv, lo + k * strip, lo + (k + 1) * strip)[0] - low) / width))),
+    rise: even(
+      SLICES.map((k) => Math.min(1, Math.max(0, (across(uv, lo + k * strip, lo + (k + 1) * strip)[0] - low) / width))),
+      Math.min,
+    ),
     height: Math.max(...uv.map((p) => p.v)) - low,
   };
 }

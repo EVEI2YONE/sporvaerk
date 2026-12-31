@@ -180,14 +180,11 @@ pub fn build_bin(spec: &BinSpec, pockets: &[Pocket]) -> Result<Bin, GeomError> {
     }
 
     // top-edge chamfers: a tapered bevel around every pocket and finger hole. The bevel's
-    // floor is the pocket's own depth, or its shallowest band when it is profiled.
+    // floor is the pocket's own depth, or its shallowest point when it is profiled.
     if spec.cutout_chamfer > 0.0 {
         for p in pockets {
-            let floor_depth = match pocket::profile_bands(p, spec, max_depth, outer_w, outer_h) {
-                Some(bands) => bands
-                    .iter()
-                    .map(|b| b.depth_mm)
-                    .fold(f64::INFINITY, f64::min),
+            let floor_depth = match pocket::profile_floor(p, spec, max_depth, outer_w, outer_h) {
+                Some(floor) => floor.shallowest(),
                 None => sporvaerk_core::resolve_pocket_depth(
                     p.depth_override,
                     None,
@@ -595,11 +592,12 @@ mod tests {
         };
         // the 6 mm step survives the cap: half at 20, half at 14
         assert_close(removed(Vec::new()), 40.0 * 20.0 * 17.0, 0.05, "shifted");
-        // the outer quarters rise by 0.2 of the 20 mm width, the middle stays
+        // the outer eighths rise by 0.2 of the 20 mm width and ease down to the flat middle:
+        // 2 mm on average, to the mesh's fineness
         assert_close(
             removed(vec![0.2, 0.0, 0.0, 0.2]),
-            40.0 * 20.0 * 17.0 - 40.0 * 10.0 * 4.0,
-            0.05,
+            40.0 * 20.0 * 15.0,
+            10.0,
             "curved across",
         );
     }

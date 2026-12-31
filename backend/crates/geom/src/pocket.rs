@@ -1,14 +1,11 @@
-//! Pocket cutters: one flat extrusion, or one prism per depth band for a profiled tool.
+//! Pocket cutters: one flat extrusion, or one with a shaped floor for a profiled tool.
 
 use crate::shell::extrude;
 use crate::spec::{BinSpec, Pocket};
 use manifold_rust::cross_section::CrossSection;
 use manifold_rust::linalg::{Vec2, Vec3};
 use manifold_rust::manifold::Manifold;
-use manifold_rust::types::OpType;
-use sporvaerk_core::{
-    Band, MIN_POCKET_DEPTH_MM, ThicknessStation, cap_bands, depth_bands, resolve_pocket_depth,
-};
+use sporvaerk_core::{MIN_POCKET_DEPTH_MM, ThicknessStation, resolve_pocket_depth, station_depth};
 
 /// The inset of the pocket clip rectangle: the wall thickness, or the lip's inward reach.
 pub fn bin_interior_inset(wall_thickness: f64, stacking_lip: bool) -> f64 {
@@ -96,15 +93,104 @@ pub fn pocket_section(
     }
 }
 
-/// The depth bands for a pocket with a profile, capped at its ceiling. None when the pocket
-/// is flat (no profile, or every band equals the ceiling).
-pub fn profile_bands(
+/// How finely the floor of a profiled pocket is meshed, mm.
+const FLOOR_MESH_MM: f64 = 2.0;
+/// Where the outline's width across the axis is read, to scale the cross shape by.
+const WIDTH_SAMPLES: usize = 64;
+
+/// The floor of a profiled pocket: a smooth surface through the depths along the profile axis,
+/// curved across it where a cross shape is known.
+pub struct Floor {
+    /// The axis in the solid's frame, as (cos, sin).
+    axis: (f64, f64),
+    /// (position along the axis, depth).
+    along: Vec<(f64, f64)>,
+    /// (part of the width from one side, rise as a part of the width).
+    cross: Vec<(f64, f64)>,
+    /// (position along the axis, middle of the outline across it) and (position, its width).
+    middle: Vec<(f64, f64)>,
+    width: Vec<(f64, f64)>,
+}
+
+impl Floor {
+    /// The cut depth under a point of the solid's frame.
+    pub fn depth(&self, x: f64, y: f64) -> f64 {
+        let (c, s) = self.axis;
+        let (u, v) = (x * c + y * s, x * s - y * c);
+        let deep = curve(&self.along, u);
+        if self.cross.is_empty() {
+            return deep;
+        }
+        let width = curve(&self.width, u);
+        if width <= 1e-9 {
+            return deep;
+        }
+        let across = ((v - curve(&self.middle, u)) / width + 0.5).clamp(0.0, 1.0);
+        (deep - curve(&self.cross, across) * width).max(MIN_POCKET_DEPTH_MM.min(deep))
+    }
+
+    /// The shallowest the floor gets.
+    pub fn shallowest(&self) -> f64 {
+        let deep = self.along.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+        let rise = self.cross.iter().map(|p| p.1).fold(0.0, f64::max);
+        let wide = self.width.iter().map(|p| p.1).fold(0.0, f64::max);
+        (deep - rise * wide).max(MIN_POCKET_DEPTH_MM.min(deep))
+    }
+}
+
+/// A smooth curve through points sorted by x that never overshoots them (Fritsch–Carlson),
+/// held level past both ends.
+fn curve(points: &[(f64, f64)], x: f64) -> f64 {
+    let n = points.len();
+    let i = points.partition_point(|p| p.0 <= x);
+    if i == 0 {
+        return points[0].1;
+    }
+    if i == n {
+        return points[n - 1].1;
+    }
+    let secant = |k: usize| (points[k + 1].1 - points[k].1) / (points[k + 1].0 - points[k].0);
+    let slope = |k: usize| {
+        if k == 0 || k == n - 1 || points[k + 1].0 - points[k].0 <= 1e-9 {
+            return 0.0;
+        }
+        let (before, after) = (secant(k - 1), secant(k));
+        if before * after <= 0.0 {
+            0.0
+        } else {
+            2.0 * before * after / (before + after)
+        }
+    };
+    let ((x0, y0), (x1, y1)) = (points[i - 1], points[i]);
+    let h = x1 - x0;
+    let t = (x - x0) / h;
+    let (t2, t3) = (t * t, t * t * t);
+    y0 * (2.0 * t3 - 3.0 * t2 + 1.0)
+        + slope(i - 1) * h * (t3 - 2.0 * t2 + t)
+        + y1 * (3.0 * t2 - 2.0 * t3)
+        + slope(i) * h * (t3 - t2)
+}
+
+/// Each sample as `of` its neighbours and itself.
+fn near(values: &[f64], of: impl Fn(&[f64]) -> f64) -> Vec<f64> {
+    (0..values.len())
+        .map(|i| of(&values[i.saturating_sub(3)..(i + 4).min(values.len())]))
+        .collect()
+}
+
+fn mean(values: &[f64]) -> f64 {
+    values.iter().sum::<f64>() / values.len() as f64
+}
+
+/// The floor for a pocket with a profile, capped at its ceiling. None when the pocket is flat
+/// (no profile, or one level at the ceiling with nothing to curve it).
+pub fn profile_floor(
     p: &Pocket,
     spec: &BinSpec,
     max_depth: f64,
     outer_w: f64,
     outer_h: f64,
-) -> Option<Vec<Band>> {
+) -> Option<Floor> {
     let profile = p.profile.as_ref()?;
     if profile.stations.is_empty() || profile.t_max <= 0.0 {
         return None;
@@ -112,53 +198,84 @@ pub fn profile_bands(
     // the axis is in the tool frame; the solid mirrors y, so the angle negates
     let a = -profile.axis_deg.to_radians();
     let (c, s) = (a.cos(), a.sin());
-    let us: Vec<f64> = p
+    let ring: Vec<(f64, f64)> = p
         .points
         .iter()
         .map(|pt| {
             let q = crate::layout_to_solid(*pt, outer_w, outer_h);
-            q.x * c + q.y * s
+            (q.x * c + q.y * s, q.x * s - q.y * c)
         })
         .collect();
-    let u_min = us.iter().cloned().fold(f64::INFINITY, f64::min);
-    let u_max = us.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let u_min = ring.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
+    let u_max = ring.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max);
     let span = u_max - u_min;
     if span <= 1e-9 {
         return None;
     }
-    let mut stations: Vec<ThicknessStation> = profile
+    let ceiling = resolve_pocket_depth(p.depth_override, None, spec.cutout_depth, max_depth);
+    let mut along: Vec<(f64, f64)> = profile
         .stations
         .iter()
-        .map(|st| ThicknessStation {
-            u: u_min + st.f.clamp(0.0, 1.0) * span,
-            thickness_mm: st.thickness_mm,
+        .map(|st| {
+            let station = ThicknessStation {
+                u: u_min + st.f.clamp(0.0, 1.0) * span,
+                thickness_mm: st.thickness_mm,
+            };
+            (
+                station.u,
+                station_depth(&station, profile.t_max, profile.step_mm),
+            )
         })
         .collect();
-    stations.sort_by(|a, b| a.u.partial_cmp(&b.u).unwrap());
-    let bands = depth_bands(&stations, profile.t_max, profile.step_mm);
-    let ceiling = resolve_pocket_depth(p.depth_override, None, spec.cutout_depth, max_depth);
+    along.sort_by(|a, b| a.0.total_cmp(&b.0));
     // a tool taller than the cut keeps its shape: its deepest point sits at the cut depth and
     // the rest rises from there, standing that much prouder of the bin
-    let over = bands.iter().map(|b| b.depth_mm).fold(ceiling, f64::max) - ceiling;
-    let bands: Vec<Band> = bands
-        .iter()
-        .map(|b| Band {
-            depth_mm: b.depth_mm - over,
-            ..*b
-        })
-        .collect();
-    let mut capped = cap_bands(&bands, ceiling, profile.step_mm);
-    let flat = capped.len() <= 1 && (capped[0].depth_mm - ceiling).abs() < 1e-9;
-    if flat && profile.cross.is_empty() {
+    let over = along.iter().map(|p| p.1).fold(ceiling, f64::max) - ceiling;
+    for point in &mut along {
+        point.1 = ceiling.min(MIN_POCKET_DEPTH_MM.max(point.1 - over));
+    }
+    if profile.cross.is_empty() && along.iter().all(|p| (p.1 - ceiling).abs() < 1e-9) {
         return None;
     }
-    // the end bands run 1 mm past the pocket, so rounding leaves no sliver at an end
-    capped.first_mut()?.u0 = u_min - 1.0;
-    capped.last_mut()?.u1 = u_max + 1.0;
-    Some(capped)
+
+    // how wide the outline is, and where its middle lies, all along the axis
+    // the rounded corners at either end say nothing about the width, so they are left out
+    let at: Vec<f64> = (0..WIDTH_SAMPLES)
+        .map(|k| u_min + span * (0.06 + 0.88 * (k as f64 + 0.5) / WIDTH_SAMPLES as f64))
+        .collect();
+    let extents: Vec<(f64, f64)> = at
+        .iter()
+        .map(|&u| {
+            let hits = (0..ring.len()).filter_map(|i| {
+                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+                ((a.0 - u) * (b.0 - u) <= 0.0 && a.0 != b.0)
+                    .then(|| a.1 + (b.1 - a.1) * (u - a.0) / (b.0 - a.0))
+            });
+            hits.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+                (lo.min(v), hi.max(v))
+            })
+        })
+        .collect();
+    let widths: Vec<f64> = extents.iter().map(|(lo, hi)| (hi - lo).max(0.0)).collect();
+    let middles: Vec<f64> = extents.iter().map(|(lo, hi)| (lo + hi) / 2.0).collect();
+    // never read wider than nearby, so a traced edge's noise does not reach the floor
+    let low = near(&widths, |v| v.iter().copied().fold(f64::INFINITY, f64::min));
+    let strips = profile.cross.len() as f64;
+    Some(Floor {
+        axis: (c, s),
+        along,
+        cross: profile
+            .cross
+            .iter()
+            .enumerate()
+            .map(|(k, rise)| ((k as f64 + 0.5) / strips, *rise))
+            .collect(),
+        middle: at.iter().copied().zip(near(&middles, mean)).collect(),
+        width: at.iter().copied().zip(near(&low, mean)).collect(),
+    })
 }
 
-/// Cut the pocket: the flat extrusion, or the union of its depth bands.
+/// Cut the pocket: the flat extrusion, or one whose underside follows the profile's floor.
 pub fn pocket_cutter(
     p: &Pocket,
     spec: &BinSpec,
@@ -169,70 +286,26 @@ pub fn pocket_cutter(
 ) -> Option<Manifold> {
     let clip = interior_rect(spec);
     let cs = pocket_section(p, outer_w, outer_h, &clip)?;
+    let solids = cs.to_polygons();
 
-    if let Some(bands) = profile_bands(p, spec, max_depth, outer_w, outer_h) {
-        let profile = p.profile.as_ref().unwrap();
-        let a = -profile.axis_deg.to_radians();
-        let (c, s) = (a.cos(), a.sin());
-        let reach = 1000.0;
-        // the part of the outline between two stations along the axis and two lines beside it
-        let slab = |u0: f64, u1: f64, v0: f64, v1: f64| {
-            let at = |u: f64, v: f64| Vec2::new(u * c + v * s, u * s - v * c);
-            CrossSection::from_polygon_with_fill_rule(
-                vec![at(u0, v1), at(u1, v1), at(u1, v0), at(u0, v0)],
-                2,
-            )
-        };
-        let mut prisms = Vec::new();
-        for b in &bands {
-            if b.depth_mm <= 0.0 || b.u1 - b.u0 <= 1e-9 {
-                continue;
-            }
-            let piece = cs.intersection(&slab(b.u0, b.u1, -reach, reach));
-            if piece.area() <= 0.0 {
-                continue;
-            }
-            let mut cells = Vec::new();
-            if profile.cross.is_empty() {
-                cells.push((piece, b.depth_mm));
-            } else {
-                // the end view's shape, scaled to how wide the tool is here
-                let (lo, hi) = piece
-                    .to_polygons()
-                    .iter()
-                    .flatten()
-                    .map(|p| p.x * s - p.y * c)
-                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
-                        (lo.min(v), hi.max(v))
-                    });
-                let strip = (hi - lo) / profile.cross.len() as f64;
-                for (k, rise) in profile.cross.iter().enumerate() {
-                    let v0 = lo + k as f64 * strip;
-                    let cell = piece.intersection(&slab(b.u0, b.u1, v0, v0 + strip));
-                    let depth = (b.depth_mm - rise * (hi - lo)).max(MIN_POCKET_DEPTH_MM);
-                    cells.push((cell, depth));
-                }
-            }
-            for (cell, depth) in cells {
-                if cell.area() <= 0.0 {
-                    continue;
-                }
-                let prism = extrude(&cell.to_polygons(), depth).translate(Vec3::new(
-                    0.0,
-                    0.0,
-                    wall_top_z - depth,
-                ));
-                prisms.push(prism);
-            }
-        }
-        if prisms.is_empty() {
-            return None;
-        }
-        return Some(Manifold::batch_boolean(&prisms, OpType::Add));
+    if let Some(floor) = profile_floor(p, spec, max_depth, outer_w, outer_h) {
+        // a 1 mm slab, meshed finely, then stretched from the floor up to the top face
+        return Some(
+            extrude(&solids, 1.0)
+                .refine_to_length(FLOOR_MESH_MM)
+                .warp(|v| {
+                    v.z = if v.z < 0.5 {
+                        wall_top_z - floor.depth(v.x, v.y)
+                    } else {
+                        wall_top_z
+                    };
+                })
+                // the offset outline has points closer together than an STL can tell apart
+                .simplify(0.01),
+        );
     }
 
     let depth = resolve_pocket_depth(p.depth_override, None, spec.cutout_depth, max_depth);
-    let solids = cs.to_polygons();
     Some(extrude(&solids, depth).translate(Vec3::new(0.0, 0.0, wall_top_z - depth)))
 }
 

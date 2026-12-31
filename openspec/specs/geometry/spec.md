@@ -2,7 +2,7 @@
 
 ## Purpose
 The bin geometry engine: a Gridfinity shell (base units, wall, stacking lip, magnet holes)
-with cut pockets and depth-banded pockets, built with the pure-Rust manifold kernel and
+with cut pockets and shaped-floor pockets, built with the pure-Rust manifold kernel and
 served as a binary STL. Every rule is stated on its own terms; a cut is checked against the
 volume of its own outline, not against an earlier implementation's output.
 
@@ -44,18 +44,19 @@ MUST be a valid manifold (`status` `NoError`) and its mesh watertight.
 - **WHEN** pockets of 42 × 22 and 20 × 10 mm are cut at 20, 10 and 5 mm
 - **THEN** each removes exactly w·h·depth mm³ (|diff| < 1e-6): 18480, 9240, 4620 and 4000
 
-### Requirement: A profiled pocket is cut in depth bands
+### Requirement: A profiled pocket has a smooth floor
 
-A pocket with a `DepthProfile` MUST be cut as one prism per depth band, each band spanning
-the outline between two positions along the profile axis (the axis negated in the solid's
-mirrored-y frame), the depth of each band `min(ceiling, max(5, quantise((t_max + t)/2)))`.
-A profile whose deepest band is below the ceiling MUST keep its shape: every band rises by the
-same amount so the deepest sits at the ceiling. With a `cross` shape each band MUST also be cut in
-strips across the axis, each raised by its part of the outline's width there, never above the 5 mm
-floor. The union is the pocket; a profile that collapses to the flat depth with no cross shape MUST
-cut one flat pocket.
+A pocket with a `DepthProfile` MUST be cut as one solid whose underside is a continuous mesh
+(edges about 2 mm). The depth along the profile axis (negated in the solid's mirrored-y frame) is
+a smooth curve through `min(ceiling, max(5, quantise((t_max + t)/2)))` at each station, which
+never overshoots them. A profile whose deepest station is below the ceiling MUST keep its shape:
+every station rises by the same amount so the deepest sits at the ceiling. With a `cross` shape the
+floor also rises across the axis by the cross value's part of the outline's width there, never
+above the 5 mm floor; the width ignores the end corners and the noise of a traced edge. A profile
+that collapses to the flat depth with no cross shape MUST cut one flat pocket. The exported mesh
+MUST be watertight, with no triangle collapsed at STL precision.
 
-#### Scenario: A 20 mm → 8 mm tool is banded
+#### Scenario: A 20 mm → 8 mm tool slopes
 
 - **WHEN** the 40 × 20 mm pocket carries a profile along x with stations f = 0 at 20 mm and
   f = 1 at 8 mm, step 0.1 mm, t_max 20 mm

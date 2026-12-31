@@ -36,23 +36,25 @@ describe('depthFrom', () => {
     const p = read();
     expect(p.axisDeg).toBe(90);
     expect([p.sideLength, p.toolLength]).toEqual([80, 100]);
-    expect(p.stations[0]).toEqual({ u: 6.25, thickness_mm: 4.5 });
-    expect(p.stations[7]).toEqual({ u: 93.75, thickness_mm: 8 });
+    expect(p.stations).toHaveLength(32);
+    expect(p.stations[0]).toEqual({ u: 1.5625, thickness_mm: 4.3 });
+    expect(p.stations[31]).toEqual({ u: 98.4375, thickness_mm: 8 });
   });
 
   it('matches the two from the tops marked on them', () => {
     // the side's top said to be its right end, then the front's said to be its bottom end
-    expect(read({ tops: { left: 1 } }).stations[0]).toEqual({ u: 6.25, thickness_mm: 8 });
-    expect(read({ tops: { front: 2 } }).stations[0]).toEqual({ u: 6.25, thickness_mm: 8 });
-    expect(read({ tops: { left: 1, front: 2 } }).stations[0]).toEqual({ u: 6.25, thickness_mm: 4.5 });
+    expect(read({ tops: { left: 1 } }).stations[0]).toEqual({ u: 1.5625, thickness_mm: 8 });
+    expect(read({ tops: { front: 2 } }).stations[0]).toEqual({ u: 1.5625, thickness_mm: 8 });
+    expect(read({ tops: { left: 1, front: 2 } }).stations[0]).toEqual({ u: 1.5625, thickness_mm: 4.3 });
   });
 
   it('follows the underside of the face marked as not the front', () => {
     // lying left to right the front is the lower edge: the back is the flat top one
-    expect(read().under).toEqual(Array(8).fill(0));
+    expect(read().under).toEqual(Array(32).fill(0));
     // the other way round the slope is underneath, so the thin end is off the ground
     const under = read({ backwards: { left: true } }).under;
-    expect([under[0], under[7]]).toEqual([3.5, 0]);
+    expect(under[0]).toBeGreaterThan(3.5);
+    expect(under[31]).toBeLessThan(0.2);
   });
 
   it('curves the floor across by an end photo, from the front photo’s left', () => {
@@ -65,10 +67,10 @@ describe('depthFrom', () => {
       { x: 0, y: 20 },
     ];
     const p = depthFrom(photos({ top: end }), outline)!;
-    expect(p.stations[0]).toEqual({ u: 6.25, thickness_mm: 20 });
+    expect(p.stations[0]).toEqual({ u: 1.5625, thickness_mm: 20 });
     // the pocket's strips run from the axis turned a quarter, here the right to the left
     expect(p.cross[0]).toBeGreaterThan(0);
-    expect(p.cross.slice(2)).toEqual(Array(6).fill(0));
+    expect(p.cross.slice(10)).toEqual(Array(22).fill(0));
   });
 
   it('is nothing without a traced side or end', () => {
