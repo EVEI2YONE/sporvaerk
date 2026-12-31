@@ -35,10 +35,12 @@
   } from '../lib/binTools';
   import { matchBinShortcut } from '../lib/binShortcuts';
   import { bounds, shiftInside } from '../lib/selection';
+  import { ringPath } from '../lib/trace';
   import type { Picked, PlaneItems, SelectAction } from '../lib/selection';
   import { formatBinInfo, outlineBox } from '../lib/outline';
   import { alignedNote } from '../lib/summary';
   import {
+    cutFootprint,
     HOLE_SHAPES,
     cutCornerRadius,
     cutHeight,
@@ -60,6 +62,7 @@
     type Grid,
   } from '../lib/layout';
   import {
+    fingerHoleAt,
     binBody,
     carryPinnedChannels,
     gridFor,
@@ -176,19 +179,24 @@
   }>();
   /** The finger hole shapes; a right click (`screen`, `picked`) adds the layout actions. */
   let addMenu = $state<{ at: Point; screen?: Point; picked?: Picked } | null>(null);
-  const menuActions = $derived.by(() => {
+  /** The layout actions of a right click; one that does not apply is shown, greyed. */
+  const menuRows = $derived.by(() => {
     const s = addMenu?.picked;
-    if (!s) return [];
-    const all: [SelectAction, string, boolean][] = [
-      ['group', 'Group', s.count > 1],
-      ['ungroup', 'Ungroup', s.grouped],
-      ['turn', 'Rotate 90°', s.count > 0],
-      ['size', 'Original size', s.resized],
-      ['remove', 'Remove', s.count > 0],
-      ['all', 'Select all', true],
+    if (!addMenu || !s) return [];
+    const { at } = addMenu;
+    const act = (action: SelectAction) => () => plane?.select(action);
+    return [
+      { label: 'Group', keys: 'Ctrl G', off: s.count < 2, run: act('group') },
+      { label: 'Ungroup', keys: 'Ctrl Shift G', off: !s.grouped, run: act('ungroup') },
+      { label: 'Rotate 90°', off: s.count === 0, run: act('turn') },
+      { label: 'Original size', off: !s.resized, run: act('size') },
+      { label: 'Remove', off: s.count === 0, run: act('remove') },
+      { label: 'Select all', keys: 'Ctrl A', line: true, run: act('all') },
+      { label: 'Add label here', run: () => addLabel(at) },
+      { label: 'Recenter', run: () => void fit() },
     ];
-    return all.filter(([, , shown]) => shown);
   });
+  let menuHeight = $state(0);
   let addMenuEl = $state<HTMLDivElement>();
   const planeBusy = $derived(!loaded || generating || holesBusy || historyBusy || turnBusy);
 
@@ -196,7 +204,7 @@
     if (planeBusy || !plane) addMenu = null;
   });
   $effect(() => {
-    if (addMenu) addMenuEl?.querySelector('button')?.focus();
+    if (addMenu) addMenuEl?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
   });
 
   function toggleAddMenu() {
@@ -225,6 +233,14 @@
   function chooseAction(run: () => void) {
     addMenu = null;
     run();
+  }
+
+  /** A small drawing of a finger hole shape, as an SVG path and the box around it. */
+  function shapeIcon(shape: HoleShape) {
+    const ring = cutFootprint(fingerHoleAt({ x: 0, y: 0 }, shape));
+    const { minX, minY, maxX, maxY } = bounds(ring);
+    const side = Math.max(maxX - minX, maxY - minY) * 1.15;
+    return { d: ringPath(ring), box: `${-side / 2} ${-side / 2} ${side} ${side}` };
   }
   /** A grid typed by hand is kept, even where a margin band no longer fits it. */
   let gridByHand = false;
@@ -1915,23 +1931,34 @@
                 class={{ 'hole-menu': true, context: !!addMenu.screen }}
                 style:--menu-x={addMenu.screen ? `${addMenu.screen.x}px` : undefined}
                 style:--menu-y={addMenu.screen ? `${addMenu.screen.y}px` : undefined}
+                style:--menu-h={`${menuHeight + 8}px`}
+                bind:offsetHeight={menuHeight}
                 bind:this={addMenuEl}
                 role="group"
                 aria-label={addMenu.picked ? 'Layout' : 'Add finger hole'}
                 data-testid="finger-hole-menu"
               >
-                {#if addMenu.picked}
-                  {@const at = addMenu.at}
-                  {#each menuActions as [action, label] (action)}
-                    <button type="button" onclick={() => chooseAction(() => plane?.select(action))}>{label}</button>
-                  {/each}
-                  <button type="button" onclick={() => chooseAction(() => addLabel(at))}>Add label here</button>
-                  <button type="button" onclick={() => chooseAction(() => void fit())}>Recenter</button>
-                  <span class="menu-head">Add finger hole</span>
-                {/if}
-                {#each HOLE_SHAPES as shape (shape)}
-                  <button type="button" class="shape" onclick={() => chooseHole(shape)}>{shapeLabel(shape)}</button>
+                {#each menuRows as row (row.label)}
+                  <button
+                    type="button"
+                    class={{ row: true, line: row.line }}
+                    disabled={row.off}
+                    onclick={() => chooseAction(row.run)}
+                  >
+                    <span>{row.label}</span>
+                    {#if row.keys}<kbd>{row.keys}</kbd>{/if}
+                  </button>
                 {/each}
+                <span class="menu-head">Add finger hole</span>
+                <div class="shapes">
+                  {#each HOLE_SHAPES as shape (shape)}
+                    {@const icon = shapeIcon(shape)}
+                    <button type="button" title={shapeLabel(shape)} onclick={() => chooseHole(shape)}>
+                      <svg viewBox={icon.box} aria-hidden="true"><path d={icon.d} /></svg>
+                      <span>{shapeLabel(shape)}</span>
+                    </button>
+                  {/each}
+                </div>
               </div>
             {/if}
           </div>
@@ -2061,17 +2088,34 @@
     background: var(--accent-muted);
     border-color: var(--accent);
   }
-  .tool-check {
+  .tool-count {
+    display: flex;
     flex: 0 0 auto;
-    width: 1rem;
-    height: 1rem;
+    align-items: center;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .tool-count button,
+  .tool-count input {
+    height: 1.6rem;
     margin: 0;
     padding: 0;
-    accent-color: var(--accent);
-    cursor: pointer;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    text-align: center;
+    font-size: var(--text-xs);
   }
-  .tool-check:disabled {
-    cursor: default;
+  .tool-count button {
+    width: 1.6rem;
+  }
+  .tool-count input {
+    width: 1.8rem;
+    appearance: textfield;
+  }
+  .tool-count input::-webkit-inner-spin-button {
+    appearance: none;
   }
   .tool-select {
     flex: 1 1 auto;
@@ -2371,36 +2415,78 @@
   .hole-menu {
     position: absolute;
     top: 3.4rem;
-    left: calc(50% - 5rem);
+    left: calc(50% - 7rem);
     z-index: 6;
-    width: 10rem;
-    max-height: min(15rem, 100vh);
-    align-content: start;
+    width: 14rem;
+    max-height: 100vh;
     overflow-y: auto;
-    padding: 0.3rem;
-    display: grid;
-    gap: 0.15rem;
+    padding: 0.25rem;
     border: 1px solid var(--line-2);
     border-radius: var(--radius);
     background: var(--elevated);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    font-size: var(--text-xs);
   }
   .hole-menu.context {
     position: fixed;
-    left: clamp(0px, var(--menu-x), calc(100vw - 10rem));
-    top: clamp(0px, var(--menu-y), calc(100vh - 24rem));
-    max-height: min(24rem, 100vh);
+    left: clamp(0px, var(--menu-x), calc(100vw - 14rem));
+    top: clamp(0px, var(--menu-y), calc(100vh - var(--menu-h)));
   }
   .hole-menu button {
-    text-align: left;
-    font-size: var(--text-xs);
+    margin: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    font-size: inherit;
   }
-  .hole-menu .shape {
-    text-transform: capitalize;
+  .hole-menu button:not(:disabled):hover,
+  .hole-menu button:focus-visible {
+    background: var(--accent-muted);
+  }
+  .hole-menu button:disabled {
+    opacity: 0.4;
+  }
+  .hole-menu .row {
+    display: flex;
+    width: 100%;
+    justify-content: space-between;
+    padding: 0.25rem 0.5rem;
+  }
+  .hole-menu .line {
+    border-top: 1px solid var(--line-2);
+    border-radius: 0;
+  }
+  .hole-menu kbd {
+    color: var(--muted);
+    font: inherit;
   }
   .menu-head {
-    padding-top: 0.3rem;
+    display: block;
+    padding: 0.35rem 0.5rem 0.2rem;
     border-top: 1px solid var(--line-2);
     color: var(--muted);
-    font-size: var(--text-xs);
+  }
+  .shapes {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.15rem;
+  }
+  .shapes button {
+    display: grid;
+    justify-items: center;
+    gap: 0.15rem;
+    padding: 0.25rem 0.1rem;
+    text-transform: capitalize;
+    line-height: 1.1;
+  }
+  .shapes svg {
+    width: 1.4rem;
+    height: 1.4rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+  }
+  .shapes path {
+    vector-effect: non-scaling-stroke;
   }
 </style>
