@@ -308,23 +308,18 @@ candidates and the time the trace took, and MUST pick the largest candidate by d
 - **WHEN** the trace request fails
 - **THEN** the error is shown beside the button and no outline is drawn
 
-### Requirement: Confirming the scale traces only when asked to
+### Requirement: One button scales and traces
 
-Applying a paper scale or a caliper scale MUST post the scale and MUST NOT trace, unless the
-Scale section's Advanced option "Trace as soon as the scale is applied" is on (off by default,
-kept in the browser). With it on, the trace MUST run with the chosen model without another click,
-and the action buttons MUST read as working while both run. The trace model MUST be chosen in the
-Trace section outside any fold, and the choice kept in the browser. The trace MUST NOT start when
-the scale request itself fails.
-
-#### Scenario: The scale alone by default
-
-- **WHEN** four corners are set and Apply paper scale is clicked
-- **THEN** the scale is stored, no trace starts, and Trace the tool is offered
+There MUST be no separate apply-scale control. **Generate Traces**, shown for a front photo alone
+as well as with sides, MUST post the paper or caliper scale and then trace with the chosen model.
+A traced front MUST be scaled and traced again only when its scale points have moved, after asking
+about any edits to its outline. The trace model MUST be chosen in the Trace section outside any
+fold, and the choice kept in the browser. The trace MUST NOT start when the scale request itself
+fails.
 
 #### Scenario: One click after the corners
 
-- **WHEN** the option is on and Apply paper scale is clicked
+- **WHEN** four corners are set and Generate Traces is clicked
 - **THEN** the scale is stored, the trace runs in the same action, and the candidate list, the
   mask and the outline appear
 
@@ -475,9 +470,8 @@ scale.
 
 #### Scenario: Confirming the corners posts the scale
 
-- **WHEN** the user clicks Apply paper scale
-- **THEN** the UI posts `/sheet` with the corners, and `/trace` only with the trace-on-scale
-  option on
+- **WHEN** the user clicks Generate Traces
+- **THEN** the UI posts `/sheet` with the corners, then `/trace`
 
 ### Requirement: A press near a point grabs that point, not the view
 
@@ -1991,13 +1985,10 @@ curve the floor across. The bin step MUST NOT offer photo uploads.
 
 An added photo MUST only be uploaded: nothing is scaled or traced until asked. Each MUST offer
 the front's two scales, its sheet's corners or a length measured with a caliper, placed in the left
-pane. Looking at a photo there MUST qualify it: one **Generate outlines** control MUST trace every
+pane. Looking at a photo there MUST qualify it: one **Generate Traces** control MUST trace every
 looked-at photo not traced yet, with the points as shown, saying what it skips, and be disabled only
 when none qualify, with the reason shown. A traced photo MUST only be traced again on request.
-**Apply scale** MUST cover the front and every looked-at side photo, each by its own method and
-points, leaving one already scaled unless its points changed (so a traced front and its edits stay),
-trace them only with the auto-trace option on, and say how many it scaled and why it skipped any.
-**Generate outlines** MUST cover the front too while it has no outline, and the front's strip
+**Generate Traces** MUST scale each photo by its own method as it goes, cover the front too while it has no outline or its points have moved, and the front's strip
 thumbnail MUST carry the same marks as the others. Traces MUST run one at a time, leaving
 every other photo usable. Each side photo MUST carry a mark at its top left, on the
 photo and on its strip thumbnail, with its own shape, colour and hover tip for: needs attention (not

@@ -175,25 +175,6 @@
     }
   }
 
-  /** The side photos' part of "Apply scale": every looked-at one not scaled yet, then traced
-   *  too when asked. Answers how many it scaled and what it left out. */
-  export async function scaleSides(andTrace: boolean) {
-    const { ready, left } = generatable(shots);
-    const fresh = ready.filter((v) => !shots.sheets![v].scaled);
-    const already = Object.keys(shots.files).filter((v) => shots.traces?.[v] || shots.sheets?.[v]?.scaled).length;
-    const scaled = await Promise.all(
-      fresh.map(async (view) => {
-        const file = shots.files[view];
-        const ok = await scaleShot(view, file);
-        if (ok) settle(view, file, (s) => ({ reading: omit(s.reading, view) }));
-        return ok;
-      }),
-    );
-    if (andTrace) trace(ready);
-    const done = scaled.filter(Boolean).length;
-    return { done, skipped: [...left, already && `${already} scaled already`, fresh.length > done && `${fresh.length - done} failed`] };
-  }
-
   /** Scale a photo and trace it, as the front photo is. */
   async function traceShot(view: string, file: File) {
     if (!(await scaleShot(view, file))) return;

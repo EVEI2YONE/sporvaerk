@@ -116,8 +116,6 @@
     ontrace,
     onpick,
     onmodel,
-    autoTrace,
-    onautotrace,
     onsmooth,
     onsymmetry,
     onoutline,
@@ -148,9 +146,6 @@
     ontrace: (model: string) => void | Promise<void>;
     onpick: (index: number) => void;
     onmodel: (model: string) => void;
-    /** Whether applying the scale starts the trace too. */
-    autoTrace: boolean;
-    onautotrace: (on: boolean) => void;
     onsmooth: (level: number, symmetrize?: boolean) => void;
     onsymmetry: (on: boolean) => void;
     /** Save a hand-edited ring (the frame TracedOutline.points uses); true on success. */
@@ -433,6 +428,11 @@
     refStart = { x: cx - half, y: cy };
     refEnd = { x: cx + half, y: cy };
     paper = up.paper ?? 'a4';
+    // back on this step, the points the front was scaled by, so it does not read as moved
+    const sent = untrack(() => shots.front);
+    const last = sent ? JSON.parse(sent) : [];
+    if (last.length === 2) [paper, corners] = last;
+    else if (last.length === 3) [refStart, refEnd, refLength] = [last[0], last[1], String(last[2])];
     // untracked, so applying a scale does not re-run this effect and re-seed the handles
     mode = up.trace.mode === 'reference' || untrack(() => noPaper) ? 'reference' : 'sheet';
     zoomPhoto = { ...IDENTITY };
@@ -678,8 +678,7 @@
         : null,
   );
 
-  /** Scale the front by what is on screen. The scale posts first; `/trace` follows only when
-   *  the Advanced option asks for it. */
+  /** Scale the front by what is on screen. */
   async function sendFront() {
     const sig = frontSig!;
     view = 'photo';
@@ -690,24 +689,6 @@
     } else {
       await onreference([refStart!.x, refStart!.y], [refEnd!.x, refEnd!.y], Number(refLength));
     }
-  }
-
-  /** What the last "Apply scale" did, with side photos to tell of. */
-  let applyNote = $state('');
-
-  /** "Apply scale": the front, unless these points scaled it already (so its outline and the
-   *  edits to it stay), and every looked-at side photo. */
-  async function applyScale() {
-    if (!frontSig) return;
-    const fresh = !(scaled && shots.front === frontSig);
-    if (fresh && !mayRedraw()) return;
-    if (fresh) void sendFront();
-    else if (autoTrace && !traced) void ontrace(model);
-    if (sideUrls.length === 0 || !photos) return;
-    const sides = await photos.scaleSides(autoTrace);
-    const count = sides.done + (fresh ? 1 : 0);
-    const skipped = [!fresh && 'front scaled already', ...sides.skipped].filter(Boolean).join(', ');
-    applyNote = `Scaled ${count} photo${count === 1 ? '' : 's'}.${skipped ? ` Skipped: ${skipped}.` : ''}`;
   }
 
   /** Where the front stands, in the words the side photos' marks use. */
@@ -726,16 +707,20 @@
                 ? 'Ready'
                 : 'Needs length',
   );
-  const frontReady = $derived(!traced && !tracing && !busy && (scaled || frontSig !== null));
+  /** The front's points have moved since they last scaled it. */
+  const frontMoved = $derived(scaled && frontSig !== null && shots.front !== undefined && shots.front !== frontSig);
+  const frontReady = $derived(!tracing && !busy && (traced ? frontMoved : scaled || frontSig !== null));
 
-  /** One button for every photo still without an outline; a redone one is asked for by itself. */
+  /** One button: scales and traces every photo without an outline, and the front again when its
+   *  points have moved. A redone side is asked for by itself. */
   async function generateOutlines() {
-    applyNote = '';
     photos?.trace(sideRun.ready);
     if (!frontReady) return;
-    const stale = frontSig !== null && (!scaled || (shots.front !== undefined && shots.front !== frontSig));
-    if (stale) await sendFront();
-    if (scaled && !(stale && autoTrace)) await ontrace(model);
+    const rescale = frontSig !== null && (!scaled || frontMoved);
+    // a new trace drops the edits to the outline it replaces
+    if (traced && !mayRedraw()) return;
+    if (rescale) await sendFront();
+    if (scaled && !(rescale && error)) await ontrace(model);
   }
   const generateCount = $derived(sideRun.ready.length + (frontReady ? 1 : 0));
   const generateWhy = $derived.by(() => {
@@ -1694,18 +1679,14 @@
 
       <div class="controls">
         <!-- first and pinned, so it is in reach wherever the settings are scrolled to -->
-        {#if sideUrls.length > 0}
-          <div class="generate-bar">
-            <button type="button" class="primary" disabled={generateCount === 0} onclick={generateOutlines} data-testid="generate-sides">
-              Generate outlines{generateCount ? ` (${generateCount})` : ''}
-            </button>
-            {#if applyNote}
-              <p class="muted small" role="status" data-testid="sides-scaled">{applyNote}</p>
-            {:else if generateWhy}
-              <p class="muted small" data-testid="generate-why">{generateWhy}</p>
-            {/if}
-          </div>
-        {/if}
+        <div class="generate-bar">
+          <button type="button" class="primary" disabled={generateCount === 0} onclick={generateOutlines} data-testid="generate-sides">
+            Generate Traces{generateCount > 1 ? ` (${generateCount})` : ''}
+          </button>
+          {#if generateWhy}
+            <p class="muted small" data-testid="generate-why">{generateWhy}</p>
+          {/if}
+        </div>
         {#if sheet}
           <details class="sec" open data-testid="sec-side-scale">
             <summary>
@@ -1729,7 +1710,7 @@
                   <input id="side-length" value={sheet.mm} inputmode="decimal" placeholder="e.g. 150" oninput={(e) => onsheetedit({ mm: e.currentTarget.value })} data-testid="side-length" />
                   <p class="muted small">Drag the two handles onto the ends of the part you measured with a caliper.</p>
                 {/if}
-                <p class="muted small">Then press Generate outlines above; the points are used as shown.</p>
+                <p class="muted small">Then press Generate Traces above; the points are used as shown.</p>
               {/if}
             </div>
           </details>
@@ -1767,9 +1748,6 @@
                   ? `Detected: ${uploaded.paper.toUpperCase()}. Drag the four corners onto the sheet's corners.`
                   : 'No sheet detected — drag the four corners onto the sheet, or use the caliper measure.'}
               </p>
-              <button class="primary" onclick={applyScale} disabled={busy || tracing || corners.length !== 4} data-testid="apply-sheet">
-                {tracing && autoTrace ? 'Scaling & tracing…' : 'Apply paper scale'}
-              </button>
             {:else}
               {#if noPaper}
                 <p class="small" role="status" data-testid="no-paper">No paper found. Mark a length you know.</p>
@@ -1784,18 +1762,8 @@
                   no span yet
                 {/if}
               </p>
-              <button class="primary" onclick={applyScale} disabled={busy || tracing || !refStart || !refEnd || !(Number(refLength) > 0)} data-testid="apply-reference">
-                {tracing && autoTrace ? 'Scaling & tracing…' : 'Apply caliper scale'}
-              </button>
             {/if}
 
-            <details>
-              <summary class="advanced small">Advanced</summary>
-              <label class="small">
-                <input type="checkbox" checked={autoTrace} onchange={(e) => onautotrace(e.currentTarget.checked)} data-testid="auto-trace" />
-                Trace as soon as the scale is applied
-              </label>
-            </details>
 
             <p class="scale" data-testid="mm-per-px">
               {#if mmPerPx !== null}
@@ -1809,7 +1777,7 @@
         </details>
         {/if}
 
-        <details class="sec" open={mmPerPx !== null && !traced}>
+        <details class="sec" open={(mmPerPx !== null && !traced) || !!error}>
           <summary>
             <span class="sec-name">Trace</span>
             <span class="sec-val" data-testid="summary-trace">
@@ -1817,24 +1785,24 @@
             </span>
           </summary>
           <div class="sec-body">
-            <button
-              class="primary"
-              onclick={() => mayRedraw() && ontrace(model)}
-              disabled={busy || tracing || !scaled}
-              data-testid="run-trace"
-            >
-              {tracing ? 'Tracing…' : traced ? 'Trace again' : 'Trace the tool'}
-            </button>
+            {#if traced}
+              <button
+                class="primary"
+                onclick={() => mayRedraw() && ontrace(model)}
+                disabled={busy || tracing || !scaled}
+                data-testid="run-trace"
+              >
+                {tracing ? 'Tracing…' : 'Trace again'}
+              </button>
+            {/if}
             <label for="model">Trace model</label>
             <select id="model" value={model} onchange={(e) => onmodel(e.currentTarget.value)} data-testid="model-select">
               {#each MODELS as m (m.id)}
                 <option value={m.id}>{m.label}</option>
               {/each}
             </select>
-            {#if !scaled}
-              <p class="muted small">
-                Confirm the paper corners (or the caliper measure){autoTrace ? ' — that starts the trace.' : ' first.'}
-              </p>
+            {#if !traced}
+              <p class="muted small">Set the paper corners (or the caliper length), then press Generate Traces.</p>
             {/if}
             {#if traced}
               <p class="trace-status" data-testid="trace-status">

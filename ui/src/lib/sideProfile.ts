@@ -29,7 +29,7 @@ export type Sheet = {
 
 export type ToolShots = {
   files: Record<string, File>;
-  /** The front's points as last sent to scale it, so "Apply scale" leaves it until they change. */
+  /** The front's points as last sent to scale it, so a trace knows when they have moved. */
   front?: string;
   /** Each uploaded photo and how it is to be scaled. */
   sheets?: Record<string, Sheet>;
