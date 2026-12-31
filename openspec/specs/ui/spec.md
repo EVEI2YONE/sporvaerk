@@ -1992,9 +1992,10 @@ the front's two scales, its sheet's corners or a length measured with a caliper,
 pane. Looking at a photo there MUST qualify it: one **Generate outlines** control MUST trace every
 looked-at photo not traced yet, with the points as shown, saying what it skips, and be disabled only
 when none qualify, with the reason shown. A traced photo MUST only be traced again on request.
-Traces MUST run one at a time, leaving every other photo usable. A photo not yet opened MUST carry a
-**!** mark with a hover tip; otherwise it shows its step (uploading, ready, needs length, queued,
-scaling, tracing, done or failed). Removing or replacing a photo MUST work at any point. Each photo MUST carry a red trash button at
+Traces MUST run one at a time, leaving every other photo usable. Each side photo MUST carry a mark at its top left, on the
+photo and on its strip thumbnail, with its own shape, colour and hover tip for: needs attention (not
+opened yet, or no caliper length), ready, processing, generated and failed. A photo being processed
+MUST also show its step and a progress bar. Removing or replacing a photo MUST work at any point. Each photo MUST carry a red trash button at
 its top right: one press fills it and a second deletes; with no second press it MUST reset after a
 few seconds. A strip beside the photo, never over
 it, MUST switch the left pane between the front and the other photos, where traced points are

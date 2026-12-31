@@ -74,6 +74,7 @@
   import { onDestroy, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import ToolPhotos from './ToolPhotos.svelte';
+  import StatusMark from './StatusMark.svelte';
   import {
     defaultTop,
     flippedAcross,
@@ -1296,12 +1297,8 @@
                 <button type="button" aria-pressed={viewing === item.view} onclick={() => show(item.view)} data-testid="view-{item.view}">
                   <img src={item.url} alt="" />
                   <span>{item.view}</span>
-                  {#if item.view !== 'front'}
-                    {#if shotState(shots, item.view) === '!'}
-                      <span class="attention" title="Not opened yet: open it to check its points" aria-label="Needs a look">!</span>
-                    {:else}
-                      <small class="muted">{shotState(shots, item.view)}</small>
-                    {/if}
+                  {#if item.view !== 'front' && shotState(shots, item.view)}
+                    <StatusMark state={shotState(shots, item.view)} error={shots.errors?.[item.view]} />
                   {/if}
                 </button>
               {/each}
@@ -1978,6 +1975,7 @@
     gap: 0.5rem;
   }
   .strip button {
+    position: relative;
     display: grid;
     gap: 0.2rem;
     padding: 0.25rem;

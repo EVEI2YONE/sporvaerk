@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import StatusMark from './StatusMark.svelte';
   import { setTraceReference, setTraceSheet, tracePhoto, uploadTrace, type Point } from '../lib/api';
   import { shotState, sideDepth, type Sheet, type ToolShots } from '../lib/sideProfile';
   import { cornersFromPairs, cornersToPairs, insetQuad, largestOutline, orderCorners } from '../lib/trace';
@@ -186,14 +187,10 @@
       {:else}
         <span class="plus" aria-hidden="true">+</span>
       {/if}
-      {#if shotState(shots, slot.view) === '!'}
-        <span class="attention corner" role="status" title="Not opened yet: open it to check its points" aria-label="Needs a look">!</span>
-      {:else if shotState(shots, slot.view)}
+      {#if shots.reading?.[slot.view]}
         <span class="state" role="status">
-          {shotState(shots, slot.view)}
-          {#if shots.reading?.[slot.view]}
-            <progress aria-label={`Working on the ${slot.name} photo`}></progress>
-          {/if}
+          {shots.reading[slot.view]}
+          <progress aria-label={`Working on the ${slot.name} photo`}></progress>
         </span>
       {/if}
       <input
@@ -203,6 +200,9 @@
         onchange={(e) => add(slot.view, e.currentTarget)}
       />
     </label>
+    {#if urls[slot.view] && shotState(shots, slot.view)}
+      <StatusMark state={shotState(shots, slot.view)} error={shots.errors?.[slot.view]} />
+    {/if}
     {#if urls[slot.view]}
       <button
         type="button"
@@ -302,11 +302,6 @@
     width: 100%;
     height: 100%;
     object-fit: contain;
-  }
-  .corner {
-    position: absolute;
-    top: 0.3rem;
-    left: 0.3rem;
   }
   .state {
     position: absolute;
