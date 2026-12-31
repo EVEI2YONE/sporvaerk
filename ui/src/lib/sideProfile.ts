@@ -6,10 +6,25 @@ import type { Point, Station, Traced } from './api';
 export const SIDE_STATIONS = 8;
 
 /** Extra photos of the tool being traced, by view, held until the tool is saved. */
+/** A side photo's scale, by its paper's corners or by a length measured with a caliper, in the
+ *  photo's own pixels; `set` once confirmed. */
+export type Sheet = {
+  id: number;
+  width: number;
+  height: number;
+  mode: 'sheet' | 'reference';
+  paper: string;
+  corners: Point[];
+  start: Point;
+  end: Point;
+  mm: string;
+  set?: boolean;
+};
+
 export type ToolShots = {
   files: Record<string, File>;
-  /** Each uploaded photo and the sheet corners on it, in its own pixels; `set` once confirmed. */
-  sheets?: Record<string, { id: number; width: number; height: number; paper: string; corners: Point[]; set?: boolean }>;
+  /** Each uploaded photo and how it is to be scaled. */
+  sheets?: Record<string, Sheet>;
   /** Why a photo's upload or trace failed. */
   errors?: Record<string, string>;
   /** Each photo that could be traced: its session, and the outline as it now stands. */

@@ -218,9 +218,10 @@
   const sheet = $derived(viewing === 'front' ? undefined : shots.sheets?.[viewing]);
   const pane = $derived.by(() => {
     if (sheet)
-      return { url: sideUrls.find((s) => s.view === viewing)?.url, width: sheet.width, height: sheet.height, corners: sheet.corners, mode: 'sheet' };
+      return { ...sheet, url: sideUrls.find((s) => s.view === viewing)?.url };
     if (viewing !== 'front' || !uploaded) return null;
-    return { url: photoUrl, width: uploaded.trace.width, height: uploaded.trace.height, corners, mode };
+    const { width, height } = uploaded.trace;
+    return { url: photoUrl, width, height, corners, mode, start: refStart, end: refEnd };
   });
 
   /** How the viewed photo is shown: turned a quarter or three, its sides trade places. */
@@ -235,6 +236,17 @@
   function setTurn(next: Turn) {
     const side = viewing;
     onshots((s) => ({ ...s, turns: { ...s.turns, [side]: next } }));
+  }
+
+  /** Drop the viewed side's trace, and the depth it gave, to scale it again. */
+  function redoScale() {
+    const side = viewing;
+    onshots((s) => {
+      const traces = { ...s.traces };
+      delete traces[side];
+      const depth = s.sideView === side ? { side: undefined, sideView: undefined } : {};
+      return { ...s, ...depth, traces, sheets: { ...s.sheets, [side]: { ...s.sheets![side], set: false } } };
+    });
   }
 
   /** Change the viewed side's sheet. */
@@ -581,6 +593,8 @@
       next[target.index] = clamped;
       if (sheet) onsheetedit({ corners: next });
       else corners = next;
+    } else if (sheet) {
+      onsheetedit({ [target.which]: clamped });
     } else if (target.which === 'start') {
       refStart = clamped;
     } else {
@@ -624,9 +638,7 @@
     const current =
       target.kind === 'corner'
         ? pane?.corners[target.index]
-        : target.which === 'start'
-          ? refStart
-          : refEnd;
+        : pane?.[target.which];
     if (!current) return;
     const by = unturnVector({ x: d.dx, y: d.dy }, turn);
     moveHandle(target, { x: current.x + by.x, y: current.y + by.y });
@@ -656,8 +668,8 @@
 
   const sheetPolygon = $derived(pane?.corners.length === 4 ? polygonPoints(pane.corners) : '');
   const caliperPath = $derived(
-    refStart && refEnd
-      ? `M ${refStart.x.toFixed(1)} ${refStart.y.toFixed(1)} L ${refEnd.x.toFixed(1)} ${refEnd.y.toFixed(1)}`
+    pane?.start && pane.end
+      ? `M ${pane.start.x.toFixed(1)} ${pane.start.y.toFixed(1)} L ${pane.end.x.toFixed(1)} ${pane.end.y.toFixed(1)}`
       : '',
   );
 
@@ -1512,37 +1524,37 @@
                     />
                   {/each}
                 {/if}
-                {#if pane.mode === 'reference' && refStart && refEnd}
+                {#if pane.mode === 'reference' && pane.start && pane.end}
                   <path d={caliperPath} stroke="#ffb74d" stroke-width={stroke * 1.3} fill="none" />
                   <circle
-                    cx={refStart.x}
-                    cy={refStart.y}
+                    cx={pane.start.x}
+                    cy={pane.start.y}
                     r={hr}
                     class="handle ref"
                     role="slider"
                     tabindex="0"
                     aria-label="caliper start"
-                    aria-valuenow={Math.round(refStart.x)}
+                    aria-valuenow={Math.round(pane.start.x)}
                     aria-valuemin={0}
                     aria-valuemax={pane.width}
-                    aria-valuetext="{Math.round(refStart.x)}, {Math.round(refStart.y)} px"
+                    aria-valuetext="{Math.round(pane.start.x)}, {Math.round(pane.start.y)} px"
                     stroke-width={handleStroke}
                     onpointerdown={(e) => startDrag(e, { kind: 'ref', which: 'start' })}
                     onkeydown={(e) => nudge(e, { kind: 'ref', which: 'start' })}
                     data-testid="ref-start"
                   />
                   <circle
-                    cx={refEnd.x}
-                    cy={refEnd.y}
+                    cx={pane.end.x}
+                    cy={pane.end.y}
                     r={hr}
                     class="handle ref"
                     role="slider"
                     tabindex="0"
                     aria-label="caliper end"
-                    aria-valuenow={Math.round(refEnd.x)}
+                    aria-valuenow={Math.round(pane.end.x)}
                     aria-valuemin={0}
                     aria-valuemax={pane.width}
-                    aria-valuetext="{Math.round(refEnd.x)}, {Math.round(refEnd.y)} px"
+                    aria-valuetext="{Math.round(pane.end.x)}, {Math.round(pane.end.y)} px"
                     stroke-width={handleStroke}
                     onpointerdown={(e) => startDrag(e, { kind: 'ref', which: 'end' })}
                     onkeydown={(e) => nudge(e, { kind: 'ref', which: 'end' })}
@@ -1567,20 +1579,6 @@
             </span>
           </div>
         {/if}
-        {#if sheet && !other}
-          <div class="side-points">
-            <label for="side-paper">Sheet size</label>
-            <select id="side-paper" value={sheet.paper} onchange={(e) => onsheetedit({ paper: e.currentTarget.value })}>
-              {#each PAPERS as p (p.id)}
-                <option value={p.id}>{p.label}</option>
-              {/each}
-            </select>
-            <button type="button" class="primary" onclick={() => onsheetedit({ set: true })} data-testid="set-points">
-              {sheet.set ? 'Points set' : 'Set points'}
-            </button>
-            <span class="muted small">Drag the corners onto the sheet's corners, set them, then trace under Photos.</span>
-          </div>
-        {/if}
         <p class="muted small note">
           {#if showResult}
             The sheet rectified, the mask laid over the photo · scroll to zoom, drag to pan.
@@ -1592,6 +1590,41 @@
       </div>
 
       <div class="controls">
+        {#if sheet}
+          <details class="sec" open data-testid="sec-side-scale">
+            <summary>
+              <span class="sec-name">Scale: {viewing} photo</span>
+              <span class="sec-val">{other ? 'set' : sheet.set ? 'ready to trace' : 'not set'}</span>
+            </summary>
+            <div class="sec-body">
+              {#if other}
+                <button type="button" onclick={redoScale} data-testid="side-redo">Change scale and trace again</button>
+              {:else}
+                <div class="modes">
+                  <button type="button" class={sheet.mode === 'sheet' ? 'active' : ''} onclick={() => onsheetedit({ mode: 'sheet', set: false })} data-testid="side-mode-sheet">Paper corners</button>
+                  <button type="button" class={sheet.mode === 'reference' ? 'active' : ''} onclick={() => onsheetedit({ mode: 'reference', set: false })} data-testid="side-mode-reference">Caliper measure</button>
+                </div>
+                {#if sheet.mode === 'sheet'}
+                  <label for="side-paper">Sheet size</label>
+                  <select id="side-paper" value={sheet.paper} onchange={(e) => onsheetedit({ paper: e.currentTarget.value })}>
+                    {#each PAPERS as p (p.id)}
+                      <option value={p.id}>{p.label}</option>
+                    {/each}
+                  </select>
+                  <p class="muted small">Drag the four corners onto the sheet's corners.</p>
+                {:else}
+                  <label for="side-length">Measured length (mm)</label>
+                  <input id="side-length" value={sheet.mm} inputmode="decimal" placeholder="e.g. 150" oninput={(e) => onsheetedit({ mm: e.currentTarget.value, set: false })} data-testid="side-length" />
+                  <p class="muted small">Drag the two handles onto the ends of the part you measured with a caliper.</p>
+                {/if}
+                <button type="button" class="primary" disabled={sheet.mode === 'reference' && !(Number(sheet.mm) > 0)} onclick={() => onsheetedit({ set: true })} data-testid="set-points">
+                  {sheet.set ? 'Points set' : 'Set points'}
+                </button>
+                <p class="muted small">Then trace it under Photos.</p>
+              {/if}
+            </div>
+          </details>
+        {:else}
         <details class="sec" open={mmPerPx === null || view === 'photo'}>
           <summary>
             <span class="sec-name">Scale</span>
@@ -1665,6 +1698,7 @@
             </p>
           </div>
         </details>
+        {/if}
 
         <details class="sec" open={mmPerPx !== null && !traced}>
           <summary>
@@ -1974,12 +2008,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
-  }
-  .side-points label {
-    margin: 0;
-  }
-  .side-points select {
-    width: auto;
   }
   .working {
     font-size: var(--text-xs);

@@ -1987,8 +1987,9 @@ one being traced: the left and right sides together, and behind "More angles (ad
 top and bottom. They MUST be saved with the tool when its bin is generated, and a side photo MUST
 set its depth along the length. The bin step MUST NOT offer photo uploads.
 
-An added photo MUST only be uploaded: nothing is scaled or traced until asked. Its sheet corners
-MUST be placed in the left pane, then it MUST be traceable on its own, with the ticked photos, or
+An added photo MUST only be uploaded: nothing is scaled or traced until asked. Each MUST offer
+the front's two scales, its sheet's corners or a length measured with a caliper, placed in the left
+pane and confirmed for that photo, then it MUST be traceable on its own, with the ticked photos, or
 with all that are ready. Traces MUST run one at a time, leaving every other photo usable, and each
 photo MUST show where it stands (uploading, needs points, ready, queued, scaling, tracing, done or
 failed). Removing or replacing a photo MUST work at any point. A strip beside the photo, never over

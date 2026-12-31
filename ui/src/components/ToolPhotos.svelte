@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { setTraceSheet, tracePhoto, uploadTrace, type Point } from '../lib/api';
-  import { shotState, sideDepth, type ToolShots } from '../lib/sideProfile';
+  import { setTraceReference, setTraceSheet, tracePhoto, uploadTrace, type Point } from '../lib/api';
+  import { shotState, sideDepth, type Sheet, type ToolShots } from '../lib/sideProfile';
   import { cornersFromPairs, cornersToPairs, insetQuad, largestOutline, orderCorners } from '../lib/trace';
 
   /** The extra photos of a tool being traced. They are held until the tool is saved. Each is
@@ -104,13 +104,25 @@
       errors: { ...s.errors, [view]: e instanceof Error ? e.message : String(e) },
     }));
 
-  /** Upload a photo and seed its sheet points; nothing is scaled or traced yet. */
+  /** Upload a photo and seed its scale points; nothing is scaled or traced yet. */
   async function upload(view: string, file: File) {
     step(view, file, 'Uploading…');
     try {
       const up = await uploadTrace(file);
       const { id, width, height, corners } = up.trace;
-      const sheet = { id, width, height, paper: up.paper ?? 'a4', corners: corners ? cornersFromPairs(corners) : insetQuad(width, height) };
+      const half = Math.min(width, height) * 0.25;
+      const sheet: Sheet = {
+        id,
+        width,
+        height,
+        // no paper found: start on the caliper, as the front does
+        mode: up.paper ? 'sheet' : 'reference',
+        paper: up.paper ?? 'a4',
+        corners: corners ? cornersFromPairs(corners) : insetQuad(width, height),
+        start: { x: width / 2 - half, y: height / 2 },
+        end: { x: width / 2 + half, y: height / 2 },
+        mm: '',
+      };
       settle(view, file, (s) => ({ reading: omit(s.reading, view), sheets: { ...s.sheets, [view]: sheet } }));
     } catch (e) {
       fail(view, file, e);
@@ -126,12 +138,14 @@
     }
   }
 
-  /** Scale a photo on its sheet points and trace it, as the front photo is. */
+  /** Scale a photo by its paper or caliper points and trace it, as the front photo is. */
   async function traceShot(view: string, file: File) {
     if (!step(view, file, 'Scaling…')) return;
     const sheet = shots.sheets![view];
     try {
-      await setTraceSheet(sheet.id, cornersToPairs(orderCorners(sheet.corners)), sheet.paper);
+      const { id, start, end } = sheet;
+      if (sheet.mode === 'reference') await setTraceReference(id, [start.x, start.y], [end.x, end.y], Number(sheet.mm));
+      else await setTraceSheet(id, cornersToPairs(orderCorners(sheet.corners)), sheet.paper);
       // the model gives no percentage, so the step is all there is to show
       if (!step(view, file, 'Tracing…')) return;
       const traced = await tracePhoto(sheet.id, model);
