@@ -1,7 +1,9 @@
-// A thickness profile read from a side photo: the tool lying on its side is traced like any
-// other, and the height of each slice of that outline is the tool's thickness there.
+// The pocket floor read from the other photos. A side photo (the tool lying on its side) gives
+// its thickness and how its underside runs along the length; an end photo (top or bottom) gives
+// how the underside curves across it.
 
 import type { Point, Station, Traced } from './api';
+import { largestOutline } from './trace';
 
 export const SIDE_STATIONS = 8;
 
@@ -30,14 +32,13 @@ export type ToolShots = {
   errors?: Record<string, string>;
   /** Each photo that could be traced: its session, and the outline as it now stands. */
   traces?: Record<string, { id: number; traced: Traced }>;
-  /** The traced outline of the side photo in `sideView`: it sets the depth. */
-  side?: Point[];
-  sideView?: string;
   /** How a side photo is shown in the pane. */
   turns?: Record<string, Turn>;
   /** The photo edge each view's tool has its top at (an end photo: its front), where said:
    *  0 up, 1 right, 2 bottom, 3 left. */
   tops?: Record<string, number>;
+  /** Side photos whose front face is on the other edge from the usual one. */
+  backwards?: Record<string, boolean>;
   /** The step each photo still being read is on, by view; unset when none is. */
   reading?: Record<string, string>;
 };
@@ -103,6 +104,18 @@ export function generatable(s: ToolShots) {
   return { ready, why };
 }
 
+/** The direction of each photo edge, in its pixels. */
+const EDGES = [
+  { x: 0, y: -1 },
+  { x: 1, y: 0 },
+  { x: 0, y: 1 },
+  { x: -1, y: 0 },
+];
+
+/** The edge a side photo's front face is at: seen from the tool's left it is on the left of an
+ *  upright photo, seen from its right on the right. */
+export const frontOffset = (s: ToolShots, view: string) => ((view === 'left' ? 3 : 1) + (s.backwards?.[view] ? 2 : 0)) % 4;
+
 /** A ring as (along, across) pairs on the axis through its top, and its reach along it. `back`
  *  says the top is at the far end. */
 function lengthways(ring: Point[], top = defaultTop(ring)) {
@@ -112,8 +125,8 @@ function lengthways(ring: Point[], top = defaultTop(ring)) {
   return { deg, uv, lo, span: Math.max(...uv.map((p) => p.u)) - lo, back: top === 1 || top === 2 };
 }
 
-/** The ring's extent across, within the slice from `a` to `b` along. */
-function across(uv: { u: number; v: number }[], a: number, b: number): number {
+/** The ring's lowest and highest points across, within the slice from `a` to `b` along. */
+function across(uv: { u: number; v: number }[], a: number, b: number): [number, number] {
   const vs: number[] = [];
   uv.forEach((p, i) => {
     const q = uv[(i + 1) % uv.length];
@@ -122,29 +135,94 @@ function across(uv: { u: number; v: number }[], a: number, b: number): number {
       if ((p.u - at) * (q.u - at) < 0) vs.push(p.v + ((q.v - p.v) * (at - p.u)) / (q.u - p.u));
     }
   });
-  return vs.length ? Math.max(...vs) - Math.min(...vs) : 0;
+  return vs.length ? [Math.min(...vs), Math.max(...vs)] : [0, 0];
 }
 
-/** Stations along the tool's outline from its side outline, matched from top to top by fraction
- *  of length. */
-export function profileFromSide(side: Point[], outline: Point[], sideTop?: number, frontTop?: number) {
-  const from = lengthways(side, sideTop);
+const SLICES = Array.from({ length: SIDE_STATIONS }, (_, k) => k);
+const tenth = (v: number) => Math.round(v * 10) / 10;
+
+/** A side outline in slices from its top: the tool's thickness in each, and how far its back
+ *  face is off the ground the tool rests on, front face up. */
+function fromSide(s: ToolShots, view: string, ring: Point[]) {
+  const top = s.tops?.[view] ?? defaultTop(ring);
+  const along = lengthways(ring, top);
+  const front = EDGES[(top + frontOffset(s, view)) % 4];
+  const sign = along.deg === 90 ? front.x : front.y;
+  const uv = along.uv.map((p) => ({ u: p.u, v: p.v * sign }));
+  const slice = along.span / SIDE_STATIONS;
+  const spans = SLICES.map((k) => {
+    const i = along.back ? SIDE_STATIONS - 1 - k : k;
+    return across(uv, along.lo + i * slice, along.lo + (i + 1) * slice);
+  });
+  const ground = Math.min(...spans.map(([lo]) => lo));
+  return { thickness: spans.map(([lo, hi]) => hi - lo), under: spans.map(([lo]) => lo - ground), length: along.span };
+}
+
+/** An end outline in strips from the front photo's left: how far the back face rises in each,
+ *  as a part of the tool's width, and the tool's height. */
+function fromEnd(s: ToolShots, view: string, ring: Point[]) {
+  const front = s.tops?.[view] ?? (view === 'top' ? 2 : 0);
+  const f = EDGES[front];
+  const r = EDGES[(front + (view === 'top' ? 3 : 1)) % 4];
+  const uv = ring.map((p) => ({ u: p.x * r.x + p.y * r.y, v: p.x * f.x + p.y * f.y }));
+  const lo = Math.min(...uv.map((p) => p.u));
+  const width = Math.max(...uv.map((p) => p.u)) - lo;
+  const low = Math.min(...uv.map((p) => p.v));
+  const strip = width / SIDE_STATIONS;
+  return {
+    rise: SLICES.map((k) => Math.min(1, Math.max(0, (across(uv, lo + k * strip, lo + (k + 1) * strip)[0] - low) / width))),
+    height: Math.max(...uv.map((p) => p.v)) - low,
+  };
+}
+
+/** A traced photo's outline; an end photo's is turned back to lie as the photo does. */
+function ringOf(s: ToolShots, view: string): Point[] | null {
+  const traced = s.traces?.[view]?.traced;
+  const i = traced ? largestOutline(traced.outlines) : null;
+  if (i === null) return null;
+  const outline = traced!.outlines[i];
+  if (view === 'left' || view === 'right') return outline.points;
+  const a = (-(outline.aligned_deg ?? 0) * Math.PI) / 180;
+  return outline.points.map(({ x, y }) => ({ x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) }));
+}
+
+/** What the traced photos say about the pocket under `outline`, the front's, matched from top
+ *  to top by fraction of length. Null when no side or end photo is traced. Where two views
+ *  disagree the deeper answer is taken, so the tool still goes in. */
+export function depthFrom(s: ToolShots, outline: Point[]) {
+  const sides = ['left', 'right'].flatMap((view) => {
+    const ring = ringOf(s, view);
+    return ring ? [fromSide(s, view, ring)] : [];
+  });
+  const ends = ['top', 'bottom'].flatMap((view) => {
+    const ring = ringOf(s, view);
+    return ring ? [fromEnd(s, view, ring)] : [];
+  });
+  if (!sides.length && !ends.length) return null;
+  const frontTop = s.tops?.front ?? defaultTop(outline);
   const to = lengthways(outline, frontTop);
-  const stations: Station[] = Array.from({ length: SIDE_STATIONS }, (_, k) => {
-    const slice = from.span / SIDE_STATIONS;
-    const i = from.back ? SIDE_STATIONS - 1 - k : k;
-    const thickness = across(from.uv, from.lo + i * slice, from.lo + (i + 1) * slice);
+  const slices = SLICES.map((k) => {
     const f = (k + 0.5) / SIDE_STATIONS;
     return {
       u: to.lo + (to.back ? 1 - f : f) * to.span,
-      thickness_mm: Math.round(thickness * 10) / 10,
+      // an end photo alone still says how thick the tool is at most
+      thickness_mm: tenth(Math.max(...(sides.length ? sides.map((v) => v.thickness[k]) : ends.map((e) => e.height)))),
+      under: sides.length ? tenth(Math.min(...sides.map((v) => v.under[k]))) : 0,
     };
   })
-    .filter((s) => s.thickness_mm > 0)
+    .filter((v) => v.thickness_mm > 0)
     .sort((a, b) => a.u - b.u);
-  return { stations, axisDeg: to.deg, sideLength: from.span, toolLength: to.span };
+  // the pocket's strips run along the profile axis turned a quarter; the ends' run left to right
+  const top = EDGES[frontTop];
+  const flipped = to.deg === 90 ? -top.y > 0 : top.x < 0;
+  const cross = ends.length ? SLICES.map((k) => Math.round(Math.min(...ends.map((e) => e.rise[k])) * 1000) / 1000) : [];
+  return {
+    stations: slices.map(({ u, thickness_mm }): Station => ({ u, thickness_mm })),
+    under: slices.map((v) => v.under),
+    cross: flipped ? cross.reverse() : cross,
+    axisDeg: to.deg,
+    sides: sides.length,
+    sideLength: sides.length ? Math.max(...sides.map((v) => v.length)) : null,
+    toolLength: to.span,
+  };
 }
-
-/** The depth the traced side photo gives the outline, by the tops marked on both. */
-export const sideDepth = (s: ToolShots, outline: Point[]) =>
-  profileFromSide(s.side!, outline, s.tops?.[s.sideView!], s.tops?.front);

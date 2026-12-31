@@ -561,6 +561,7 @@ mod tests {
                     thickness_mm: 8.0,
                 },
             ],
+            cross: Vec::new(),
         });
         let bin = build_bin(&spec, &[pocket]).unwrap();
         // depth(u) = (t_max + t(u)) / 2 runs 20 -> 14, mean 17 mm over a 40 x 20 outline
@@ -571,6 +572,36 @@ mod tests {
             "profiled cut",
         );
         assert!(bin.is_watertight());
+    }
+
+    #[test]
+    fn a_tall_profile_keeps_its_shape_below_the_cut_depth_and_curves_across() {
+        let spec = spec_2x1();
+        let shell = build_bin(&spec, &[]).unwrap();
+        let station = |f, thickness_mm| ProfileStation { f, thickness_mm };
+        let removed = |cross: Vec<f64>| {
+            let mut pocket = rect_pocket(42.0, 21.0, 40.0, 20.0);
+            // depths 40 and 34, twice as deep as the 20 mm cut
+            pocket.profile = Some(DepthProfile {
+                axis_deg: 0.0,
+                t_max: 40.0,
+                step_mm: 0.1,
+                stations: vec![station(0.45, 40.0), station(0.55, 28.0)],
+                cross,
+            });
+            let bin = build_bin(&spec, &[pocket]).unwrap();
+            assert!(bin.is_watertight());
+            shell.volume() - bin.volume()
+        };
+        // the 6 mm step survives the cap: half at 20, half at 14
+        assert_close(removed(Vec::new()), 40.0 * 20.0 * 17.0, 0.05, "shifted");
+        // the outer quarters rise by 0.2 of the 20 mm width, the middle stays
+        assert_close(
+            removed(vec![0.2, 0.0, 0.0, 0.2]),
+            40.0 * 20.0 * 17.0 - 40.0 * 10.0 * 4.0,
+            0.05,
+            "curved across",
+        );
     }
 
     #[test]

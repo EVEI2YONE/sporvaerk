@@ -6,7 +6,9 @@ use manifold_rust::cross_section::CrossSection;
 use manifold_rust::linalg::{Vec2, Vec3};
 use manifold_rust::manifold::Manifold;
 use manifold_rust::types::OpType;
-use sporvaerk_core::{Band, ThicknessStation, cap_bands, depth_bands, resolve_pocket_depth};
+use sporvaerk_core::{
+    Band, MIN_POCKET_DEPTH_MM, ThicknessStation, cap_bands, depth_bands, resolve_pocket_depth,
+};
 
 /// The inset of the pocket clip rectangle: the wall thickness, or the lip's inward reach.
 pub fn bin_interior_inset(wall_thickness: f64, stacking_lip: bool) -> f64 {
@@ -135,8 +137,19 @@ pub fn profile_bands(
     stations.sort_by(|a, b| a.u.partial_cmp(&b.u).unwrap());
     let bands = depth_bands(&stations, profile.t_max, profile.step_mm);
     let ceiling = resolve_pocket_depth(p.depth_override, None, spec.cutout_depth, max_depth);
+    // a tool taller than the cut keeps its shape: its deepest point sits at the cut depth and
+    // the rest rises from there, standing that much prouder of the bin
+    let over = bands.iter().map(|b| b.depth_mm).fold(ceiling, f64::max) - ceiling;
+    let bands: Vec<Band> = bands
+        .iter()
+        .map(|b| Band {
+            depth_mm: b.depth_mm - over,
+            ..*b
+        })
+        .collect();
     let mut capped = cap_bands(&bands, ceiling, profile.step_mm);
-    if capped.len() <= 1 && (capped[0].depth_mm - ceiling).abs() < 1e-9 {
+    let flat = capped.len() <= 1 && (capped[0].depth_mm - ceiling).abs() < 1e-9;
+    if flat && profile.cross.is_empty() {
         return None;
     }
     // the end bands run 1 mm past the pocket, so rounding leaves no sliver at an end
@@ -162,30 +175,55 @@ pub fn pocket_cutter(
         let a = -profile.axis_deg.to_radians();
         let (c, s) = (a.cos(), a.sin());
         let reach = 1000.0;
+        // the part of the outline between two stations along the axis and two lines beside it
+        let slab = |u0: f64, u1: f64, v0: f64, v1: f64| {
+            let at = |u: f64, v: f64| Vec2::new(u * c + v * s, u * s - v * c);
+            CrossSection::from_polygon_with_fill_rule(
+                vec![at(u0, v1), at(u1, v1), at(u1, v0), at(u0, v0)],
+                2,
+            )
+        };
         let mut prisms = Vec::new();
         for b in &bands {
             if b.depth_mm <= 0.0 || b.u1 - b.u0 <= 1e-9 {
                 continue;
             }
-            // a slab spanning the band along the axis, infinitely wide across it
-            let slab_pts = vec![
-                Vec2::new(b.u0 * c + reach * s, b.u0 * s - reach * c),
-                Vec2::new(b.u1 * c + reach * s, b.u1 * s - reach * c),
-                Vec2::new(b.u1 * c - reach * s, b.u1 * s + reach * c),
-                Vec2::new(b.u0 * c - reach * s, b.u0 * s + reach * c),
-            ];
-            let slab = CrossSection::from_polygon_with_fill_rule(slab_pts, 2);
-            let piece = cs.intersection(&slab);
+            let piece = cs.intersection(&slab(b.u0, b.u1, -reach, reach));
             if piece.area() <= 0.0 {
                 continue;
             }
-            let solids = piece.to_polygons();
-            let prism = extrude(&solids, b.depth_mm).translate(Vec3::new(
-                0.0,
-                0.0,
-                wall_top_z - b.depth_mm,
-            ));
-            prisms.push(prism);
+            let mut cells = Vec::new();
+            if profile.cross.is_empty() {
+                cells.push((piece, b.depth_mm));
+            } else {
+                // the end view's shape, scaled to how wide the tool is here
+                let (lo, hi) = piece
+                    .to_polygons()
+                    .iter()
+                    .flatten()
+                    .map(|p| p.x * s - p.y * c)
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+                        (lo.min(v), hi.max(v))
+                    });
+                let strip = (hi - lo) / profile.cross.len() as f64;
+                for (k, rise) in profile.cross.iter().enumerate() {
+                    let v0 = lo + k as f64 * strip;
+                    let cell = piece.intersection(&slab(b.u0, b.u1, v0, v0 + strip));
+                    let depth = (b.depth_mm - rise * (hi - lo)).max(MIN_POCKET_DEPTH_MM);
+                    cells.push((cell, depth));
+                }
+            }
+            for (cell, depth) in cells {
+                if cell.area() <= 0.0 {
+                    continue;
+                }
+                let prism = extrude(&cell.to_polygons(), depth).translate(Vec3::new(
+                    0.0,
+                    0.0,
+                    wall_top_z - depth,
+                ));
+                prisms.push(prism);
+            }
         }
         if prisms.is_empty() {
             return None;

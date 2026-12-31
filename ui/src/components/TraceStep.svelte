@@ -79,6 +79,7 @@
     defaultTop,
     flippedAcross,
     flippedDown,
+    frontOffset,
     generatable,
     NO_TURN,
     rotated,
@@ -244,14 +245,13 @@
     onshots((s) => ({ ...s, turns: { ...s.turns, [side]: next } }));
   }
 
-  /** Drop the viewed side's trace, and the depth it gave, to scale it again. */
+  /** Drop the viewed side's trace to scale it again. */
   function redoScale() {
     const side = viewing;
     onshots((s) => {
       const traces = { ...s.traces };
       delete traces[side];
-      const depth = s.sideView === side ? { side: undefined, sideView: undefined } : {};
-      return { ...s, ...depth, traces };
+      return { ...s, traces };
     });
   }
 
@@ -723,11 +723,22 @@
   const frontPoints = $derived(viewing === 'front' ? shownPoints : (frontOutline?.points ?? []));
   /** The names on the viewed photo's edges: the tool's Top on a face; on an end photo, the four
    *  faces as they lie around it. Each sits `0..3` edges clockwise of the first. */
+  const endOn = $derived(viewing === 'top' || viewing === 'bottom');
+  const sideOn = $derived(viewing === 'left' || viewing === 'right');
   const names = $derived<[string, number][]>(
-    viewing === 'top' || viewing === 'bottom'
+    endOn
       ? [['Front', 0], ['Back', 2], ['Left', viewing === 'top' ? 1 : 3], ['Right', viewing === 'top' ? 3 : 1]]
-      : [['Top', 0]],
+      : sideOn
+        ? [['Top', 0], ['Front', frontOffset(shots, viewing)]]
+        : [['Top', 0]],
   );
+
+  /** A side's Front swaps sides; any other edge takes the first name. */
+  function putMark(edge: number, name: string | undefined) {
+    const view = viewing;
+    if (sideOn && name === 'Front') onshots((s) => ({ ...s, backwards: { ...s.backwards, [view]: !s.backwards?.[view] } }));
+    else onshots((s) => ({ ...s, tops: { ...s.tops, [view]: edge } }));
+  }
   /** The photo edge of the first name: as said, else by how the photo or its outline lies. */
   const mark = $derived(
     shots.tops?.[viewing] ??
@@ -908,7 +919,7 @@
     zoomResult = { ...IDENTITY };
   }
 
-  /** A side's edited ring stays with its photo; the one that sets the depth takes it too. */
+  /** A side's edited ring stays with its photo, and the depth is read from it there. */
   async function saveSide(side: string, points: Point[]): Promise<boolean> {
     onshots((s) => {
       const trace = s.traces?.[side];
@@ -918,7 +929,6 @@
       return {
         ...s,
         traces: { ...s.traces, [side]: { ...trace, traced: { ...trace.traced, outlines } } },
-        ...(s.sideView === side ? { side: points } : {}),
       };
     });
     return true;
@@ -1273,12 +1283,9 @@
       <button
         type="button"
         class={['top-mark', `edge-${shownEdge(edge, turn)}`, !name && 'spare']}
-        title="Put {names[0][0]} on this edge"
+        title={sideOn && name === 'Front' ? 'Move Front to the other side' : `Put ${names[0][0]} on this edge`}
         data-testid="edge-{edge}"
-        onclick={() => {
-          const view = viewing;
-          onshots((s) => ({ ...s, tops: { ...s.tops, [view]: edge } }));
-        }}>{name ?? '○'}</button>
+        onclick={() => putMark(edge, name)}>{name ?? '○'}</button>
     {/each}
   {/if}
 {/snippet}
@@ -1597,9 +1604,9 @@
             <button type="button" onclick={() => setTurn(flippedAcross(turn))} data-testid="turn-across">Flip left–right</button>
             <button type="button" onclick={() => setTurn(flippedDown(turn))} data-testid="turn-down">Flip top–bottom</button>
             <span class="muted small">
-              {names.length > 1
+              {endOn
                 ? 'The faces around this end. Click the edge that is the front.'
-                : 'Top marks the same end on every photo. Click another edge to move it.'}
+                : 'Top is the same end on every photo, Front the face the front photo shows. Click to move either.'}
             </span>
           </div>
         {/if}

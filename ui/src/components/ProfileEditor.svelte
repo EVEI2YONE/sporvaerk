@@ -45,7 +45,10 @@
       thickness_mm: r.mm,
     }));
     try {
-      const res = await setThicknessProfile(tool.id, stations, step || 0.1, axis || 0);
+      // keep what the photos said; the underside only while it still has one value a station
+      const shape = tool.profile_shape;
+      const kept = shape && { cross: shape.cross, under: shape.under.length === stations.length ? shape.under : [] };
+      const res = await setThicknessProfile(tool.id, stations, step || 0.1, axis || 0, kept ?? undefined);
       note = res.depths.length > 0 ? `cuts ${formatDepths(res.depths)}` : 'profile removed';
       onsaved(res.tool);
     } catch (e) {

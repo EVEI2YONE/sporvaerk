@@ -35,6 +35,8 @@ export interface Tool {
   outline: Point[];
   profile_axis_deg?: number | null;
   profile_step_mm?: number | null;
+  /** The underside read from the photos: see `depthFrom`. */
+  profile_shape?: { under: number[]; cross: number[] } | null;
   smoothed: boolean;
   smooth_level: number;
   finger_holes: Cut[];
@@ -304,10 +306,11 @@ export function setThicknessProfile(
   stations: Station[],
   stepMm: number,
   axisDeg: number,
+  shape?: { under: number[]; cross: number[] },
 ): Promise<ProfileResponse> {
   return request<ProfileResponse>(`/api/tools/${id}/thickness-profile`, {
     method: 'POST',
-    body: JSON.stringify({ stations, step_mm: stepMm, axis_deg: axisDeg }),
+    body: JSON.stringify({ stations, step_mm: stepMm, axis_deg: axisDeg, shape }),
   });
 }
 

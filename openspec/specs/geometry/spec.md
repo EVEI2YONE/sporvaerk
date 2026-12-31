@@ -49,8 +49,11 @@ MUST be a valid manifold (`status` `NoError`) and its mesh watertight.
 A pocket with a `DepthProfile` MUST be cut as one prism per depth band, each band spanning
 the outline between two positions along the profile axis (the axis negated in the solid's
 mirrored-y frame), the depth of each band `min(ceiling, max(5, quantise((t_max + t)/2)))`.
-The union of the bands is the pocket; a profile that collapses to the flat depth MUST cut
-one flat pocket.
+A profile whose deepest band is below the ceiling MUST keep its shape: every band rises by the
+same amount so the deepest sits at the ceiling. With a `cross` shape each band MUST also be cut in
+strips across the axis, each raised by its part of the outline's width there, never above the 5 mm
+floor. The union is the pocket; a profile that collapses to the flat depth with no cross shape MUST
+cut one flat pocket.
 
 #### Scenario: A 20 mm → 8 mm tool is banded
 

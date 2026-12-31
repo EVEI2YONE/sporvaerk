@@ -2,13 +2,13 @@
   import Icon from './Icon.svelte';
   import StatusMark from './StatusMark.svelte';
   import { setTraceReference, setTraceSheet, tracePhoto, uploadTrace, type Point } from '../lib/api';
-  import { shotState, sideDepth, type Sheet, type ToolShots } from '../lib/sideProfile';
+  import { depthFrom, shotState, type Sheet, type ToolShots } from '../lib/sideProfile';
   import { cornersFromPairs, cornersToPairs, insetQuad, largestOutline, orderCorners } from '../lib/trace';
 
   /** The extra photos of a tool being traced. They are held until the tool is saved. Each is
    *  uploaded; once it has been looked at in the left pane, where its scale points are placed,
-   *  Generate traces every one not traced yet, one at a time. A traced side photo's outline sets the depth along the length; the other angles are
-   *  only kept with the tool. */
+   *  Generate traces every one not traced yet, one at a time. Traced side and end photos shape the pocket floor; the back is only
+   *  kept with the tool. */
   let {
     shots,
     outline,
@@ -31,8 +31,8 @@
   ];
   const MORE = [
     { view: 'back', name: 'Back', hint: 'Kept for reference.' },
-    { view: 'top', name: 'Top', hint: 'Kept for reference.' },
-    { view: 'bottom', name: 'Bottom', hint: 'Kept for reference.' },
+    { view: 'top', name: 'Top', hint: 'End on. Curves the floor across.' },
+    { view: 'bottom', name: 'Bottom', hint: 'End on. Curves the floor across.' },
   ];
 
 
@@ -45,13 +45,15 @@
   });
 
   const depth = $derived.by(() => {
-    const unread = (shots.files.left || shots.files.right) && !shots.reading;
-    if (!shots.side) return unread ? 'Trace a side photo to set the depth.' : '';
-    if (outline.length < 3) return 'Side photo read. It sets the depth when the bin is made.';
-    const p = sideDepth(shots, outline);
+    const p = depthFrom(shots, outline.length < 3 ? [] : outline);
+    const unread = ['left', 'right'].some((v) => shots.files[v]) && !shots.reading;
+    if (!p) return unread ? 'Trace a side photo to set the depth.' : '';
+    if (outline.length < 3) return 'Photos read. They set the depth when the bin is made.';
     const thick = p.stations.map((s) => s.thickness_mm);
-    const text = `The side photo gives ${Math.min(...thick)} to ${Math.max(...thick)} mm of depth.`;
-    if (Math.abs(p.sideLength - p.toolLength) <= p.toolLength * 0.1) return text;
+    const given = p.sides === 0 ? 'The end photo gives' : p.sides === 1 ? 'The side photo gives' : 'The side photos give';
+    const curve = p.cross.some((v) => v > 0) ? ', curved across by the end view' : '';
+    const text = `${given} ${Math.min(...thick)} to ${Math.max(...thick)} mm of depth${curve}.`;
+    if (p.sideLength === null || Math.abs(p.sideLength - p.toolLength) <= p.toolLength * 0.1) return text;
     return `${text} It measures ${Math.round(p.sideLength)} mm long and the outline ${Math.round(p.toolLength)} mm, so check it.`;
   });
 
@@ -71,7 +73,7 @@
     errors: omit(s.errors, view),
     turns: omit(s.turns, view),
     tops: omit(s.tops, view),
-    ...(view === s.sideView ? { side: undefined, sideView: undefined } : {}),
+    backwards: omit(s.backwards, view),
   });
 
   /** The photo whose trash can was pressed once: a second press within a few seconds deletes. */
@@ -166,12 +168,9 @@
       const traced = await tracePhoto(sheet.id, model);
       const i = largestOutline(traced.outlines);
       if (i === null) throw new Error(`No tool found in the ${view} photo.`);
-      const side = view === 'left' || view === 'right' ? traced.outlines[i].points : null;
       settle(view, file, (s) => ({
         reading: omit(s.reading, view),
         traces: { ...s.traces, [view]: { id: sheet.id, traced } },
-        // the side traced last sets the depth
-        ...(side ? { side, sideView: view } : {}),
       }));
     } catch (e) {
       fail(view, file, e);

@@ -24,6 +24,9 @@ pub struct Tool {
     pub profile_axis_deg: Option<f64>,
     #[serde(default)]
     pub profile_step_mm: Option<f64>,
+    /// What the side and end photos say about the underside, beyond the thickness.
+    #[serde(default)]
+    pub profile_shape: Option<ProfileShape>,
     /// Whether the traced outline is smoothed before the clearance is grown. Legacy default:
     /// true.
     #[serde(default = "default_smoothed")]
@@ -54,6 +57,19 @@ fn default_smoothed() -> bool {
 
 fn default_smooth_level() -> f64 {
     0.5
+}
+
+/// The shape of a tool's underside, for a pocket floor that follows it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProfileShape {
+    /// The underside's height above the tool's resting level at each station, mm, in the
+    /// stations' order. Empty: the tool is taken to be symmetric about its middle.
+    #[serde(default)]
+    pub under: Vec<f64>,
+    /// How far the underside rises in equal strips across the tool, as a part of its width,
+    /// from the low end of the axis turned 90°. Empty: flat across.
+    #[serde(default)]
+    pub cross: Vec<f64>,
 }
 
 /// One stored thickness station, in millimetres along the profile axis.
@@ -352,6 +368,10 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE tools ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
     ALTER TABLE tools ADD COLUMN frame_deg REAL NOT NULL DEFAULT 0;
     ",
+    // 21 -> 22: the underside's shape, read from the side and end photos.
+    "
+    ALTER TABLE tools ADD COLUMN profile_shape TEXT;
+    ",
 ];
 
 /// Every id in the family of the tool `?1`.
@@ -369,7 +389,7 @@ fn default_collide() -> bool {
 
 /// The column list every tool read shares.
 const TOOL_COLUMNS: &str = "id, name, thickness_mm, outline, profile_axis_deg, profile_step_mm, smoothed, smooth_level, finger_holes, trace_id, \
-    COALESCE(family, id), version, frame_deg";
+    COALESCE(family, id), version, frame_deg, profile_shape";
 
 /// Map one `tools` row (in `TOOL_COLUMNS` order) to a `Tool` without its stations.
 fn tool_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Tool> {
@@ -395,6 +415,9 @@ fn tool_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Tool> {
         family: row.get(10)?,
         version: row.get(11)?,
         frame_deg: row.get(12)?,
+        profile_shape: row
+            .get::<_, Option<String>>(13)?
+            .and_then(|j| serde_json::from_str(&j).ok()),
     })
 }
 
@@ -464,6 +487,7 @@ impl Store {
             outline: outline.to_vec(),
             profile_axis_deg: None,
             profile_step_mm: None,
+            profile_shape: None,
             smoothed: true,
             smooth_level: 0.5,
             finger_holes: finger_holes.to_vec(),
@@ -484,6 +508,23 @@ impl Store {
         let n = self.conn.execute(
             "UPDATE tools SET profile_axis_deg = ?1, profile_step_mm = ?2 WHERE id = ?3",
             rusqlite::params![axis_deg, step_mm, tool_id],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(tool_id));
+        }
+        Ok(())
+    }
+
+    /// Store or clear the underside's shape.
+    pub fn set_profile_shape(
+        &mut self,
+        tool_id: i64,
+        shape: Option<&ProfileShape>,
+    ) -> Result<(), StoreError> {
+        let json = shape.and_then(|s| serde_json::to_string(s).ok());
+        let n = self.conn.execute(
+            "UPDATE tools SET profile_shape = ?1 WHERE id = ?2",
+            rusqlite::params![json, tool_id],
         )?;
         if n == 0 {
             return Err(StoreError::NotFound(tool_id));
@@ -540,9 +581,9 @@ impl Store {
         let tx = self.conn.transaction()?;
         let n = tx.execute(
             "INSERT INTO tools (name, thickness_mm, outline, profile_axis_deg, profile_step_mm, \
-             smoothed, smooth_level, finger_holes, trace_id, frame_deg, family) \
+             smoothed, smooth_level, finger_holes, trace_id, frame_deg, family, profile_shape) \
              SELECT name, thickness_mm, outline, profile_axis_deg, profile_step_mm, smoothed, \
-             smooth_level, finger_holes, trace_id, frame_deg, COALESCE(family, id) \
+             smooth_level, finger_holes, trace_id, frame_deg, COALESCE(family, id), profile_shape \
              FROM tools WHERE id = ?1",
             [from],
         )?;
@@ -1478,6 +1519,7 @@ mod tests {
                      ALTER TABLE traces DROP COLUMN aligned_deg; \
                      ALTER TABLE tools DROP COLUMN trace_id; ALTER TABLE tools DROP COLUMN family; \
                      ALTER TABLE tools DROP COLUMN version; ALTER TABLE tools DROP COLUMN frame_deg; \
+                     ALTER TABLE tools DROP COLUMN profile_shape; \
                      PRAGMA user_version = 8;",
                 )
                 .unwrap();
@@ -1585,6 +1627,7 @@ mod tests {
                      ALTER TABLE bins DROP COLUMN collide; \
                      ALTER TABLE tools DROP COLUMN trace_id; ALTER TABLE tools DROP COLUMN family; \
                      ALTER TABLE tools DROP COLUMN version; ALTER TABLE tools DROP COLUMN frame_deg; \
+                     ALTER TABLE tools DROP COLUMN profile_shape; \
                      PRAGMA user_version = 9;",
                 )
                 .unwrap();

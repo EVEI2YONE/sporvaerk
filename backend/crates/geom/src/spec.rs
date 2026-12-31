@@ -142,6 +142,9 @@ pub struct DepthProfile {
     pub t_max: f64,
     pub step_mm: f64,
     pub stations: Vec<ProfileStation>,
+    /// The underside's rise in strips across the tool, as a part of its width.
+    #[serde(default)]
+    pub cross: Vec<f64>,
 }
 
 /// A pocket to cut: an outline (layout frame, mm from the bin's top-left), optional holes,

@@ -17,7 +17,9 @@ use sporvaerk_geom::{
     BinSpec, NestTool, Pocket, ToolPocket, ToolProfile, build_bin, interior_layout_rect,
     nest_placed_tools, placed_pocket, pocket_for_tool, tool_margin_shifts,
 };
-use sporvaerk_store::{Bin, BinDraft, Station, Store, StoreError, StoredPlacement};
+use sporvaerk_store::{
+    Bin, BinDraft, ProfileShape, Station, Store, StoreError, StoredPlacement, Tool,
+};
 use std::path::{Component, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -295,6 +297,48 @@ async fn delete_tool(
     }
 }
 
+/// The stations a tool's pocket is cut from. Where the underside is known the floor follows
+/// it, `height - under`, written as the thickness the depth rule turns back into that.
+fn cut_stations(tool: &Tool) -> Vec<sporvaerk_core::ThicknessStation> {
+    let station = |s: &Station, thickness_mm| sporvaerk_core::ThicknessStation {
+        u: s.u,
+        thickness_mm,
+    };
+    let under = tool
+        .profile_shape
+        .as_ref()
+        .map(|shape| &shape.under)
+        .filter(|under| under.len() == tool.stations.len());
+    let Some(under) = under else {
+        return tool
+            .stations
+            .iter()
+            .map(|s| station(s, s.thickness_mm))
+            .collect();
+    };
+    let base = under.iter().copied().fold(f64::INFINITY, f64::min);
+    let height = tool
+        .stations
+        .iter()
+        .zip(under)
+        .map(|(s, u)| u - base + s.thickness_mm)
+        .fold(0.0, f64::max);
+    tool.stations
+        .iter()
+        .zip(under)
+        .map(|(s, u)| station(s, height - 2.0 * (u - base)))
+        .collect()
+}
+
+/// Give a placed tool's pocket the cross shape its photos showed.
+fn with_cross(mut pocket: Pocket, tool: Option<&Tool>) -> Pocket {
+    let shape = tool.and_then(|t| t.profile_shape.as_ref());
+    if let (Some(profile), Some(shape)) = (pocket.profile.as_mut(), shape) {
+        profile.cross = shape.cross.clone();
+    }
+    pocket
+}
+
 #[derive(Deserialize, Serialize)]
 pub struct StationIn {
     pub u: f64,
@@ -310,6 +354,9 @@ pub struct SetProfile {
     /// The profile axis, degrees CCW from +x in the tool frame. Defaults to 0 (along x).
     #[serde(default)]
     pub axis_deg: f64,
+    /// The underside's shape, when photos showed it; without it the old one is dropped.
+    #[serde(default)]
+    pub shape: Option<ProfileShape>,
 }
 
 fn default_step() -> f64 {
@@ -359,12 +406,27 @@ async fn set_profile(
             )
         })
         .collect();
+    if let Some(shape) = &body.shape {
+        let under = &shape.under;
+        if !under.is_empty() && under.len() != stations.len() {
+            return Err(ApiError::Conflict(
+                "shape.under needs one value for each station".into(),
+            ));
+        }
+        if under.iter().any(|v| !v.is_finite() || *v < 0.0)
+            || shape.cross.iter().any(|v| !(0.0..=1.0).contains(v))
+            || shape.cross.len() > 32
+        {
+            return Err(ApiError::Conflict("shape is out of range".into()));
+        }
+    }
     let mut store = state
         .store
         .lock()
         .map_err(|_| ApiError::Internal("store lock poisoned".into()))?;
     store.replace_stations(id, &stations)?;
     store.set_profile_meta(id, Some(body.axis_deg), Some(body.step_mm))?;
+    store.set_profile_shape(id, body.shape.as_ref())?;
     let tool = store.get_tool(id)?;
     Ok(Json(ProfileResponse {
         tool,
@@ -637,14 +699,7 @@ async fn bin_for_tool(
 
     refuse_whole_grid(spec.grid_x, spec.grid_y)?;
     let depth_override = effective_depth_override(None, tool.thickness_mm);
-    let stations: Vec<sporvaerk_core::ThicknessStation> = tool
-        .stations
-        .iter()
-        .map(|s| sporvaerk_core::ThicknessStation {
-            u: s.u,
-            thickness_mm: s.thickness_mm,
-        })
-        .collect();
+    let stations = cut_stations(&tool);
     let profile = if stations.is_empty() {
         None
     } else {
@@ -668,6 +723,7 @@ async fn bin_for_tool(
     };
     let pocket = pocket_for_tool(&tp, spec.grid_x, spec.grid_y)
         .ok_or_else(|| ApiError::Conflict("the tool outline produced no pocket".into()))?;
+    let pocket = with_cross(pocket, Some(&tool));
     let bin = build_bin(&spec, &[pocket]).map_err(|e| ApiError::Internal(e.to_string()))?;
     let (stl, watertight) = bin
         .export()
@@ -1073,18 +1129,7 @@ async fn nest_bin(
     let inset = interior_inset(1.6, body.stacking_lip, body.margin_mm);
 
     // per-tool profile stations, kept alive for the borrow into NestTool
-    let profiles: Vec<Vec<sporvaerk_core::ThicknessStation>> = tools
-        .iter()
-        .map(|t| {
-            t.stations
-                .iter()
-                .map(|s| sporvaerk_core::ThicknessStation {
-                    u: s.u,
-                    thickness_mm: s.thickness_mm,
-                })
-                .collect()
-        })
-        .collect();
+    let profiles: Vec<_> = tools.iter().map(cut_stations).collect();
 
     let nest_inputs: Vec<NestTool> = tools
         .iter()
@@ -1122,8 +1167,8 @@ async fn nest_bin(
         .results
         .iter()
         .map(|r| {
-            let mut p = r.pocket.clone();
             let t = tools.iter().find(|t| t.id == r.id);
+            let mut p = with_cross(r.pocket.clone(), t);
             p.depth_override = p.depth_override.or_else(|| {
                 sporvaerk_core::effective_depth_override(None, t.and_then(|t| t.thickness_mm))
             });
@@ -1299,14 +1344,7 @@ async fn layout_bin(
     let build = |resolved: &[(i64, f64, f64, f64)]| -> Result<Vec<Pocket>, ApiError> {
         let mut pockets: Vec<Pocket> = Vec::with_capacity(tools.len());
         for (tool, (_, x, y, rot)) in tools.iter().zip(resolved.iter()) {
-            let stations: Vec<sporvaerk_core::ThicknessStation> = tool
-                .stations
-                .iter()
-                .map(|s| sporvaerk_core::ThicknessStation {
-                    u: s.u,
-                    thickness_mm: s.thickness_mm,
-                })
-                .collect();
+            let stations = cut_stations(tool);
             let profile = if stations.is_empty() {
                 None
             } else {
@@ -1333,7 +1371,7 @@ async fn layout_bin(
                     tool.id
                 ))
             })?;
-            pockets.push(pocket);
+            pockets.push(with_cross(pocket, Some(tool)));
         }
         Ok(pockets)
     };
@@ -1904,6 +1942,45 @@ async fn serve_ui(dir: &PathBuf, method: &axum::http::Method, uri: &Uri) -> Resp
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_known_underside_sets_where_the_floor_sits() {
+        let station = |u, thickness_mm| Station { u, thickness_mm };
+        let tool = |under: Vec<f64>| Tool {
+            id: 1,
+            name: "hammer".into(),
+            thickness_mm: None,
+            stations: vec![station(0.0, 10.0), station(1.0, 30.0)],
+            outline: Vec::new(),
+            profile_axis_deg: None,
+            profile_step_mm: None,
+            profile_shape: Some(ProfileShape {
+                under,
+                cross: Vec::new(),
+            }),
+            smoothed: true,
+            smooth_level: 0.5,
+            finger_holes: Vec::new(),
+            trace_id: None,
+            family: 1,
+            version: 1,
+            frame_deg: 0.0,
+        };
+        let depths = |under| {
+            let stations = cut_stations(&tool(under));
+            let top = stations.iter().map(|s| s.thickness_mm).fold(0.0, f64::max);
+            stations
+                .iter()
+                .map(|s| sporvaerk_core::depth_at(s.thickness_mm, top))
+                .collect::<Vec<_>>()
+        };
+        // lying flat on its back: one level floor, the thin end does not hang in the air
+        assert_eq!(depths(vec![5.0, 5.0]), vec![30.0, 30.0]);
+        // a thin end held off the ground by the shape keeps its floor that much higher
+        assert_eq!(depths(vec![10.0, 0.0]), vec![20.0, 30.0]);
+        // nothing known: symmetric about the middle, as before
+        assert_eq!(depths(Vec::new()), vec![20.0, 30.0]);
+    }
+
     use super::*;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};

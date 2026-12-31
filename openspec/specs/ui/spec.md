@@ -1984,8 +1984,10 @@ board.
 
 The trace step MUST offer, under "Photos (additional sides)", optional photos of the tool beside the
 one being traced: the left and right sides together, and behind "More angles (advanced)" the back,
-top and bottom. They MUST be saved with the tool when its bin is generated, and a side photo MUST
-set its depth along the length. The bin step MUST NOT offer photo uploads.
+top and bottom. They MUST be saved with the tool when its bin is generated. Traced side photos
+MUST set its depth along the length and how its underside runs, taken from the face opposite the
+one marked **Front** (the deeper answer where two sides disagree); traced top and bottom photos MUST
+curve the floor across. The bin step MUST NOT offer photo uploads.
 
 An added photo MUST only be uploaded: nothing is scaled or traced until asked. Each MUST offer
 the front's two scales, its sheet's corners or a length measured with a caliper, placed in the left
@@ -2000,10 +2002,11 @@ its top right: one press fills it and a second deletes; with no second press it 
 few seconds. A strip beside the photo, never over
 it, MUST switch the left pane between the front and the other photos, where traced points are
 edited as the front's are, each with its own undo steps. An edit to the side that sets the depth
-MUST change the depth. The back, top and bottom outlines change nothing in the model.
+MUST change the depth. The back outline changes nothing in the model.
 
 A side photo MUST be rotatable and flippable in the left pane, its points moving with it. With side
-photos added, the pane MUST mark the tool's **Top** on the front and on each side; the mark MUST
+photos added, the pane MUST mark the tool's **Top** on the front and on each side (and **Front** on
+each side, movable to the other edge); the mark MUST
 follow a turn or flip, and MUST be movable to another edge. Depth MUST be matched from the front's
 Top to the side's Top. The top and bottom photos MUST name their edges **Front**, **Back**,
 **Left** and **Right**, following a turn or flip and movable the same way.

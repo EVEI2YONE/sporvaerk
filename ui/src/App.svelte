@@ -38,7 +38,7 @@
   import { largestOutline } from './lib/trace';
   import { outlineBox } from './lib/outline';
   import { latestVersions, nextToolName, versionsOf } from './lib/home';
-  import { sideDepth, type ToolShots } from './lib/sideProfile';
+  import { depthFrom, type ToolShots } from './lib/sideProfile';
   import HomeStep from './components/HomeStep.svelte';
   import ToolStep from './components/ToolStep.svelte';
   import TraceStep from './components/TraceStep.svelte';
@@ -450,14 +450,14 @@
     }
   }
 
-  /** The extra photos go with the new tool, and a side photo sets its depth before the bin is
-   *  built. A failure here keeps the tool. */
+  /** The extra photos go with the new tool, and the traced ones shape its pocket floor before
+   *  the bin is built. A failure here keeps the tool. */
   async function saveShots(tool: Tool, outline: Point[]) {
     try {
-      if (shots.side) {
-        const p = sideDepth(shots, outline);
+      const p = depthFrom(shots, outline);
+      if (p) {
         const step = tool.profile_step_mm ?? 0.1;
-        upsert((await setThicknessProfile(tool.id, p.stations, step, p.axisDeg)).tool);
+        upsert((await setThicknessProfile(tool.id, p.stations, step, p.axisDeg, { under: p.under, cross: p.cross })).tool);
       }
       for (const [view, file] of Object.entries(shots.files)) {
         await putToolPhoto(tool.id, view, file);
