@@ -188,7 +188,6 @@
     return [
       { label: 'Group', keys: 'Ctrl G', off: s.count < 2, run: act('group') },
       { label: 'Ungroup', keys: 'Ctrl Shift G', off: !s.grouped, run: act('ungroup') },
-      { label: 'Rotate 90°', off: s.count === 0, run: act('turn') },
       { label: 'Original size', off: !s.resized, run: act('size') },
       { label: 'Remove', off: s.count === 0, run: act('remove') },
       { label: 'Select all', keys: 'Ctrl A', line: true, run: act('all') },

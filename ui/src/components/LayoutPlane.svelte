@@ -28,7 +28,6 @@
     planeViewBox,
     snapCutCentre,
     snapTurn,
-    turnPlacement,
     type Grid,
     type Interior,
     type PlaneTarget,
@@ -75,7 +74,7 @@
 
   /**
    * The 2D layout plane: the bin's grid drawn to scale, every placed tool as its own pocket
-   * outline, with a drag grip, a quarter-turn handle and a remove handle on each tool.
+   * outline, with a drag grip, and turn and remove handles on the picked ones.
    * Dragging or turning emits the new placement; the parent posts it and the 3D pane follows.
    * No size, inset or clearance rule is computed here — the grid and the inset come from the
    * API's headers and the pocket is the tool's traced outline drawn where the placement says.
@@ -172,7 +171,7 @@
   /** The alignment guides the last drag or turn lined up on (Ctrl). */
   let alignGuides = $state<AlignLine[]>([]);
   /** A turn drag: the tool, its centre, the pointer at the start and the rotation it began at.
-   *  `moved` separates a drag from a click, which still turns a quarter turn. */
+   *  `moved` separates a drag from a click, which does nothing. */
   let rotating = $state<{
     toolId: number;
     centre: Point;
@@ -185,7 +184,7 @@
   type HoleTarget = { toolId: number | null; index: number };
 
   /** A hole drag or turn: its target, the pointer start and the cut at the start.
-   *  `moved` separates a turn drag from a click, which turns a quarter turn. */
+   *  `moved` separates a drag from a click. */
   let dragChannel = $state<{
     target: HoleTarget;
     start: Point;
@@ -417,17 +416,9 @@
     const preview = rotPreview;
     rotating = null;
     rotPreview = null;
-    if (cancelled) return;
+    if (cancelled || !r.moved) return;
     const p = placements.find((q) => q.tool_id === r.toolId);
-    if (!p) return;
-    if (!r.moved) {
-      // a click: the quarter turn the handle always gave
-      const turned = held(turnPlacement(p, 90, grid, tools.get(p.tool_id) ?? [], insetMm));
-      lastTools = rememberMove(lastTools, p.tool_id, { p, grid });
-      onplace(turned);
-      return;
-    }
-    if (!preview || preview.rotation_deg === p.rotation_deg) return;
+    if (!p || !preview || preview.rotation_deg === p.rotation_deg) return;
     lastTools = rememberMove(lastTools, p.tool_id, { p, grid });
     onplace(preview);
   }
@@ -537,9 +528,8 @@
     if (cancelled || !preview) return;
     const l = labels[r.index];
     if (!l) return;
-    const next = r.moved ? preview : { ...l, rotation_deg: normaliseDegrees(l.rotation_deg + 90) };
-    if (next.rotation_deg === l.rotation_deg) return;
-    onlabel?.(labels.map((x, i) => (i === r.index ? next : x)));
+    if (preview.rotation_deg === l.rotation_deg) return;
+    onlabel?.(labels.map((x, i) => (i === r.index ? preview : x)));
   }
 
   const shownLabels = $derived(
@@ -779,13 +769,10 @@
     const d = dragChannel;
     if (!d) return;
     (e.currentTarget as Element).releasePointerCapture?.(e.pointerId);
-    let released = channelPreview;
+    const released = channelPreview;
     dragChannel = null;
     channelPreview = null;
-    if (busy || !released || e.type === 'pointercancel' || (!d.turn && !d.moved)) return;
-    if (d.turn && !d.moved) {
-      released = { ...released, rotation: normaliseDegrees((released.rotation ?? 0) + 90) };
-    }
+    if (busy || !released || e.type === 'pointercancel' || !d.moved) return;
     const final = positionHole(d.target, released, d.turn ? 0 : snapStep);
     const { x, y, rotation } = d.startCut;
     if (final.x === x && final.y === y && final.rotation === rotation) return;
@@ -905,7 +892,6 @@
     if (action === 'all') selected = allKeys(board);
     else if (action === 'none') selected = new Set();
     else if (busy || selected.size < (action === 'group' ? 2 : 1)) return;
-    else if (action === 'turn') apply({ deg: 90 });
     else if (action === 'size') onitems?.(originalSize(board, selected), false);
     else if (action === 'remove') {
       const next = removeItems(board, selected);
@@ -1007,10 +993,6 @@
         ? press
         : null;
     press = null;
-    if (gesture?.kind === 'turn' && clicked) {
-      gesture = null;
-      apply({ deg: 90 });
-    }
     if (gesture) {
       const { dx, dy, deg, scale = 1 } = change;
       const changed = Boolean(dx || dy || deg || scale !== 1);
@@ -1166,7 +1148,7 @@
           class="rotate-handle"
           role="button"
           tabindex="0"
-          aria-label="Turn the placed tool: drag to any angle, click for a quarter turn"
+          aria-label="Turn the placed tool: drag to any angle"
           data-plane-role="rotate"
           data-testid={`rotate-${it.p.tool_id}`}
           onpointerdown={(e) => startRotate(e, it.p)}
@@ -1276,7 +1258,7 @@
           class="rotate-handle"
           role="button"
           tabindex="0"
-          aria-label="Turn the finger hole: drag to any angle, click for a quarter turn"
+          aria-label="Turn the finger hole: drag to any angle"
           data-plane-role="rotate"
           data-testid={`${onBin ? 'channel' : 'hole'}-rotate-${key}`}
           onpointerdown={(e) => startHoleDrag(e, target, ch, true)}

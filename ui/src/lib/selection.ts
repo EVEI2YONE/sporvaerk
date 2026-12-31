@@ -11,7 +11,7 @@ import {
   type Interior,
 } from './layout';
 
-export type SelectAction = 'all' | 'none' | 'group' | 'ungroup' | 'turn' | 'size' | 'remove';
+export type SelectAction = 'all' | 'none' | 'group' | 'ungroup' | 'size' | 'remove';
 
 /** What a menu needs to know about the pick. */
 export interface Picked {

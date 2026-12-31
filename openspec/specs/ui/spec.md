@@ -790,7 +790,7 @@ A selected tool MUST have a turn handle above it and a remove handle beside it, 
 own bounding box, so two tools on one board never share a handle. Dragging the turn handle MUST
 turn the tool to any angle, snapping to the nearest quarter turn (0, 90, 180, 270 degrees)
 within 2 degrees of it unless Shift or Ctrl is held, and MUST show the angle in degrees while the drag
-runs. A click on the handle MUST turn it a quarter turn.
+runs. A click on the handle MUST NOT turn it.
 
 #### Scenario: Two tools carry two handle pairs
 
