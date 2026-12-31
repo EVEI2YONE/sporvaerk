@@ -766,13 +766,7 @@ be freed (its pin cleared).
 
 ### Requirement: A bin label is text raised on or engraved into the top face
 
-`BinSpec.labels` MUST carry text labels. Each `Label` names its text, anchor (`x_mm`, `y_mm`)
-in the layout frame, `rotation_deg`, `size_mm`, `depth_mm`, a `family` (`sans` = the bundled
-DejaVu Sans Bold, `serif` = DejaVu Serif Bold) and a `mode`. Glyphs MUST be outlined from the
-bundled face, flattened, wound so counters are holes, centred on the anchor, turned and
-extruded by `depth_mm`; `raised` unions it on the surface and `engraved` cuts it. The surface
-is the lip top when a stacking lip is on, else the wall top, and the tray floor when the
-anchor is inside the interior rect. An empty text adds nothing.
+`BinSpec.labels` MUST carry text labels: text, anchor (`x_mm`, `y_mm`), `rotation_deg`, `size_mm`, `depth_mm`, `family` (the bundled DejaVu Sans or Serif Bold) and `mode`. Glyphs MUST be outlined, flattened, wound with counters as holes, centred, turned and extruded by `depth_mm`: `raised` unions on the surface, `engraved` cuts it. The surface is the lip top with a stacking lip, else the wall top, or the tray floor inside the interior rect. Empty text adds nothing.
 
 #### Scenario: A label lays out as rings with an area
 
