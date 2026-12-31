@@ -2,7 +2,7 @@
   import Icon from './Icon.svelte';
   import StatusMark from './StatusMark.svelte';
   import { setTraceReference, setTraceSheet, tracePhoto, uploadTrace, type Point } from '../lib/api';
-  import { depthFrom, shotState, type Sheet, type ToolShots } from '../lib/sideProfile';
+  import { depthFrom, generatable, shotState, type Sheet, type ToolShots } from '../lib/sideProfile';
   import { cornersFromPairs, cornersToPairs, insetQuad, largestOutline, orderCorners } from '../lib/trace';
 
   /** The extra photos of a tool being traced. They are held until the tool is saved. Each is
@@ -155,14 +155,50 @@
     }
   }
 
-  /** Scale a photo by its paper or caliper points and trace it, as the front photo is. */
-  async function traceShot(view: string, file: File) {
-    if (!step(view, file, 'Scaling…')) return;
+  /** Scale a photo by its paper or caliper points, unless its upload holds that scale already. */
+  async function scaleShot(view: string, file: File) {
+    if (shots.files[view] !== file) return false;
     const sheet = shots.sheets![view];
+    if (sheet.scaled) return true;
+    if (!step(view, file, 'Scaling…')) return false;
     try {
       const { id, start, end } = sheet;
       if (sheet.mode === 'reference') await setTraceReference(id, [start.x, start.y], [end.x, end.y], Number(sheet.mm));
       else await setTraceSheet(id, cornersToPairs(orderCorners(sheet.corners)), sheet.paper);
+      // points moved while it ran are still to be sent
+      return settle(view, file, (s) =>
+        s.sheets![view] === sheet ? { sheets: { ...s.sheets, [view]: { ...sheet, scaled: true } } } : {},
+      );
+    } catch (e) {
+      fail(view, file, e);
+      return false;
+    }
+  }
+
+  /** The side photos' part of "Apply scale": every looked-at one not scaled yet, then traced
+   *  too when asked. Answers how many it scaled and what it left out. */
+  export async function scaleSides(andTrace: boolean) {
+    const { ready, left } = generatable(shots);
+    const fresh = ready.filter((v) => !shots.sheets![v].scaled);
+    const already = Object.keys(shots.files).filter((v) => shots.traces?.[v] || shots.sheets?.[v]?.scaled).length;
+    const scaled = await Promise.all(
+      fresh.map(async (view) => {
+        const file = shots.files[view];
+        const ok = await scaleShot(view, file);
+        if (ok) settle(view, file, (s) => ({ reading: omit(s.reading, view) }));
+        return ok;
+      }),
+    );
+    if (andTrace) trace(ready);
+    const done = scaled.filter(Boolean).length;
+    return { done, skipped: [...left, already && `${already} scaled already`, fresh.length > done && `${fresh.length - done} failed`] };
+  }
+
+  /** Scale a photo and trace it, as the front photo is. */
+  async function traceShot(view: string, file: File) {
+    if (!(await scaleShot(view, file))) return;
+    const sheet = shots.sheets![view];
+    try {
       // the model gives no percentage, so the step is all there is to show
       if (!step(view, file, 'Tracing…')) return;
       const traced = await tracePhoto(sheet.id, model);

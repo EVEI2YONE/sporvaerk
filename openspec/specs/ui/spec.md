@@ -1994,7 +1994,12 @@ the front's two scales, its sheet's corners or a length measured with a caliper,
 pane. Looking at a photo there MUST qualify it: one **Generate outlines** control MUST trace every
 looked-at photo not traced yet, with the points as shown, saying what it skips, and be disabled only
 when none qualify, with the reason shown. A traced photo MUST only be traced again on request.
-Traces MUST run one at a time, leaving every other photo usable. Each side photo MUST carry a mark at its top left, on the
+**Apply scale** MUST cover the front and every looked-at side photo, each by its own method and
+points, leaving one already scaled unless its points changed (so a traced front and its edits stay),
+trace them only with the auto-trace option on, and say how many it scaled and why it skipped any.
+**Generate outlines** MUST cover the front too while it has no outline, and the front's strip
+thumbnail MUST carry the same marks as the others. Traces MUST run one at a time, leaving
+every other photo usable. Each side photo MUST carry a mark at its top left, on the
 photo and on its strip thumbnail, with its own shape, colour and hover tip for: needs attention (not
 opened yet, or no caliper length), ready, processing, generated and failed. A photo being processed
 MUST also show its step and a progress bar. Removing or replacing a photo MUST work at any point. Each photo MUST carry a red trash button at

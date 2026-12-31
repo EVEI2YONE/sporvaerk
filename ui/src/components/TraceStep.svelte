@@ -140,9 +140,9 @@
     symmetrize: boolean;
     smoothing: boolean;
     error: string | null;
-    onsheet: (corners: [number, number][], paper: string) => void;
-    onreference: (start: [number, number], end: [number, number], lengthMm: number) => void;
-    ontrace: (model: string) => void;
+    onsheet: (corners: [number, number][], paper: string) => void | Promise<void>;
+    onreference: (start: [number, number], end: [number, number], lengthMm: number) => void | Promise<void>;
+    ontrace: (model: string) => void | Promise<void>;
     onpick: (index: number) => void;
     onmodel: (model: string) => void;
     /** Whether applying the scale starts the trace too. */
@@ -269,7 +269,9 @@
   /** Change the viewed side's sheet. */
   function onsheetedit(change: Partial<NonNullable<typeof sheet>>) {
     const side = viewing;
-    onshots((s) => (s.sheets?.[side] ? { ...s, sheets: { ...s.sheets, [side]: { ...s.sheets[side], ...change } } } : s));
+    // anything but looking at it means the scale has to be sent again
+    const stale = 'seen' in change ? {} : { scaled: false };
+    onshots((s) => (s.sheets?.[side] ? { ...s, sheets: { ...s.sheets, [side]: { ...s.sheets[side], ...change, ...stale } } } : s));
   }
   const zoom = $derived(showResult ? zoomResult : zoomPhoto);
 
@@ -661,22 +663,82 @@
     moveHandle(target, { x: current.x + by.x, y: current.y + by.y });
   }
 
-  function applySheet() {
-    if (corners.length !== 4 || !mayRedraw()) return;
-    const ordered = orderCorners(corners);
-    corners = ordered;
+  /** The front's scale as it stands on screen; null when it cannot be applied. */
+  const frontSig = $derived(
+    mode === 'sheet'
+      ? corners.length === 4
+        ? JSON.stringify([paper, orderCorners(corners)])
+        : null
+      : refStart && refEnd && Number(refLength) > 0
+        ? JSON.stringify([refStart, refEnd, Number(refLength)])
+        : null,
+  );
+
+  /** Scale the front by what is on screen. The scale posts first; `/trace` follows only when
+   *  the Advanced option asks for it. */
+  async function sendFront() {
+    const sig = frontSig!;
     view = 'photo';
-    // The scale posts first; `/trace` follows only when the Advanced option asks for it.
-    onsheet(cornersToPairs(ordered), paper);
+    onshots((s) => ({ ...s, front: sig }));
+    if (mode === 'sheet') {
+      corners = orderCorners(corners);
+      await onsheet(cornersToPairs(corners), paper);
+    } else {
+      await onreference([refStart!.x, refStart!.y], [refEnd!.x, refEnd!.y], Number(refLength));
+    }
   }
 
-  function applyReference() {
-    if (!refStart || !refEnd) return;
-    const mm = Number(refLength);
-    if (!Number.isFinite(mm) || mm <= 0 || !mayRedraw()) return;
-    view = 'photo';
-    onreference([refStart.x, refStart.y], [refEnd.x, refEnd.y], mm);
+  /** What the last "Apply scale" did, with side photos to tell of. */
+  let applyNote = $state('');
+
+  /** "Apply scale": the front, unless these points scaled it already (so its outline and the
+   *  edits to it stay), and every looked-at side photo. */
+  async function applyScale() {
+    if (!frontSig) return;
+    const fresh = !(scaled && shots.front === frontSig);
+    if (fresh && !mayRedraw()) return;
+    if (fresh) void sendFront();
+    else if (autoTrace && !traced) void ontrace(model);
+    if (sideUrls.length === 0 || !photos) return;
+    const sides = await photos.scaleSides(autoTrace);
+    const count = sides.done + (fresh ? 1 : 0);
+    const skipped = [!fresh && 'front scaled already', ...sides.skipped].filter(Boolean).join(', ');
+    applyNote = `Scaled ${count} photo${count === 1 ? '' : 's'}.${skipped ? ` Skipped: ${skipped}.` : ''}`;
   }
+
+  /** Where the front stands, in the words the side photos' marks use. */
+  const frontState = $derived(
+    tracing
+      ? 'Tracing…'
+      : busy
+        ? 'Scaling…'
+        : traced
+          ? 'Done'
+          : error
+            ? 'Failed'
+            : scaled
+              ? 'Scaled'
+              : frontSig
+                ? 'Ready'
+                : 'Needs length',
+  );
+  const frontReady = $derived(!traced && !tracing && !busy && (scaled || frontSig !== null));
+
+  /** One button for every photo still without an outline; a redone one is asked for by itself. */
+  async function generateOutlines() {
+    applyNote = '';
+    photos?.trace(sideRun.ready);
+    if (!frontReady) return;
+    const stale = frontSig !== null && (!scaled || (shots.front !== undefined && shots.front !== frontSig));
+    if (stale) await sendFront();
+    if (scaled && !(stale && autoTrace)) await ontrace(model);
+  }
+  const generateCount = $derived(sideRun.ready.length + (frontReady ? 1 : 0));
+  const generateWhy = $derived.by(() => {
+    const left = [!traced && !scaled && !frontSig && 'the front with no caliper length', ...sideRun.left].filter(Boolean).join(', ');
+    if (left) return `${generateCount ? 'Skipping' : 'Nothing to generate yet:'} ${left}.`;
+    return generateCount || tracing || shots.reading ? '' : 'Every photo has its outline. Regenerate redoes one.';
+  });
 
   /** The caliper handles' distance in image pixels: the denominator the backend divides by. */
   const refSpan = $derived(
@@ -1304,7 +1366,9 @@
                 <button type="button" aria-pressed={viewing === item.view} onclick={() => show(item.view)} data-testid="view-{item.view}">
                   <img src={item.url} alt="" />
                   <span>{item.view}</span>
-                  {#if item.view !== 'front' && shotState(shots, item.view)}
+                  {#if item.view === 'front'}
+                    <StatusMark state={frontState} error={error ?? undefined} />
+                  {:else if shotState(shots, item.view)}
                     <StatusMark state={shotState(shots, item.view)} error={shots.errors?.[item.view]} />
                   {/if}
                 </button>
@@ -1624,11 +1688,13 @@
         <!-- first and pinned, so it is in reach wherever the settings are scrolled to -->
         {#if sideUrls.length > 0}
           <div class="generate-bar">
-            <button type="button" class="primary" disabled={sideRun.ready.length === 0} onclick={() => photos?.trace(sideRun.ready)} data-testid="generate-sides">
-              Generate outlines{sideRun.ready.length ? ` (${sideRun.ready.length})` : ''}
+            <button type="button" class="primary" disabled={generateCount === 0} onclick={generateOutlines} data-testid="generate-sides">
+              Generate outlines{generateCount ? ` (${generateCount})` : ''}
             </button>
-            {#if sideRun.why}
-              <p class="muted small" data-testid="generate-why">{sideRun.why}</p>
+            {#if applyNote}
+              <p class="muted small" role="status" data-testid="sides-scaled">{applyNote}</p>
+            {:else if generateWhy}
+              <p class="muted small" data-testid="generate-why">{generateWhy}</p>
             {/if}
           </div>
         {/if}
@@ -1636,7 +1702,7 @@
           <details class="sec" open data-testid="sec-side-scale">
             <summary>
               <span class="sec-name">Scale: {viewing} photo</span>
-              <span class="sec-val">{other ? 'set' : hasScale(sheet) ? 'ready' : 'needs a length'}</span>
+              <span class="sec-val">{other ? 'set' : sheet.scaled ? 'applied' : hasScale(sheet) ? 'ready' : 'needs a length'}</span>
             </summary>
             <div class="sec-body">
               {#if other}
@@ -1693,7 +1759,7 @@
                   ? `Detected: ${uploaded.paper.toUpperCase()}. Drag the four corners onto the sheet's corners.`
                   : 'No sheet detected — drag the four corners onto the sheet, or use the caliper measure.'}
               </p>
-              <button class="primary" onclick={applySheet} disabled={busy || tracing || corners.length !== 4} data-testid="apply-sheet">
+              <button class="primary" onclick={applyScale} disabled={busy || tracing || corners.length !== 4} data-testid="apply-sheet">
                 {tracing && autoTrace ? 'Scaling & tracing…' : 'Apply paper scale'}
               </button>
             {:else}
@@ -1710,7 +1776,7 @@
                   no span yet
                 {/if}
               </p>
-              <button class="primary" onclick={applyReference} disabled={busy || tracing || !refStart || !refEnd || !(Number(refLength) > 0)} data-testid="apply-reference">
+              <button class="primary" onclick={applyScale} disabled={busy || tracing || !refStart || !refEnd || !(Number(refLength) > 0)} data-testid="apply-reference">
                 {tracing && autoTrace ? 'Scaling & tracing…' : 'Apply caliper scale'}
               </button>
             {/if}

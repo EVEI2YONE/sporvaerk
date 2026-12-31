@@ -10,8 +10,8 @@
       ? ['attention', 'Not viewed yet: open it to check its points']
       : state === 'Needs length'
         ? ['attention', 'Needs its caliper length']
-        : state === 'Ready'
-          ? ['ready', 'Ready to generate']
+        : state === 'Ready' || state === 'Scaled'
+          ? ['ready', state === 'Ready' ? 'Ready to generate' : 'Scaled, ready to generate']
           : state === 'Done'
             ? ['done', 'Outline generated']
             : state === 'Failed'

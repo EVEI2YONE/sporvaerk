@@ -22,10 +22,14 @@ export type Sheet = {
   mm: string;
   /** Its photo has been on the left pane at least once, which qualifies it to be traced. */
   seen?: boolean;
+  /** The upload holds the scale these points give. */
+  scaled?: boolean;
 };
 
 export type ToolShots = {
   files: Record<string, File>;
+  /** The front's points as last sent to scale it, so "Apply scale" leaves it until they change. */
+  front?: string;
   /** Each uploaded photo and how it is to be scaled. */
   sheets?: Record<string, Sheet>;
   /** Why a photo's upload or trace failed. */
@@ -55,6 +59,7 @@ export function shotState(s: ToolShots, view: string): string {
   const sheet = s.sheets?.[view];
   if (!sheet) return '';
   if (!sheet.seen) return '!';
+  if (sheet.scaled) return 'Scaled';
   return hasScale(sheet) ? 'Ready' : 'Needs length';
 }
 
@@ -89,19 +94,15 @@ export function defaultTop(ring: Point[]): number {
   return Math.max(...ys) - Math.min(...ys) >= Math.max(...xs) - Math.min(...xs) ? 0 : 3;
 }
 
-/** What Generate traces (looked at, scalable, no outline yet) and why it leaves others out. */
+/** The side photos with no outline yet and nothing under way: those a scale or trace can run
+ *  on (looked at, and scalable), and what leaves the others out. */
 export function generatable(s: ToolShots) {
   const waiting = Object.keys(s.files).filter((v) => s.sheets?.[v] && !s.traces?.[v] && !s.reading?.[v]);
   const ready = waiting.filter((v) => s.sheets![v].seen && hasScale(s.sheets![v]));
   const unseen = waiting.filter((v) => !s.sheets![v].seen).length;
   const unmeasured = waiting.length - ready.length - unseen;
-  const left = [unseen && `${unseen} not opened yet`, unmeasured && `${unmeasured} with no caliper length`]
-    .filter(Boolean)
-    .join(', ');
-  let why = '';
-  if (left) why = `${ready.length ? 'Skipping' : 'Nothing to generate yet:'} ${left}.`;
-  else if (!ready.length && !s.reading) why = 'Every photo has its outline. Regenerate redoes one.';
-  return { ready, why };
+  const left = [unseen && `${unseen} not opened yet`, unmeasured && `${unmeasured} with no caliper length`].filter(Boolean);
+  return { ready, left };
 }
 
 /** The direction of each photo edge, in its pixels. */
