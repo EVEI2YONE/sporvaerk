@@ -249,6 +249,12 @@
     });
   }
 
+  /** Paper corners or a caliper length, for the photo on screen. */
+  function pickMode(next: Mode) {
+    if (sheet) onsheetedit({ mode: next, set: false });
+    else mode = next;
+  }
+
   /** Change the viewed side's sheet. */
   function onsheetedit(change: Partial<NonNullable<typeof sheet>>) {
     const side = viewing;
@@ -1293,14 +1299,15 @@
           </div>
         {/if}
         <div class="toolbar">
-          {#if viewing === 'front' && !(traced && correctedUrl)}
+          <!-- the viewed photo's scale, in the same spot for every photo -->
+          {#if viewing === 'front' ? !(traced && correctedUrl) : sheet && !other}
             <div class="modes">
-              <button class={mode === 'sheet' ? 'active' : ''} onclick={() => (mode = 'sheet')} data-testid="mode-sheet">
+              <button class={pane?.mode === 'sheet' ? 'active' : ''} onclick={() => pickMode('sheet')} data-testid="mode-sheet">
                 Paper corners
               </button>
               <button
-                class={mode === 'reference' ? 'active' : ''}
-                onclick={() => (mode = 'reference')}
+                class={pane?.mode === 'reference' ? 'active' : ''}
+                onclick={() => pickMode('reference')}
                 data-testid="mode-reference"
               >
                 Caliper measure
@@ -1600,10 +1607,6 @@
               {#if other}
                 <button type="button" onclick={redoScale} data-testid="side-redo">Change scale and trace again</button>
               {:else}
-                <div class="modes">
-                  <button type="button" class={sheet.mode === 'sheet' ? 'active' : ''} onclick={() => onsheetedit({ mode: 'sheet', set: false })} data-testid="side-mode-sheet">Paper corners</button>
-                  <button type="button" class={sheet.mode === 'reference' ? 'active' : ''} onclick={() => onsheetedit({ mode: 'reference', set: false })} data-testid="side-mode-reference">Caliper measure</button>
-                </div>
                 {#if sheet.mode === 'sheet'}
                   <label for="side-paper">Sheet size</label>
                   <select id="side-paper" value={sheet.paper} onchange={(e) => onsheetedit({ paper: e.currentTarget.value })}>
