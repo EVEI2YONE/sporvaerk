@@ -5,6 +5,7 @@ use crate::spec::{BinSpec, Pocket};
 use manifold_rust::cross_section::CrossSection;
 use manifold_rust::linalg::{Vec2, Vec3};
 use manifold_rust::manifold::Manifold;
+use manifold_rust::types::MeshGL64;
 use sporvaerk_core::{MIN_POCKET_DEPTH_MM, ThicknessStation, resolve_pocket_depth, station_depth};
 
 /// The inset of the pocket clip rectangle: the wall thickness, or the lip's inward reach.
@@ -94,7 +95,9 @@ pub fn pocket_section(
 }
 
 /// How finely the floor of a profiled pocket is meshed, mm.
-const FLOOR_MESH_MM: f64 = 1.5;
+const FLOOR_MESH_MM: f64 = 1.0;
+/// How far either way along the axis a floor read from photos is evened out, mm.
+const FLOOR_EVEN_MM: f64 = 3.0;
 /// Where the outline's width across the axis is read, to scale the cross shape by.
 const WIDTH_SAMPLES: usize = 64;
 
@@ -121,8 +124,9 @@ impl Floor {
     /// The cut depth under a point of the solid's frame.
     pub fn depth(&self, x: f64, y: f64) -> f64 {
         let deep = self.section_depth(x, y);
-        // a quarter round from the floor up into the wall
-        let out = self.fillet - self.from_wall(x, y);
+        // a round from the floor up into the wall, met short of upright: the mesh can't follow
+        // an upright curve without teeth, and the viewer smears it up the wall
+        let out = 0.85 * (self.fillet - self.from_wall(x, y));
         if out <= 0.0 {
             return deep;
         }
@@ -153,7 +157,16 @@ impl Floor {
     fn section_depth(&self, x: f64, y: f64) -> f64 {
         let (c, s) = self.axis;
         let (u, v) = (x * c + y * s, x * s - y * c);
-        let deep = curve(&self.along, &self.sharp[0], u);
+        let along = |u| curve(&self.along, &self.sharp[0], u);
+        // photos (the only floors with rounded corners) leave small ridges: take a weighted
+        // mean of the floor nearby, the nearest counting most
+        let deep = if self.fillet > 0.0 {
+            let near = (-6..=6)
+                .map(|k| along(u + k as f64 * FLOOR_EVEN_MM / 6.0) * f64::from(7 - i32::abs(k)));
+            near.sum::<f64>() / 49.0
+        } else {
+            along(u)
+        };
         if self.cross.is_empty() {
             return deep;
         }
@@ -164,6 +177,77 @@ impl Floor {
         let across = ((v - curve(&self.middle, &[], u)) / width + 0.5).clamp(0.0, 1.0);
         let rise = curve(&self.cross, &self.sharp[1], across);
         (deep - rise * width).max(MIN_POCKET_DEPTH_MM.min(deep))
+    }
+
+    /// A slab over the outline, level at `top` above and on the floor below: a regular grid
+    /// along the axis, so creases run straight and the rounded corners are sampled evenly.
+    fn slab(&self, top: f64) -> Manifold {
+        let (c, s) = self.axis;
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for p in self.walls.iter().flatten() {
+            for (i, at) in [p[0] * c + p[1] * s, p[0] * s - p[1] * c]
+                .into_iter()
+                .enumerate()
+            {
+                // a margin, so the outline's own walls do the cutting
+                (lo[i], hi[i]) = (lo[i].min(at - 1.0), hi[i].max(at + 1.0));
+            }
+        }
+        let [nu, nv] = [0, 1].map(|i| ((hi[i] - lo[i]) / FLOOR_MESH_MM).ceil() as usize);
+        let mut points = Vec::with_capacity((nu + 1) * (nv + 1) * 6);
+        for under in [true, false] {
+            for i in 0..=nu {
+                for j in 0..=nv {
+                    let u = lo[0] + (hi[0] - lo[0]) * i as f64 / nu as f64;
+                    let v = lo[1] + (hi[1] - lo[1]) * j as f64 / nv as f64;
+                    // the change of frame is a mirroring, its own inverse
+                    let (x, y) = (u * c + v * s, u * s - v * c);
+                    let z = if under { top - self.depth(x, y) } else { top };
+                    points.extend([x, y, z]);
+                }
+            }
+        }
+        let at = |side: usize, i: usize, j: usize| ((side * (nu + 1) + i) * (nv + 1) + j) as u64;
+        let mut tris = Vec::new();
+        let mut quad = |[a, b, c, d]: [u64; 4]| tris.extend([a, b, c, a, c, d]);
+        for i in 0..nu {
+            for j in 0..nv {
+                quad([
+                    at(0, i, j),
+                    at(0, i + 1, j),
+                    at(0, i + 1, j + 1),
+                    at(0, i, j + 1),
+                ]);
+                quad([
+                    at(1, i, j),
+                    at(1, i, j + 1),
+                    at(1, i + 1, j + 1),
+                    at(1, i + 1, j),
+                ]);
+            }
+            quad([at(0, i, 0), at(1, i, 0), at(1, i + 1, 0), at(0, i + 1, 0)]);
+            quad([
+                at(0, i, nv),
+                at(0, i + 1, nv),
+                at(1, i + 1, nv),
+                at(1, i, nv),
+            ]);
+        }
+        for j in 0..nv {
+            quad([at(0, 0, j), at(0, 0, j + 1), at(1, 0, j + 1), at(1, 0, j)]);
+            quad([
+                at(0, nu, j),
+                at(1, nu, j),
+                at(1, nu, j + 1),
+                at(0, nu, j + 1),
+            ]);
+        }
+        Manifold::from_mesh_gl64(&MeshGL64 {
+            num_prop: 3,
+            vert_properties: points,
+            tri_verts: tris,
+            ..Default::default()
+        })
     }
 
     /// The shallowest the floor gets.
@@ -367,15 +451,22 @@ pub fn pocket_cutter(
             .iter()
             .map(|ring| ring.iter().map(|v| [v.x, v.y]).collect())
             .collect();
-        // a 1 mm slab, meshed finely, then stretched from the floor up to the top face
+        // the outline's prism, standing past the floor both ways, cut to shape by the slab
+        let prism = extrude(&solids, max_depth + 2.0).translate(Vec3::new(
+            0.0,
+            0.0,
+            wall_top_z - max_depth - 1.0,
+        ));
+        // where the walls cut between grid points, put the edge back on the floor itself; then
+        // drop the points closer together than an STL can tell apart
         return Some(
-            extrude(&solids, 1.0)
-                .refine_to_length(FLOOR_MESH_MM)
+            prism
+                .intersection(&floor.slab(wall_top_z))
                 .warp(|v| {
-                    let floor_z = wall_top_z - floor.depth(v.x, v.y);
-                    v.z = floor_z + v.z * (wall_top_z - floor_z);
+                    if v.z < wall_top_z - 1e-6 {
+                        v.z = wall_top_z - floor.depth(v.x, v.y);
+                    }
                 })
-                // the offset outline has points closer together than an STL can tell apart
                 .simplify(0.01),
         );
     }
