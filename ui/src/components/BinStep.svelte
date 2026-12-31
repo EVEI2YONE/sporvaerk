@@ -177,14 +177,20 @@
     select: (action: SelectAction) => void;
   }>();
   /** The finger hole shapes; a right click (`screen`, `picked`) adds the layout actions. */
-  let addMenu = $state<{ at: Point; screen?: Point; picked?: Picked } | null>(null);
+  let addMenu = $state<{
+    at: Point;
+    screen?: Point;
+    picked?: Picked;
+    editText?: () => void;
+  } | null>(null);
   /** The layout actions of a right click; one that does not apply is shown, greyed. */
   const menuRows = $derived.by(() => {
     const s = addMenu?.picked;
     if (!addMenu || !s) return [];
-    const { at } = addMenu;
+    const { at, editText } = addMenu;
     const act = (action: SelectAction) => () => plane?.select(action);
     return [
+      ...(editText ? [{ label: 'Edit text', run: editText }] : []),
       { label: 'Group', keys: 'Ctrl G', off: s.count < 2, run: act('group') },
       { label: 'Ungroup', keys: 'Ctrl Shift G', off: !s.grouped, run: act('ungroup') },
       { label: 'Original size', off: !s.resized, run: act('size') },
@@ -197,6 +203,27 @@
     ];
   });
   let menuHeight = $state(0);
+  /** A label whose text is being typed on the plane, and where the box sits on screen. */
+  let labelEdit = $state<{ index: number; x: number; y: number } | null>(null);
+
+  const labelAt = (event: Event) =>
+    (event.target as Element).closest('[data-plane-role="label"]')?.getAttribute('data-key');
+
+  function editLabel(event: MouseEvent) {
+    const key = labelAt(event);
+    if (key && !planeBusy) {
+      labelEdit = { index: Number(key.slice(1)), x: event.clientX, y: event.clientY };
+    }
+  }
+
+  function commitLabel(text: string) {
+    if (!labelEdit) return;
+    const { index } = labelEdit;
+    labelEdit = null;
+    // an emptied box leaves the label as it was: the API takes no blank text
+    if (!text.trim() || !labels[index] || text === labels[index].text) return;
+    void setLabels(labels.map((l, k) => (k === index ? { ...l, text } : l)));
+  }
   let addMenuEl = $state<HTMLDivElement>();
   const planeBusy = $derived(!loaded || generating || holesBusy || historyBusy || turnBusy);
 
@@ -213,7 +240,9 @@
   }
 
   function openAddMenu(at: Point, event: MouseEvent, picked: Picked) {
-    addMenu = { at, screen: { x: event.clientX, y: event.clientY }, picked };
+    const key = labelAt(event);
+    const editText = key ? () => editLabel(event) : undefined;
+    addMenu = { at, screen: { x: event.clientX, y: event.clientY }, picked, editText };
   }
 
   function dismissAddMenu(event: PointerEvent) {
@@ -1906,7 +1935,7 @@
         </div>
 
         <div class="split">
-          <div class="pane pane-2d" data-testid="layout-pane">
+          <div class="pane pane-2d" data-testid="layout-pane" role="presentation" ondblclick={editLabel}>
             <div class="fill">
               {#if grid && placements.length > 0}
                 <LayoutPlane
@@ -1945,6 +1974,25 @@
                 </p>
               {/if}
             </div>
+            {#if labelEdit}
+              <input
+                class="label-edit"
+                aria-label="Label text"
+                data-testid="label-edit"
+                style:left={`${labelEdit.x}px`}
+                style:top={`${labelEdit.y}px`}
+                value={labels[labelEdit.index]?.text}
+                {@attach (el) => {
+                  el.focus();
+                  el.select();
+                }}
+                onblur={(e) => commitLabel(e.currentTarget.value)}
+                onkeydown={(e) => {
+                  if (e.key === 'Enter') commitLabel(e.currentTarget.value);
+                  else if (e.key === 'Escape') labelEdit = null;
+                }}
+              />
+            {/if}
             <BinPlanePill
               bind:snapStep
               helpOpen={pillHelp}
@@ -2445,6 +2493,12 @@
     }
   }
 
+  .label-edit {
+    position: fixed;
+    z-index: 6;
+    width: 10rem;
+    transform: translate(-50%, -50%);
+  }
   .hole-menu {
     position: absolute;
     top: 3.4rem;
