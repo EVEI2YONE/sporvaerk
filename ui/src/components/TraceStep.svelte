@@ -1416,7 +1416,7 @@
         </details>
 
         <details class="sec" open data-testid="sec-photos">
-          <summary><span class="sec-name">Photos</span></summary>
+          <summary><span class="sec-name">Photos (additional sides)</span></summary>
           <div class="sec-body">
             <ToolPhotos {shots} outline={shownPoints} {onshots} />
           </div>

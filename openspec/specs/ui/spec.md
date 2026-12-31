@@ -1962,10 +1962,10 @@ board.
 
 ### Requirement: Extra photos are added while tracing
 
-The trace step MUST offer optional photos of the tool beside the one being traced: a side photo,
-and behind "More angles (advanced)" the right side, back and both ends. They MUST be saved with
-the tool when its bin is generated, and a side photo MUST set its depth along the length. The
-bin step MUST NOT offer photo uploads.
+The trace step MUST offer, under "Photos (additional sides)", optional photos of the tool beside the
+one being traced: the left and right sides together, and behind "More angles (advanced)" the back,
+top and bottom. They MUST be saved with the tool when its bin is generated, and a side photo MUST
+set its depth along the length. The bin step MUST NOT offer photo uploads.
 
 #### Scenario: A side photo sets the depth
 

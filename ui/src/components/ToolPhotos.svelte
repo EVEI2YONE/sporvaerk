@@ -16,12 +16,14 @@
     onshots: (change: (s: ToolShots) => ToolShots) => void;
   } = $props();
 
-  const SIDE = { view: 'left', name: 'Side', hint: 'Lying on its side. Sets the depth.' };
-  const MORE = [
+  const SIDES = [
+    { view: 'left', name: 'Left side', hint: 'Lying on its side. Sets the depth.' },
     { view: 'right', name: 'Right side', hint: 'Also sets the depth.' },
+  ];
+  const MORE = [
     { view: 'back', name: 'Back', hint: 'Kept for reference.' },
-    { view: 'top', name: 'Top end', hint: 'Kept for reference.' },
-    { view: 'bottom', name: 'Bottom end', hint: 'Kept for reference.' },
+    { view: 'top', name: 'Top', hint: 'Kept for reference.' },
+    { view: 'bottom', name: 'Bottom', hint: 'Kept for reference.' },
   ];
 
   let note = $state('');
@@ -115,7 +117,9 @@
 
 <p class="note">Front is the photo you're tracing. More photos are optional.</p>
 <div class="cards">
-  {@render card(SIDE)}
+  {#each SIDES as slot (slot.view)}
+    {@render card(slot)}
+  {/each}
 </div>
 {#if shots.reading || note || depth}
   <p class="note" role="status" data-testid="photo-note">
