@@ -56,6 +56,7 @@
     allKeys,
     bounds,
     describe,
+    holdInside,
     limitScale,
     originalSize,
     regroup,
@@ -216,7 +217,7 @@
     kind: 'move' | 'turn' | 'size';
     start: Point;
     centre: Point;
-    points: Point[];
+    walls: Point[];
   } | null>(null);
   let change = $state.raw<Transform>({});
   /** A Shift drag on the floor: the box that picks what it touches. */
@@ -292,6 +293,12 @@
     if (!m) return { x: 0, y: 0 };
     const p = pt.matrixTransform(m.inverse());
     return { x: p.x, y: p.y };
+  }
+
+  /** A placement kept where its margin band stays inside the walls. */
+  function held(p: Placement): Placement {
+    const r = pocketRings.get(p.tool_id);
+    return r && r.margin.length >= 3 ? holdInside(p, r.margin, r.at, inner) : p;
   }
 
   /** Snap window for Ctrl alignment, mm. */
@@ -386,7 +393,7 @@
         : snapTurn(raw);
     rotating = { ...r, moved: r.moved || moved };
     rotPreview = moved
-      ? clampPlacement({ ...p, rotation_deg: deg }, grid, tools.get(p.tool_id) ?? [], insetMm)
+      ? held(clampPlacement({ ...p, rotation_deg: deg }, grid, tools.get(p.tool_id) ?? [], insetMm))
       : p;
   }
 
@@ -402,7 +409,7 @@
     if (!p) return;
     if (!r.moved) {
       // a click: the quarter turn the handle always gave
-      const turned = turnPlacement(p, 90, grid, tools.get(p.tool_id) ?? [], insetMm);
+      const turned = held(turnPlacement(p, 90, grid, tools.get(p.tool_id) ?? [], insetMm));
       lastTools = rememberMove(lastTools, p.tool_id, { p, grid });
       onplace(turned);
       return;
@@ -622,6 +629,7 @@
       guides = snap.guides;
     }
     alignGuides = guides;
+    cand = held(cand);
     // the tool margin: a dragged tool stops at another tool's band
     const mine = pocketRings.get(d.toolId);
     if (mine && mine.margin.length >= 3) {
@@ -645,13 +653,7 @@
     dragPreview = null;
     if (!released) return;
     // snap at the drop, then clamp: the clamp has the last word at the wall
-    const final = snapAndClamp(
-      released,
-      grid,
-      tools.get(d.toolId) ?? [],
-      insetMm,
-      snapStep,
-    );
+    const final = held(snapAndClamp(released, grid, tools.get(d.toolId) ?? [], insetMm, snapStep));
     if (final.x_mm !== d.startPlacement.x_mm || final.y_mm !== d.startPlacement.y_mm) {
       lastTools = rememberMove(lastTools, d.toolId, { p: d.startPlacement, grid });
       onplace(final);
@@ -815,7 +817,7 @@
       { p: placement, grid },
       sinceNudge(`t${placement.tool_id}`),
     );
-    (onnudge ?? onplace)(next);
+    (onnudge ?? onplace)(held(next));
   }
 
   /** Milliseconds since this element was last nudged, or null when it was not nudged. */
@@ -867,6 +869,12 @@
     return placedPoints(box, { tool_id: 0, x_mm: l.x_mm, y_mm: l.y_mm, rotation_deg: l.rotation_deg });
   }
 
+  /** What the walls measure: a tool's margin band, else the item as drawn. */
+  function wallsOf(key: string): Point[] {
+    const band = items.find((it) => `t${it.p.tool_id}` === key)?.margin ?? [];
+    return band.length >= 3 ? band : pointsOf(key);
+  }
+
   const selBox = $derived.by(() => {
     const pts = [...selected].flatMap(pointsOf);
     return pts.length ? bounds(pts) : null;
@@ -886,11 +894,11 @@
 
   /** Change the pick at once, kept inside the walls. */
   function apply(change: Transform) {
-    const points = [...selected].flatMap(pointsOf);
-    const centre = outlineCentre(points);
-    const wall = shiftInside(bounds(points.map((p) => transformPoint(p, centre, change))), inner);
-    const held = { ...change, dx: (change.dx ?? 0) + wall.dx, dy: (change.dy ?? 0) + wall.dy };
-    onitems?.(transformItems(board, selected, centre, held, tools), !wall.fits);
+    const centre = outlineCentre([...selected].flatMap(pointsOf));
+    const walls = [...selected].flatMap(wallsOf);
+    const wall = shiftInside(bounds(walls.map((p) => transformPoint(p, centre, change))), inner);
+    const kept = { ...change, dx: (change.dx ?? 0) + wall.dx, dy: (change.dy ?? 0) + wall.dy };
+    onitems?.(transformItems(board, selected, centre, kept, tools), !wall.fits);
   }
 
   function startGesture(e: PointerEvent, kind: 'move' | 'turn' | 'size') {
@@ -898,9 +906,9 @@
     e.preventDefault();
     (e.target as SVGElement).focus?.();
     svg?.setPointerCapture?.(e.pointerId);
-    const points = [...selected].flatMap(pointsOf);
+    const centre = outlineCentre([...selected].flatMap(pointsOf));
     change = {};
-    gesture = { kind, start: toMm(e), centre: outlineCentre(points), points };
+    gesture = { kind, start: toMm(e), centre, walls: [...selected].flatMap(wallsOf) };
   }
 
   /** Captured ahead of the elements' own drags: it picks, and takes over for several items. */
@@ -925,7 +933,7 @@
 
   /** The shift that keeps the gesture's items inside the walls after `next`. */
   function inside(g: Gesture, next: Transform) {
-    return shiftInside(bounds(g.points.map((p) => transformPoint(p, g.centre, next))), inner);
+    return shiftInside(bounds(g.walls.map((p) => transformPoint(p, g.centre, next))), inner);
   }
 
   /** Whether a picked tool's margin band would enter an unpicked one's. */

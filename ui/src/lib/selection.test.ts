@@ -3,6 +3,7 @@ import type { Cut } from './api';
 import { cutInToolFrame, cutOnPlane, placedPoints, placementFrame } from './layout';
 import {
   describe as summary,
+  holdInside,
   limitScale,
   originalSize,
   removeItems,
@@ -107,5 +108,28 @@ describe('menu actions', () => {
     const out = removeItems(items, new Set(['t1', 'c0']));
     expect(out.placements).toEqual([]);
     expect(out.channels).toEqual([{ ...hole, pinned_to: null }]);
+  });
+});
+
+describe('holdInside', () => {
+  const inner = { minX: 5, minY: 5, maxX: 79, maxY: 79 };
+  const at = { tool_id: 1, x_mm: 40, y_mm: 40, rotation_deg: 0 };
+  /** 20 x 10 about the placement. */
+  const band = [
+    { x: 30, y: 35 },
+    { x: 50, y: 35 },
+    { x: 50, y: 45 },
+    { x: 30, y: 45 },
+  ];
+
+  it('pulls a tool dropped at the wall back until its margin band is inside', () => {
+    const out = holdInside({ ...at, x_mm: 76, y_mm: 6 }, band, at, inner);
+    expect([out.x_mm, out.y_mm]).toEqual([69, 10]);
+  });
+
+  it('measures the band turned with the tool, and leaves a tool that is inside', () => {
+    const turned = holdInside({ ...at, y_mm: 8, rotation_deg: 90 }, band, at, inner);
+    expect(turned.y_mm).toBeCloseTo(15, 6);
+    expect(holdInside(at, band, at, inner)).toEqual(at);
   });
 });

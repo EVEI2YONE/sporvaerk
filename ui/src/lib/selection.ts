@@ -2,7 +2,14 @@
 // and how a move, turn or resize of the pick changes them. No DOM here, so vitest settles it.
 
 import type { Cut, Label, Placement, Point } from './api';
-import { normaliseDegrees, placementFrame, scaleCut, type Interior } from './layout';
+import {
+  normaliseDegrees,
+  outlineCentre,
+  placementFrame,
+  ringAt,
+  scaleCut,
+  type Interior,
+} from './layout';
 
 export type SelectAction = 'all' | 'none' | 'group' | 'ungroup' | 'turn' | 'size' | 'remove';
 
@@ -150,6 +157,21 @@ export function shiftInside(box: Interior, inner: Interior) {
     dy: axis(box.minY, box.maxY, inner.minY, inner.maxY),
     fits: box.maxX - box.minX <= inner.maxX - inner.minX && box.maxY - box.minY <= inner.maxY - inner.minY,
   };
+}
+
+/** The placement moved, if need be, so the tool's margin band stays inside the walls. `band`
+ *  is the ring the API answered for `from`; the API centres it on the placement, turned or not. */
+export function holdInside(p: Placement, band: Point[], from: Placement, inner: Interior) {
+  const ring = ringAt(band, from, p);
+  const box = bounds(ring);
+  const at = outlineCentre(ring);
+  const dx = p.x_mm - at.x;
+  const dy = p.y_mm - at.y;
+  const shift = shiftInside(
+    { minX: box.minX + dx, maxX: box.maxX + dx, minY: box.minY + dy, maxY: box.maxY + dy },
+    inner,
+  );
+  return { ...p, x_mm: p.x_mm + shift.dx, y_mm: p.y_mm + shift.dy };
 }
 
 /** A resize factor held so that no picked tool leaves the API's 0.1 to 10 times. */
