@@ -1,6 +1,6 @@
 <script lang="ts">
   import { setTraceSheet, tracePhoto, uploadTrace, type Point } from '../lib/api';
-  import { profileFromSide, shotState, type ToolShots } from '../lib/sideProfile';
+  import { shotState, sideDepth, type ToolShots } from '../lib/sideProfile';
   import { cornersFromPairs, cornersToPairs, insetQuad, largestOutline, orderCorners } from '../lib/trace';
 
   /** The extra photos of a tool being traced. They are held until the tool is saved. Each is
@@ -50,7 +50,7 @@
     const unread = (shots.files.left || shots.files.right) && !shots.reading;
     if (!shots.side) return unread ? 'Trace a side photo to set the depth.' : '';
     if (outline.length < 3) return 'Side photo read. It sets the depth when the bin is made.';
-    const p = profileFromSide(shots.side, outline, shots.flip);
+    const p = sideDepth(shots, outline);
     const thick = p.stations.map((s) => s.thickness_mm);
     const text = `The side photo gives ${Math.min(...thick)} to ${Math.max(...thick)} mm of depth.`;
     if (Math.abs(p.sideLength - p.toolLength) <= p.toolLength * 0.1) return text;
@@ -71,7 +71,9 @@
     traces: omit(s.traces, view),
     reading: omit(s.reading, view),
     errors: omit(s.errors, view),
-    ...(view === s.sideView ? { side: undefined, sideView: undefined, flip: false } : {}),
+    turns: omit(s.turns, view),
+    tops: omit(s.tops, view),
+    ...(view === s.sideView ? { side: undefined, sideView: undefined } : {}),
   });
 
   function add(view: string, input: HTMLInputElement) {
@@ -140,7 +142,7 @@
         reading: omit(s.reading, view),
         traces: { ...s.traces, [view]: { id: sheet.id, traced } },
         // the side traced last sets the depth
-        ...(side ? { side, sideView: view, flip: false } : {}),
+        ...(side ? { side, sideView: view } : {}),
       }));
     } catch (e) {
       fail(view, file, e);
@@ -200,19 +202,6 @@
 </div>
 {#if depth}
   <p class="note" role="status" data-testid="photo-note">{depth}</p>
-{/if}
-{#if shots.side}
-  <label class="note">
-    <input
-      type="checkbox"
-      checked={shots.flip}
-      onchange={(e) => {
-        const flip = e.currentTarget.checked;
-        onshots((s) => ({ ...s, flip }));
-      }}
-    />
-    Swap ends (the side photo points the other way)
-  </label>
 {/if}
 <details>
   <summary class="advanced">More angles (advanced)</summary>

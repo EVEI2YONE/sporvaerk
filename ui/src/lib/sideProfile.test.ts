@@ -25,7 +25,10 @@ describe('profileFromSide', () => {
     expect(p.stations[7]).toEqual({ u: 93.75, thickness_mm: 8 });
   });
 
-  it('swaps the ends on request', () => {
-    expect(profileFromSide(side, outline, true).stations[0]).toEqual({ u: 6.25, thickness_mm: 8 });
+  it('matches the two from the tops marked on them', () => {
+    // the side's top said to be its right end, then the front's said to be its bottom end
+    expect(profileFromSide(side, outline, 1).stations[0]).toEqual({ u: 6.25, thickness_mm: 8 });
+    expect(profileFromSide(side, outline, undefined, 2).stations[0]).toEqual({ u: 6.25, thickness_mm: 8 });
+    expect(profileFromSide(side, outline, 1, 2).stations[0]).toEqual({ u: 6.25, thickness_mm: 4.5 });
   });
 });

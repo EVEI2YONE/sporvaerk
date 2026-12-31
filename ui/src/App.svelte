@@ -38,7 +38,7 @@
   import { largestOutline } from './lib/trace';
   import { outlineBox } from './lib/outline';
   import { latestVersions, nextToolName, versionsOf } from './lib/home';
-  import { profileFromSide, type ToolShots } from './lib/sideProfile';
+  import { sideDepth, type ToolShots } from './lib/sideProfile';
   import HomeStep from './components/HomeStep.svelte';
   import ToolStep from './components/ToolStep.svelte';
   import TraceStep from './components/TraceStep.svelte';
@@ -455,7 +455,7 @@
   async function saveShots(tool: Tool, outline: Point[]) {
     try {
       if (shots.side) {
-        const p = profileFromSide(shots.side, outline, shots.flip);
+        const p = sideDepth(shots, outline);
         const step = tool.profile_step_mm ?? 0.1;
         upsert((await setThicknessProfile(tool.id, p.stations, step, p.axisDeg)).tool);
       }

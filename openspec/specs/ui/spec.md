@@ -1996,6 +1996,12 @@ it, MUST switch the left pane between the front and the other photos, where trac
 edited as the front's are, each with its own undo steps. An edit to the side that sets the depth
 MUST change the depth. The back, top and bottom outlines change nothing in the model.
 
+A side photo MUST be rotatable and flippable in the left pane, its points moving with it. With side
+photos added, the pane MUST mark the tool's **Top** on the front and on each side; the mark MUST
+follow a turn or flip, and MUST be movable to another edge. Depth MUST be matched from the front's
+Top to the side's Top. The top and bottom photos MUST name their edges **Front**, **Back**,
+**Left** and **Right**, following a turn or flip and movable the same way.
+
 #### Scenario: A side's points are corrected
 
 - **WHEN** a left side photo is added, picked in the strip and one of its points is moved

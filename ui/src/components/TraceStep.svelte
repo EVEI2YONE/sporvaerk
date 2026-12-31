@@ -74,7 +74,19 @@
   import { onDestroy, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import ToolPhotos from './ToolPhotos.svelte';
-  import { shotState, type ToolShots } from '../lib/sideProfile';
+  import {
+    defaultTop,
+    flippedAcross,
+    flippedDown,
+    NO_TURN,
+    rotated,
+    shotState,
+    shownEdge,
+    turnVector,
+    unturnVector,
+    type ToolShots,
+    type Turn,
+  } from '../lib/sideProfile';
 
   let {
     uploaded,
@@ -210,6 +222,20 @@
     if (viewing !== 'front' || !uploaded) return null;
     return { url: photoUrl, width: uploaded.trace.width, height: uploaded.trace.height, corners, mode };
   });
+
+  /** How the viewed photo is shown: turned a quarter or three, its sides trade places. */
+  const turn = $derived(shots.turns?.[viewing] ?? NO_TURN);
+  const odd = $derived(turn.quarter % 2 === 1);
+  const ratio = (w: number, h: number) => (odd ? `${h} / ${w}` : `${w} / ${h}`);
+  /** The picture layer in the stage, sized so that once turned it fills the pane. */
+  const orient = (w: number, h: number) =>
+    `width: ${odd ? (w / h) * 100 : 100}%; height: ${odd ? (h / w) * 100 : 100}%; ` +
+    `transform: translate(-50%, -50%) rotate(${turn.quarter * 90}deg) scaleX(${turn.mirror ? -1 : 1})`;
+
+  function setTurn(next: Turn) {
+    const side = viewing;
+    onshots((s) => ({ ...s, turns: { ...s.turns, [side]: next } }));
+  }
 
   /** Change the viewed side's sheet. */
   function onsheetedit(change: Partial<NonNullable<typeof sheet>>) {
@@ -387,6 +413,7 @@
   const outlineCount = $derived(traced?.outlines.length ?? 0);
   const photoMmW = $derived(canvas.traced?.photo_mm[0] ?? 0);
   const photoMmH = $derived(canvas.traced?.photo_mm[1] ?? 0);
+  const shownMmW = $derived(odd ? photoMmH : photoMmW);
 
   // The wrap's CSS width: the scale from image units to CSS pixels for handle and stroke sizes.
   $effect(() => {
@@ -418,23 +445,22 @@
     return { width: b?.width ?? 0, height: b?.height ?? 0 };
   }
 
-  /** Map a pointer event to image pixels through the wrap's content box, inverting the zoom. */
-  function toImage(event: { clientX: number; clientY: number }): Point | null {
-    const up = pane;
+  /** Map a pointer to a picture's own units (w × h) through the wrap, undoing zoom and turn. */
+  function toPicture(event: { clientX: number; clientY: number }, w: number, h: number): Point | null {
     const el = wrapEl;
-    if (!up || !el) return null;
+    if (!el) return null;
     const b = contentBox(el);
     if (b.width === 0 || b.height === 0) return null;
-    const p = toImagePoint(
-      zoom,
-      event.clientX - b.left,
-      event.clientY - b.top,
-      b.width,
-      b.height,
-      up.width,
-      up.height,
-    );
-    return clampPoint(p, up.width, up.height);
+    const [sw, sh] = odd ? [h, w] : [w, h];
+    const p = toImagePoint(zoom, event.clientX - b.left, event.clientY - b.top, b.width, b.height, sw, sh);
+    const v = unturnVector({ x: p.x - sw / 2, y: p.y - sh / 2 }, turn);
+    return { x: v.x + w / 2, y: v.y + h / 2 };
+  }
+
+  /** Map a pointer event to the photo pane's image pixels. */
+  function toImage(event: { clientX: number; clientY: number }): Point | null {
+    const p = pane && toPicture(event, pane.width, pane.height);
+    return p && pane ? clampPoint(p, pane.width, pane.height) : null;
   }
 
   /** Wheel zoom, added non-passively so the page does not scroll under the cursor. */
@@ -485,7 +511,7 @@
     const el = wrapEl;
     if (!el) return;
     const ondown = (event: PointerEvent) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || (event.target as Element | null)?.closest('.top-mark')) return;
       // Editing the ring: a press on a point grabbes it (Edit: move, Remove: cut); in Edit
       // mode a press on the ring itself inserts a point there and drags it in the same
       // gesture. Away from the ring the press pans the view.
@@ -602,7 +628,8 @@
           ? refStart
           : refEnd;
     if (!current) return;
-    moveHandle(target, { x: current.x + d.dx, y: current.y + d.dy });
+    const by = unturnVector({ x: d.dx, y: d.dy }, turn);
+    moveHandle(target, { x: current.x + by.x, y: current.y + by.y });
   }
 
   function applySheet() {
@@ -636,11 +663,11 @@
 
   // Handles and strokes live inside a scaled stage, so their sizes are given in CSS pixels and
   // converted: they stay grabbable whatever the photo's resolution or the zoom.
-  const imgW = $derived(pane?.width ?? 0);
+  const imgW = $derived((odd ? pane?.height : pane?.width) ?? 0);
   const hr = $derived(handleRadius(imgW, wrapWidth, zoom.scale));
   const stroke = $derived(imageLength(3, imgW, wrapWidth, zoom.scale));
   const handleStroke = $derived(imageLength(2, imgW, wrapWidth, zoom.scale));
-  const ringStroke = $derived(imageLength(1.6, photoMmW, wrapWidth, zoom.scale));
+  const ringStroke = $derived(imageLength(1.6, shownMmW, wrapWidth, zoom.scale));
   const zoomPercent = $derived(Math.round(zoom.scale * 100));
   // The symmetry axis of the picked outline, when the trace enforced it.
   const chosenSymmetry = $derived(picked !== null ? (traced?.outlines[picked]?.symmetry ?? null) : null);
@@ -665,6 +692,30 @@
   const shownPath = $derived(ringPath(shownPoints, editOrigin));
   /** The front ring as it stands, whichever side is on screen. */
   const frontPoints = $derived(viewing === 'front' ? shownPoints : (frontOutline?.points ?? []));
+  /** The names on the viewed photo's edges: the tool's Top on a face; on an end photo, the four
+   *  faces as they lie around it. Each sits `0..3` edges clockwise of the first. */
+  const names = $derived<[string, number][]>(
+    viewing === 'top' || viewing === 'bottom'
+      ? [['Front', 0], ['Back', 2], ['Left', viewing === 'top' ? 1 : 3], ['Right', viewing === 'top' ? 3 : 1]]
+      : [['Top', 0]],
+  );
+  /** The photo edge of the first name: as said, else by how the photo or its outline lies. */
+  const mark = $derived(
+    shots.tops?.[viewing] ??
+      (viewing === 'top'
+        ? 2
+        : viewing === 'bottom'
+          ? 0
+          : shownPoints.length > 2
+            ? defaultTop(shownPoints)
+            : pane && pane.width > pane.height
+              ? 3
+              : 0),
+  );
+  /** All four edges, named or free, so a name can be put on any of them. */
+  const marks = $derived(
+    [0, 1, 2, 3].map((edge) => ({ edge, name: names.find(([, off]) => (mark + off) % 4 === edge)?.[0] })),
+  );
   const editDirty = $derived(editedPoints !== null && !samePoints(editedPoints, ringBase));
   // The inspector's one action row: the single primary Generate Bin.
   const row = $derived(outlineActionRow({ traced: traced !== null, picked: frontOutline !== null }));
@@ -673,8 +724,8 @@
   // Handle sizes in the result view's units (photo millimetres), constant on screen. The
   // visible dot is small (a 166-point ring would otherwise be a wall of discs) and the stroke
   // is in the same units as the circle it outlines.
-  const editHr = $derived(imageLength(4.5, photoMmW, wrapWidth, zoom.scale));
-  const editStroke = $derived(imageLength(1.2, photoMmW, wrapWidth, zoom.scale));
+  const editHr = $derived(imageLength(4.5, shownMmW, wrapWidth, zoom.scale));
+  const editStroke = $derived(imageLength(1.2, shownMmW, wrapWidth, zoom.scale));
   // One green suggestion dot per edge midpoint while Edit mode is armed (the Python editor's
   // cue). The dots are cues only: a press falls through to the ring beneath them.
   const editMidpoints = $derived(editMode === 'edit' ? midpoints(shownPoints) : []);
@@ -699,11 +750,11 @@
   /** The dashed box round a picked group, in the outline's frame; null for a lone point. */
   const groupBox = $derived(
     editMode === 'edit' && selected.size > 1
-      ? pickedBox(shownPoints, selected, pickTurn, imageLength(22, photoMmW, wrapWidth, zoom.scale))
+      ? pickedBox(shownPoints, selected, pickTurn, imageLength(22, shownMmW, wrapWidth, zoom.scale))
       : null,
   );
   /** Screen pixels in the result view's units, for the turn handle's drawing. */
-  const handleScale = $derived(imageLength(1, photoMmW, wrapWidth, zoom.scale));
+  const handleScale = $derived(imageLength(1, shownMmW, wrapWidth, zoom.scale));
 
   /** The dock's one click handler: modes switch, the rest act. */
   function runTool(id: EditorToolId) {
@@ -754,19 +805,7 @@
 
   /** A pointer position in the result view's own units: photo millimetres. */
   function toPhotoMm(event: { clientX: number; clientY: number }): Point | null {
-    const el = wrapEl;
-    if (!el) return null;
-    const b = contentBox(el);
-    if (b.width === 0 || b.height === 0) return null;
-    return toImagePoint(
-      zoom,
-      event.clientX - b.left,
-      event.clientY - b.top,
-      b.width,
-      b.height,
-      photoMmW,
-      photoMmH,
-    );
+    return toPicture(event, photoMmW, photoMmH);
   }
 
   function applyEdit(next: Point[]) {
@@ -882,9 +921,9 @@
   function pressTargetAt(event: { clientX: number; clientY: number }): PressTarget | null {
     const at = toResultMm(event);
     if (!at) return null;
-    const vertexReach = imageLength(EDIT_HIT_PX, photoMmW, wrapWidth, zoom.scale);
-    const edgeReach = imageLength(EDIT_EDGE_PX, photoMmW, wrapWidth, zoom.scale);
-    const dotReach = editMode === 'edit' ? imageLength(EDIT_DOT_PX, photoMmW, wrapWidth, zoom.scale) : 0;
+    const vertexReach = imageLength(EDIT_HIT_PX, shownMmW, wrapWidth, zoom.scale);
+    const edgeReach = imageLength(EDIT_EDGE_PX, shownMmW, wrapWidth, zoom.scale);
+    const dotReach = editMode === 'edit' ? imageLength(EDIT_DOT_PX, shownMmW, wrapWidth, zoom.scale) : 0;
     return pressTarget(
       shownPoints,
       { x: at.x - editOrigin.x, y: at.y - editOrigin.y },
@@ -1117,7 +1156,7 @@
         if (selected.size === 0) return;
         event.preventDefault();
         // the arrows move the way they point on screen
-        const by = turned({ x: step.dx, y: step.dy }, pickedOutline?.aligned_deg ?? 0);
+        const by = turned(unturnVector({ x: step.dx, y: step.dy }, turn), pickedOutline?.aligned_deg ?? 0);
         applyEdit(transformPicked(shownPoints, selected, { x: 0, y: 0 }, { dx: by.x, dy: by.y }));
         return;
       }
@@ -1197,6 +1236,23 @@
   }
 
 </script>
+
+{#snippet topMark()}
+  {#if sideUrls.length > 0}
+    <!-- depth is matched from this end of the front to this end of a side -->
+    {#each marks as { edge, name } (edge)}
+      <button
+        type="button"
+        class={['top-mark', `edge-${shownEdge(edge, turn)}`, !name && 'spare']}
+        title="Put {names[0][0]} on this edge"
+        data-testid="edge-{edge}"
+        onclick={() => {
+          const view = viewing;
+          onshots((s) => ({ ...s, tops: { ...s.tops, [view]: edge } }));
+        }}>{name ?? '○'}</button>
+    {/each}
+  {/if}
+{/snippet}
 
 <section class="step">
   {#if !uploaded || !photoUrl}
@@ -1283,9 +1339,10 @@
               class="wrap {panning ? 'panning' : ''}"
               bind:this={wrapEl}
               data-testid="corrected-wrap"
-              style="aspect-ratio: {photoMmW} / {photoMmH}; cursor: {cursor}"
+              style="aspect-ratio: {ratio(photoMmW, photoMmH)}; cursor: {cursor}"
             >
             <div class="stage" style="transform: {stageTransform(zoom)}">
+              <div class="orient" style={orient(photoMmW, photoMmH)}>
               <img src={canvas.url} alt="" draggable="false" data-testid="corrected-img" />
               {#if showMask && canvas.mask}
                 <img class="mask" src={canvas.mask} alt="" draggable="false" data-testid="mask-overlay" />
@@ -1371,7 +1428,9 @@
                   />
                 {/if}
               </svg>
+              </div>
             </div>
+            {@render topMark()}
             </div>
             {#if editing}
               <p class="muted small edit-hint">
@@ -1416,9 +1475,10 @@
             class="wrap {panning ? 'panning' : ''}"
             bind:this={wrapEl}
             data-testid="photo-wrap"
-            style="aspect-ratio: {pane.width} / {pane.height}"
+            style="aspect-ratio: {ratio(pane.width, pane.height)}"
           >
             <div class="stage" style="transform: {stageTransform(zoom)}">
+              <div class="orient" style={orient(pane.width, pane.height)}>
               <img src={pane.url} alt="" draggable="false" />
               <svg
                 viewBox="0 0 {pane.width} {pane.height}"
@@ -1490,7 +1550,21 @@
                   />
                 {/if}
               </svg>
+              </div>
             </div>
+            {@render topMark()}
+          </div>
+        {/if}
+        {#if viewing !== 'front' && (sheet || other)}
+          <div class="side-points">
+            <button type="button" onclick={() => setTurn(rotated(turn))} data-testid="turn-rotate">Rotate 90°</button>
+            <button type="button" onclick={() => setTurn(flippedAcross(turn))} data-testid="turn-across">Flip left–right</button>
+            <button type="button" onclick={() => setTurn(flippedDown(turn))} data-testid="turn-down">Flip top–bottom</button>
+            <span class="muted small">
+              {names.length > 1
+                ? 'The faces around this end. Click the edge that is the front.'
+                : 'Top marks the same end on every photo. Click another edge to move it.'}
+            </span>
           </div>
         {/if}
         {#if sheet && !other}
@@ -1853,6 +1927,47 @@
     width: 100%;
     height: 3.5rem;
     object-fit: contain;
+  }
+  .orient {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+  }
+  .top-mark {
+    position: absolute;
+    z-index: 1;
+    line-height: 1.4;
+    padding: 0.1rem 0.5rem;
+    font-size: var(--text-xs);
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--elevated);
+  }
+  /* the other edges: where the mark can be put */
+  .top-mark.spare {
+    opacity: 0.55;
+  }
+  .top-mark.edge-0,
+  .top-mark.edge-2 {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .top-mark.edge-1,
+  .top-mark.edge-3 {
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .top-mark.edge-0 {
+    top: 0.3rem;
+  }
+  .top-mark.edge-1 {
+    right: 0.3rem;
+  }
+  .top-mark.edge-2 {
+    bottom: 0.3rem;
+  }
+  .top-mark.edge-3 {
+    left: 0.3rem;
   }
   .side-points {
     display: flex;
