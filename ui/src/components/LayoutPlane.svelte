@@ -52,6 +52,20 @@
     snapAndClampChannel,
   } from '../lib/layoutState';
   import { forget, prune, rememberMove, rememberNudge, type Prev } from '../lib/reset';
+  import {
+    allKeys,
+    bounds,
+    limitScale,
+    regroup,
+    shiftInside,
+    toggleKey,
+    transformItems,
+    transformPoint,
+    withGroups,
+    type PlaneItems,
+    type SelectAction,
+    type Transform,
+  } from '../lib/selection';
 
   /**
    * The 2D layout plane: the bin's grid drawn to scale, every placed tool as its own pocket
@@ -76,6 +90,7 @@
     labels = [],
     onchannel,
     onlabel,
+    onitems,
     onaddmenu,
     holes = new Map(),
     onholes,
@@ -112,6 +127,8 @@
     /** The next hole list for a tool. */
     onholes?: (toolId: number, holes: Cut[]) => void;
     onlabel?: (labels: Label[]) => void;
+    /** A change to several items at once; `refit` when they no longer fit the grid. */
+    onitems?: (next: PlaneItems, refit: boolean) => void;
   } = $props();
 
   const { width, height } = $derived(gridMm(grid));
@@ -188,11 +205,29 @@
   let previousChannelCount = 0;
   /** When each element was last nudged, so a burst of nudges remembers one start position. */
   const nudgedAt: Record<string, number> = {};
+  /** The picked items' keys (see `lib/selection.ts`). */
+  let selected = $state.raw(new Set<string>());
+  /** A group move, or a turn or resize from the selection's handles. */
+  let gesture = $state.raw<{
+    kind: 'move' | 'turn' | 'size';
+    start: Point;
+    centre: Point;
+    points: Point[];
+  } | null>(null);
+  let change = $state.raw<Transform>({});
+  /** A Shift drag on the floor: the box that picks what it touches. */
+  let marquee = $state.raw<{ from: Point; to: Point } | null>(null);
+  /** The press that may turn out to be a click: `drop` is a Shift click on a picked item. */
+  let press: { x: number; y: number; key: string | null; floor: boolean; add: boolean; drop: boolean } | null = null;
   // A drag wins over the target, and a generating bin promises nothing (busy -> default).
   const cursor = $derived(
     panning
       ? 'grabbing'
-      : planeCursor(hover, dragging !== null || dragChannel !== null || rotating !== null, busy),
+      : planeCursor(
+          hover,
+          dragging !== null || dragChannel !== null || rotating !== null || gesture?.kind === 'move',
+          busy,
+        ),
   );
 
   function hoverAt(e: PointerEvent) {
@@ -208,8 +243,21 @@
         : null;
   }
 
+  const board = $derived<PlaneItems>({ placements, channels, labels });
+  const view = $derived(
+    gesture ? transformItems(board, selected, gesture.centre, change, tools) : board,
+  );
+
+  // Keys of channels and labels are list positions, so a longer or shorter board starts over.
+  // Derived, so a new list of the same length (a move, a rebuild) keeps the selection.
+  const counts = $derived(`${placements.length} ${channels.length} ${labels.length}`);
+  $effect(() => {
+    void counts;
+    selected = new Set();
+  });
+
   const shown = $derived(
-    placements.map((p) => {
+    view.placements.map((p) => {
       if (dragging && dragging.toolId === p.tool_id && dragPreview) return dragPreview;
       if (rotating && rotating.toolId === p.tool_id && rotPreview) return rotPreview;
       return p;
@@ -279,7 +327,7 @@
   }
 
   function startDrag(e: PointerEvent, placement: Placement) {
-    if (busy || e.button !== 0) return;
+    if (busy || gesture || e.button !== 0) return;
     e.preventDefault();
     (e.currentTarget as SVGElement).focus?.();
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
@@ -378,7 +426,7 @@
 
   /** A press on the floor — not on a pocket, channel or handle — drags the view. */
   function startPan(e: PointerEvent) {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || e.shiftKey) return;
     if ((e.target as Element | null)?.closest('[data-plane-role]')) return;
     e.preventDefault();
     const from = zoom;
@@ -470,19 +518,15 @@
     onlabel?.(labels.map((x, i) => (i === r.index ? next : x)));
   }
 
-  function labelAt(i: number): Label | null {
-    return dragLabel && dragLabel.index === i && labelPreview ? labelPreview : (labels[i] ?? null);
-  }
-
   const shownLabels = $derived(
-    labels.map((l, i) => {
+    view.labels.map((l, i) => {
       if (rotatingLabel && rotatingLabel.index === i && labelRotPreview) return labelRotPreview;
-      return labelAt(i) ?? l;
+      return dragLabel?.index === i && labelPreview ? labelPreview : l;
     }),
   );
 
   function startLabelDrag(e: PointerEvent, index: number) {
-    if (busy || e.button !== 0) return;
+    if (busy || gesture || e.button !== 0) return;
     e.preventDefault();
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     const l = labels[index];
@@ -653,7 +697,7 @@
     ...items.flatMap(({ p, frame }) => (holes.get(p.tool_id) ?? []).map((cut, index) =>
       drawnHole({ toolId: p.tool_id, index }, cutOnPlane(cut, frame)),
     )),
-    ...channels.map((cut, index) => drawnHole({ toolId: null, index }, cut)),
+    ...view.channels.map((cut, index) => drawnHole({ toolId: null, index }, cut)),
   ]);
 
   function changeHole({ toolId, index }: HoleTarget, next?: Cut) {
@@ -674,7 +718,7 @@
   }
 
   function startHoleDrag(e: PointerEvent, target: HoleTarget, cut: Cut, turn = false) {
-    if (busy || e.button !== 0) return;
+    if (busy || gesture || e.button !== 0) return;
     e.preventDefault();
     (e.currentTarget as SVGElement).focus?.();
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
@@ -730,7 +774,7 @@
   }
 
   function nudgeHoleKey(e: KeyboardEvent, target: HoleTarget, cut: Cut) {
-    if (busy) return;
+    if (busy || (target.toolId === null && nudgeSelected(e, `c${target.index}`))) return;
     const onBin = target.toolId === null;
     const next = nudgeChannel(cut, e.key, e.shiftKey, grid, insetMm, onBin);
     if (next === cut) return;
@@ -747,7 +791,7 @@
 
   /** Arrows nudge the focused placed tool: 0.5 mm, 2 mm with Shift, clamped to the keep-out. */
   function nudgeKey(e: KeyboardEvent, placement: Placement) {
-    if (busy) return;
+    if (busy || nudgeSelected(e, `t${placement.tool_id}`)) return;
     const next = nudgePlacement(
       placement,
       e.key,
@@ -802,6 +846,156 @@
     previousChannelCount = count;
   });
 
+  /** The drawn points of one item: what the selection box and the walls measure. */
+  function pointsOf(key: string): Point[] {
+    const i = Number(key.slice(1));
+    if (key[0] === 't') return items.find((it) => it.p.tool_id === i)?.pts ?? [];
+    if (key[0] === 'c') return view.channels[i] ? cutFootprint(view.channels[i]) : [];
+    const l = shownLabels[i];
+    if (!l) return [];
+    // a label's box is estimated from its size and length
+    const w = l.size_mm * 0.3 * l.text.length;
+    const h = l.size_mm / 2;
+    const box = [{ x: -w, y: -h }, { x: w, y: -h }, { x: w, y: h }, { x: -w, y: h }];
+    return placedPoints(box, { tool_id: 0, x_mm: l.x_mm, y_mm: l.y_mm, rotation_deg: l.rotation_deg });
+  }
+
+  const selBox = $derived.by(() => {
+    const pts = [...selected].flatMap(pointsOf);
+    return pts.length ? bounds(pts) : null;
+  });
+
+  export function select(action: SelectAction) {
+    if (action === 'all') selected = allKeys(board);
+    else if (action === 'none') selected = new Set();
+    else if (!busy && selected.size > (action === 'group' ? 1 : 0))
+      onitems?.(regroup(board, selected, action === 'group'), false);
+  }
+
+  function startGesture(e: PointerEvent, kind: 'move' | 'turn' | 'size') {
+    if (busy || e.button !== 0) return;
+    e.preventDefault();
+    (e.target as SVGElement).focus?.();
+    svg?.setPointerCapture?.(e.pointerId);
+    const points = [...selected].flatMap(pointsOf);
+    change = {};
+    gesture = { kind, start: toMm(e), centre: outlineCentre(points), points };
+  }
+
+  /** Captured ahead of the elements' own drags: it picks, and takes over for several items. */
+  function pressPlane(e: PointerEvent) {
+    if (e.button !== 0) return;
+    const el = e.target as Element;
+    const handle = el.closest('.rotate-handle, .remove-handle, .reset-handle, .size-handle');
+    const key = handle ? null : (el.closest('[data-key]')?.getAttribute('data-key') ?? null);
+    const floor = !el.closest('[data-plane-role]');
+    const picked = key !== null && selected.has(key);
+    press = { x: e.clientX, y: e.clientY, key, floor, add: e.shiftKey, drop: e.shiftKey && picked };
+    if (key !== null) {
+      if (!picked) selected = e.shiftKey ? toggleKey(board, selected, key) : withGroups(board, [key]);
+      if (selected.size > 1) startGesture(e, 'move');
+    } else if (floor && e.shiftKey) {
+      svg?.setPointerCapture?.(e.pointerId);
+      marquee = { from: toMm(e), to: toMm(e) };
+    }
+  }
+
+  type Gesture = NonNullable<typeof gesture>;
+
+  /** The shift that keeps the gesture's items inside the walls after `next`. */
+  function inside(g: Gesture, next: Transform) {
+    return shiftInside(bounds(g.points.map((p) => transformPoint(p, g.centre, next))), inner);
+  }
+
+  /** Whether a picked tool's margin band would enter an unpicked one's. */
+  function blocked(g: Gesture, next: Transform): boolean {
+    return transformItems(board, selected, g.centre, next, tools).placements.some((p) => {
+      const r = pocketRings.get(p.tool_id);
+      if (!selected.has(`t${p.tool_id}`) || !r || r.margin.length < 3) return false;
+      const halo = ringAt(r.margin, r.at, p);
+      return items.some(
+        (it) => !selected.has(`t${it.p.tool_id}`) && it.margin.length >= 3 && ringsOverlap(halo, it.margin),
+      );
+    });
+  }
+
+  function movePlane(e: PointerEvent) {
+    if (marquee) marquee = { ...marquee, to: toMm(e) };
+    const g = gesture;
+    // within a few pixels it is still a click
+    if (!g || (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 3)) return;
+    const now = toMm(e);
+    let next: Transform;
+    if (g.kind === 'move') {
+      let dx = now.x - g.start.x;
+      let dy = now.y - g.start.y;
+      if (e.shiftKey) Math.abs(dx) >= Math.abs(dy) ? (dy = 0) : (dx = 0);
+      if (snapStep > 0) {
+        dx = Math.round(dx / snapStep) * snapStep;
+        dy = Math.round(dy / snapStep) * snapStep;
+      }
+      next = { dx, dy };
+    } else if (g.kind === 'turn') {
+      const raw = normaliseDegrees(angleOf(now, g.centre) - angleOf(g.start, g.centre));
+      next = { deg: e.shiftKey ? Math.round(raw / 15) * 15 : snapTurn(raw) };
+    } else {
+      const reach = (p: Point) => Math.hypot(p.x - g.centre.x, p.y - g.centre.y);
+      next = { scale: limitScale(board, selected, reach(now) / (reach(g.start) || 1)) };
+    }
+    const wall = inside(g, next);
+    next = { ...next, dx: (next.dx ?? 0) + wall.dx, dy: (next.dy ?? 0) + wall.dy };
+    if (!blocked(g, next)) change = next;
+  }
+
+  function releasePlane(e: PointerEvent) {
+    const clicked =
+      press && e.type !== 'pointercancel' && Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 3
+        ? press
+        : null;
+    press = null;
+    if (gesture) {
+      const { dx, dy, deg, scale = 1 } = change;
+      const changed = Boolean(dx || dy || deg || scale !== 1);
+      const next = view;
+      const fits = inside(gesture, change).fits;
+      gesture = null;
+      if (changed && e.type !== 'pointercancel') onitems?.(next, !fits);
+    }
+    if (marquee && !clicked) {
+      const area = bounds([marquee.from, marquee.to]);
+      const hit = [...allKeys(board)].filter((key) => {
+        const b = bounds(pointsOf(key));
+        return b.minX <= area.maxX && b.maxX >= area.minX && b.minY <= area.maxY && b.maxY >= area.minY;
+      });
+      selected = withGroups(board, [...selected, ...hit]);
+    }
+    marquee = null;
+    if (!clicked) return;
+    if (clicked.key !== null) {
+      if (clicked.drop) selected = toggleKey(board, selected, clicked.key);
+      else if (!clicked.add) selected = withGroups(board, [clicked.key]);
+    } else if (clicked.floor && !clicked.add) {
+      selected = new Set();
+    }
+  }
+
+  /** Arrows move several picked items together; false leaves the key to the one in focus. */
+  function nudgeSelected(e: KeyboardEvent, key: string): boolean {
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!dir || selected.size < 2 || !selected.has(key)) return false;
+    e.preventDefault();
+    const step = e.shiftKey ? 2 : 0.5;
+    const next = { dx: dir[0] * step, dy: dir[1] * step };
+    const origin = { x: 0, y: 0 };
+    const box = bounds([...selected].flatMap(pointsOf).map((p) => transformPoint(p, origin, next)));
+    const wall = shiftInside(box, inner);
+    onitems?.(
+      transformItems(board, selected, origin, { dx: next.dx + wall.dx, dy: next.dy + wall.dy }, tools),
+      false,
+    );
+    return true;
+  }
+
   /** The handles hug the tool's own bounding box, both on its right edge, a quarter and
    *  three quarters down. A tall outline's circumradius sits far outside it, so the handles
    *  would drift onto a neighbouring tool. */
@@ -855,8 +1049,14 @@
     data-testid="layout-svg"
     style="cursor: {cursor}"
     oncontextmenu={openAddMenu}
+    onpointerdowncapture={pressPlane}
     onpointerdown={startPan}
-    onpointermove={hoverAt}
+    onpointermove={(e) => {
+      hoverAt(e);
+      movePlane(e);
+    }}
+    onpointerup={releasePlane}
+    onpointercancel={releasePlane}
     onpointerleave={() => (hover = null)}
   >
     <!-- the bin floor -->
@@ -887,7 +1087,10 @@
         {#if it.clip.length >= 3}
           <path
             d={ringPath(it.clip)}
-            class={`pocket${dragging?.toolId === it.p.tool_id ? ' dragging' : ''}${
+            data-key={`t${it.p.tool_id}`}
+            class={`pocket${selected.has(`t${it.p.tool_id}`) ? ' selected' : ''}${
+              dragging?.toolId === it.p.tool_id ? ' dragging' : ''
+            }${
               doomed && 'toolId' in doomed && doomed.toolId === it.p.tool_id ? ' doomed' : ''
             }`}
             role="button"
@@ -982,6 +1185,7 @@
           d={ring.length >= 3 ? ringPath(ring) : ''}
           class={{
             'channel-rect': true,
+            selected: onBin && selected.has(`c${target.index}`),
             dragging: dragChannel !== null && holeKey(dragChannel.target) === key,
             doomed: doomed !== null && 'hole' in doomed && doomed.hole === key,
           }}
@@ -990,6 +1194,7 @@
           aria-label={`Move the finger hole at ${ch.x.toFixed(1)}, ${ch.y.toFixed(1)} mm`}
           aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
           data-plane-role="channel"
+          data-key={onBin ? `c${target.index}` : undefined}
           data-testid={onBin ? undefined : 'hole-' + key}
           onpointerdown={(e) => startHoleDrag(e, target, ch)}
           onpointermove={moveHoleDrag}
@@ -1069,8 +1274,9 @@
 
     {#each shownLabels as cur, i (i)}
       <g
-        class="bin-label"
+        class={{ 'bin-label': true, selected: selected.has(`l${i}`) }}
         data-plane-role="label"
+        data-key={`l${i}`}
         role="button"
         tabindex="-1"
         data-testid={`label-${i}`}
@@ -1107,6 +1313,52 @@
         </g>
       </g>
     {/each}
+
+    {#if selBox}
+      <rect
+        class="selection-box"
+        x={selBox.minX}
+        y={selBox.minY}
+        width={selBox.maxX - selBox.minX}
+        height={selBox.maxY - selBox.minY}
+        data-testid="selection-box"
+      />
+      <g
+        transform={`translate(${selBox.minX} ${selBox.minY}) scale(${1 / zoom.scale})`}
+        class="rotate-handle"
+        role="button"
+        tabindex="-1"
+        aria-label="Turn the selection"
+        data-plane-role="rotate"
+        data-testid="selection-rotate"
+        onpointerdown={(e) => startGesture(e, 'turn')}
+      >
+        <circle r="2.8" class="rot-bg" />
+        <path d="M -0.9 1.9 A 2.1 2.1 0 1 1 1.9 -0.9" class="rot-arrow" />
+      </g>
+      <g
+        transform={`translate(${selBox.maxX} ${selBox.maxY}) scale(${1 / zoom.scale})`}
+        class="size-handle"
+        role="button"
+        tabindex="-1"
+        aria-label="Resize the selection"
+        data-plane-role="resize"
+        data-testid="selection-resize"
+        onpointerdown={(e) => startGesture(e, 'size')}
+      >
+        <rect x="-2" y="-2" width="4" height="4" class="rot-bg" />
+      </g>
+    {/if}
+    {#if marquee}
+      {@const area = bounds([marquee.from, marquee.to])}
+      <rect
+        class="selection-box"
+        x={area.minX}
+        y={area.minY}
+        width={area.maxX - area.minX}
+        height={area.maxY - area.minY}
+      />
+    {/if}
 
     {#each alignGuides as g (`${g.axis}${g.v}`)}
       <g data-testid="align-guide">
@@ -1259,12 +1511,32 @@
     stroke: var(--danger);
     stroke-dasharray: none;
   }
+  .pocket.selected,
+  .channel-rect.selected {
+    stroke: var(--accent);
+    stroke-dasharray: none;
+  }
+  .bin-label.selected .bin-label-text {
+    fill: var(--accent);
+  }
+  .selection-box {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1;
+    stroke-dasharray: 5 3;
+    vector-effect: non-scaling-stroke;
+    pointer-events: none;
+  }
+  .size-handle {
+    cursor: nwse-resize;
+  }
   /* The browser's default focus ring on an SVG control is drawn in user units — 3 mm here,
      about 12 px — as a thick dark box around the element's bounding box. The plane marks
      keyboard focus with the element's own dotted outline instead. */
   .pocket:focus,
   .channel-rect:focus,
   .rotate-handle:focus,
+  .size-handle:focus,
   .reset-handle:focus,
   .remove-handle:focus {
     outline: none;

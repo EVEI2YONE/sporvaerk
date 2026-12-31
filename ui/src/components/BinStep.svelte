@@ -31,6 +31,7 @@
     type BinStart,
   } from '../lib/binTools';
   import { matchBinShortcut } from '../lib/binShortcuts';
+  import type { PlaneItems, SelectAction } from '../lib/selection';
   import { formatBinInfo, outlineBox } from '../lib/outline';
   import { alignedNote } from '../lib/summary';
   import {
@@ -164,7 +165,10 @@
   let pillHelp = $state(false);
   let loaded = $state(false);
   let holesBusy = $state(false);
-  let plane = $state<{ addFingerHole: (at: Point, shape: HoleShape) => void }>();
+  let plane = $state<{
+    addFingerHole: (at: Point, shape: HoleShape) => void;
+    select: (action: SelectAction) => void;
+  }>();
   let addMenu = $state<{ at: Point; screen?: Point } | null>(null);
   let addMenuEl = $state<HTMLDivElement>();
   const planeBusy = $derived(!loaded || generating || holesBusy || historyBusy || turnBusy);
@@ -744,8 +748,9 @@
       const el = event.target as HTMLElement | null;
       const tag = el?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || el?.isContentEditable) return;
-      if (event.key === 'Escape' && addMenu) {
-        addMenu = null;
+      if (event.key === 'Escape') {
+        if (addMenu) addMenu = null;
+        else plane?.select('none');
         return;
       }
       const hit = matchBinShortcut(event);
@@ -757,6 +762,10 @@
         toggleSnap();
       } else if (hit === 'shortcuts') {
         pillHelp = !pillHelp;
+      } else if (hit === 'selectAll') {
+        plane?.select('all');
+      } else if (hit === 'group' || hit === 'ungroup') {
+        plane?.select(hit);
       }
       // 'select' is the plane's only mode: V keeps it.
     };
@@ -1060,6 +1069,14 @@
   async function setLabels(next: Label[]) {
     labels = next;
     await request('keep');
+  }
+
+  /** A group move, turn, resize or (un)grouping from the plane: one rebuild, one undo step.
+   *  `refit` grows the grid when the selection no longer fits it. */
+  async function setItems(next: PlaneItems, refit: boolean) {
+    clearRebuildTimers();
+    ({ placements, channels, labels } = next);
+    await request(refit ? 'fit' : 'keep');
   }
 
 
@@ -1747,6 +1764,7 @@
                   {channels}
                   {labels}
                   onlabel={(next) => void setLabels(next)}
+                  onitems={(next, refit) => void setItems(next, refit)}
                   onplace={place}
                   onnudge={nudge}
                   onremove={removePlaced}

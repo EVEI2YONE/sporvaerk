@@ -4,6 +4,8 @@
 import type { Cut, Label, Placement, Point } from './api';
 import { normaliseDegrees, placementFrame, scaleCut, type Interior } from './layout';
 
+export type SelectAction = 'all' | 'none' | 'group' | 'ungroup';
+
 /** Everything on the plane that can be selected. */
 export interface PlaneItems {
   placements: Placement[];
@@ -75,6 +77,22 @@ export function regroup(items: PlaneItems, keys: Set<string>, join: boolean): Pl
   return mapItems(items, (k) => keys.has(k), { tool: set, channel: set, label: set });
 }
 
+/** Where a point lands: resized and turned about `centre`, then shifted. */
+export function transformPoint(
+  p: Point,
+  centre: Point,
+  { dx = 0, dy = 0, deg = 0, scale = 1 }: Transform,
+): Point {
+  const cos = Math.cos((deg * Math.PI) / 180);
+  const sin = Math.sin((deg * Math.PI) / 180);
+  const x = p.x - centre.x;
+  const y = p.y - centre.y;
+  return {
+    x: centre.x + (x * cos - y * sin) * scale + dx,
+    y: centre.y + (x * sin + y * cos) * scale + dy,
+  };
+}
+
 export function bounds(points: Point[]): Interior {
   const xs = points.map((p) => p.x);
   const ys = points.map((p) => p.y);
@@ -110,15 +128,11 @@ export function transformItems(
   items: PlaneItems,
   keys: Set<string>,
   centre: Point,
-  { dx = 0, dy = 0, deg = 0, scale = 1 }: Transform,
+  transform: Transform,
   outlines: Map<number, Point[]> = new Map(),
 ): PlaneItems {
-  const cos = Math.cos((deg * Math.PI) / 180);
-  const sin = Math.sin((deg * Math.PI) / 180);
-  const at = (x: number, y: number): Point => ({
-    x: centre.x + ((x - centre.x) * cos - (y - centre.y) * sin) * scale + dx,
-    y: centre.y + ((x - centre.x) * sin + (y - centre.y) * cos) * scale + dy,
-  });
+  const { deg = 0, scale = 1 } = transform;
+  const at = (x: number, y: number) => transformPoint({ x, y }, centre, transform);
   const moved = (x_mm: number, y_mm: number) => {
     const p = at(x_mm, y_mm);
     return { x_mm: p.x, y_mm: p.y };
